@@ -400,8 +400,9 @@ public sealed class CsAgentTicketVisibilityEndpointsTests(TigerCsApiFactory fact
             HttpStatusCode.Forbidden,
             (await agent.PostAsJsonAsync($"/api/pending-customer-interactions/{handoffId}/start", new { })).StatusCode);
 
-        await ConnectAsync(genesys, ticketId, conversationId, gA);          // Genesys connects the agent
-        Assert.DoesNotContain(handoffId, await WorkSeenBy(agent));          // connecting alone grants no visibility
+        await ConnectAsync(genesys, ticketId, conversationId, gA);          // Genesys CONFIRMS the agent (connected): the work is theirs to list
+        Assert.Contains(handoffId, await WorkSeenBy(agent));
+        Assert.Equal(HttpStatusCode.Forbidden, await DetailStatusAsync(agent, ticketId));   // ...but that opens the work item only, not the ticket
 
         await AssignAsync(manager, ticketId, agentId);                      // once the ticket is theirs, so is its work
 

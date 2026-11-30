@@ -29,6 +29,9 @@ public sealed class FakeTicketAgentHandoffRepository : ITicketAgentHandoffReposi
     /// <summary>Supplies the ticket/interaction context the real repository joins to. Optional: a test that only asserts on the work item need not set them.</summary>
     public FakeTicketRepository? Tickets { get; set; }
 
+    /// <summary>The Genesys-confirmed handlers a restricted agent's own-work scope also covers (see <c>ScopedHandoffs</c>).</summary>
+    public FakeTicketInteractionHandlerRepository? Handlers { get; set; }
+
     public FakeTicketInteractionRepository? Interactions { get; set; }
 
     public Task<TicketAgentHandoff?> GetByIdAsync(long ticketAgentHandoffId, CancellationToken cancellationToken = default) =>
@@ -56,6 +59,8 @@ public sealed class FakeTicketAgentHandoffRepository : ITicketAgentHandoffReposi
             : handoffs.Where(h =>
                 h.AssignedEmployeeId == agentId
                 || (h.AssignedEmployeeId is null && Tickets?.All.Any(t => t.TicketId == h.TicketId && t.CurrentOwnerEmployeeId == agentId) == true)
+                || (h.AssignedEmployeeId is null
+                    && Handlers?.HasActiveHandlerGrantAsync(h.TicketId, agentId).GetAwaiter().GetResult() == true)
                 || (h.ResolvedAtUtc is not null && h.AssignedEmployeeId is null
                     && Tickets?.IsVisibleTo(h.TicketId, visibleDepartmentIds, agentId) == true)
                 || (visibleDepartmentIds is { Count: > 0 }

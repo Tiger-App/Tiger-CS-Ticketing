@@ -205,6 +205,7 @@ public sealed class GenesysServiceFixture
 
         Conversations = new FakeGenesysConversationRepository(Interactions);
         Handoffs.Tickets = Tickets;
+        Handoffs.Handlers = Tickets.Handlers;
         Handoffs.Interactions = Interactions;
 
         var outbox = Outbox;

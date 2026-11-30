@@ -234,6 +234,9 @@ public sealed class RestrictedAgentHandoffEndpointsTests(TigerCsApiFactory facto
             new GenesysTicketUpdateRequest(conversationId, Routing: new GenesysRoutingPart("q-1", "Web Chat", genesysAgentId, "Agent")));
         Assert.Equal(HttpStatusCode.OK, routed.StatusCode);
 
+        // The confirmed person sees their work in the list (no direct access by id needed); the department's other agents do not.
+        Assert.Contains(handoffId, await ListedIdsAsync(confirmed));
+        Assert.DoesNotContain(handoffId, await ListedIdsAsync(bystander));
         Assert.Equal(HttpStatusCode.Forbidden, (await StartAsync(bystander, handoffId)).StatusCode);
         var accepted = await StartAsync(confirmed, handoffId);
 
@@ -257,6 +260,25 @@ public sealed class RestrictedAgentHandoffEndpointsTests(TigerCsApiFactory facto
 
         Assert.Null(await _factory.GetTicketCurrentOwnerAsync(ticketId));
         Assert.Equal(HttpStatusCode.Forbidden, (await StartAsync(agent, handoffId)).StatusCode);
+        Assert.Null(await _factory.GetTicketCurrentOwnerAsync(ticketId));
+    }
+
+    [Fact]
+    public async Task AnAgentWhoWasOnlyOffered_OrRang_TheWork_DoesNotSeeItOrClaimIt()
+    {
+        var (genesys, _) = await ClientAsync(Roles.CsAgent, inDepartment: false);
+        var genesysAgentId = "ga-" + Guid.NewGuid().ToString("N");
+        var (offered, _) = await ClientAsync(Roles.CsAgent, genesysUserId: genesysAgentId);
+        var (ticketId, handoffId, conversationId) = await WaitingWorkAsync(genesys, channel: "LiveChat");
+
+        // Genesys names the agent on the handoff (assigned / offered): that is not a confirmed connection and records no handler.
+        var named = await genesys.PatchAsJsonAsync(
+            $"/api/genesys/tickets/{ticketId}",
+            new GenesysTicketUpdateRequest(conversationId, Handoff: new GenesysHandoffPart(AssignedAgentId: genesysAgentId)));
+        Assert.Equal(HttpStatusCode.OK, named.StatusCode);
+
+        Assert.DoesNotContain(handoffId, await ListedIdsAsync(offered));
+        Assert.Equal(HttpStatusCode.Forbidden, (await StartAsync(offered, handoffId)).StatusCode);
         Assert.Null(await _factory.GetTicketCurrentOwnerAsync(ticketId));
     }
 }

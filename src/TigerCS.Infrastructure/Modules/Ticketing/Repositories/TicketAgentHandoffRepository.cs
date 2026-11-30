@@ -61,6 +61,10 @@ public sealed class TicketAgentHandoffRepository(TigerCsDbContext dbContext) : I
     /// <list type="bullet">
     /// <item>the work item is assigned to them (a Genesys-confirmed or accepted assignment); or</item>
     /// <item>nobody holds the work item and the ticket behind it is currently assigned to them; or</item>
+    /// <item>nobody holds the work item and Genesys CONFIRMED them as a handler of the ticket (<c>TicketInteractionHandlers</c>: connected via
+    /// <c>routing.agentId</c> or wrote to the customer - never merely offered or ringing, which record nothing), unless a person transferred
+    /// the ticket after that. This is the same evidence that lets them accept the work by id; it covers a confirmed person the ticket could not
+    /// be assigned to (not an eligible Call Center agent), who would otherwise have to open the work by id; or</item>
     /// <item>a resolved, never-held work item of a ticket they may follow (the documented follow-up / historical-ticket exceptions of
     /// <c>VisibleTo</c>) - history only, never outstanding work; or</item>
     /// <item>they also hold the Department Head role and the ticket sits in one of their departments (<paramref name="visibleDepartmentIds"/>,
@@ -84,6 +88,10 @@ public sealed class TicketAgentHandoffRepository(TigerCsDbContext dbContext) : I
             h.AssignedEmployeeId == agentId
             || (h.AssignedEmployeeId == null
                 && dbContext.Tickets.Any(t => t.TicketId == h.TicketId && t.CurrentOwnerEmployeeId == agentId))
+            || (h.AssignedEmployeeId == null
+                && dbContext.TicketInteractionHandlers.Any(x => x.TicketId == h.TicketId && x.HandledByUserId == agentId
+                    && !dbContext.TicketWorkflowEvents.Any(e => e.TicketId == h.TicketId && e.EventType == WorkflowEventType.TicketTransferred
+                        && e.TransferReasonCode != (byte)TicketTransferReason.SystemRouting && e.OccurredAtUtc >= x.RecordedAtUtc)))
             || (h.ResolvedAtUtc != null && h.AssignedEmployeeId == null && followableTickets.Contains(h.TicketId))
             || (departments.Count > 0
                 && dbContext.Tickets.Any(t => t.TicketId == h.TicketId && departments.Contains(t.CurrentDepartmentId))));

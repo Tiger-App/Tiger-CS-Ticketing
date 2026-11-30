@@ -526,7 +526,7 @@ public sealed class AgentHandoffAppService(
     /// <para>
     /// <b>A restricted CS Agent sees and acts on their OWN work only</b> - the same rule as the ticket queue (PR #306), enforced here in the
     /// backend for the list, Start/Accept, Complete and Cancel alike: the work item is assigned to them, or nobody holds it and the ticket
-    /// behind it is assigned to them, or - to act, not to list - nobody holds it and Genesys confirmed them as its handler (<see cref="ITicketInteractionHandlerRepository"/>), or - when they also hold the Department Head role - the
+    /// behind it is assigned to them, or nobody holds it and Genesys confirmed them as its handler (<see cref="ITicketInteractionHandlerRepository"/>), or - when they also hold the Department Head role - the
     /// ticket is in their department. Unassigned work of a department they merely belong to is NOT claimable, and another employee's work item
     /// is not theirs to open, complete or cancel (completing or cancelling would otherwise silently make them its assignee,
     /// <see cref="TicketAgentHandoff.Complete"/>). Assigning unassigned work is the CS Manager's / Supervisor's job.
@@ -562,7 +562,7 @@ public sealed class AgentHandoffAppService(
                 return true;
             }
 
-            // Genesys-confirmed (acting only - the work LIST stays ticket-assignment based, as before): Genesys connected this person to the
+            // Genesys-confirmed (the same evidence lists the work: see TicketAgentHandoffRepository.ScopedHandoffs): Genesys connected this person to the
             // conversation (or they actually wrote to the customer), so TigerCS recorded them as its handler. Genesys sends only its own agent
             // id on a handoff assignment (AssignedEmployeeId stays null until the TigerCS agent accepts), so this is how a confirmed agent
             // reaches their own work. An offer or a ring is not a connection and is never recorded as a handler; handling that predates a
