@@ -58,7 +58,7 @@ public class PendingInteractionRoleScopeTests
     }
 
     [Fact]
-    public async Task CallCenterAgent_AcceptsCallCenterWork_ACsAgentOutsideTheCallCenterDoesNot()
+    public async Task CallCenterAgent_AcceptsTheCallCenterWorkAssignedToThem_ACsAgentOutsideTheCallCenterDoesNot()
     {
         var (f, handoffId, departmentId) = await WaitingInAsync("Call Center", "CC");
         var callCenterAgent = Guid.NewGuid();
@@ -72,6 +72,13 @@ public class PendingInteractionRoleScopeTests
             AgentHandoffOutcome.Forbidden,
             (await f.PendingWork.AcceptAsync(customerServiceAgent, [Roles.CsAgent], handoffId)).Outcome);
 
+        // Unassigned work is not claimable by a CS Agent, even a member of the department (self-claim is retired)...
+        Assert.Equal(
+            AgentHandoffOutcome.Forbidden,
+            (await f.PendingWork.AcceptAsync(callCenterAgent, [Roles.CsAgent], handoffId)).Outcome);
+
+        // ...but the agent Genesys confirmed on the work (it is assigned to them) accepts it.
+        Assert.Single(f.Handoffs.All).AssignTo(callCenterAgent, null, DateTime.UtcNow);
         Assert.Equal(
             AgentHandoffOutcome.Success,
             (await f.PendingWork.AcceptAsync(callCenterAgent, [Roles.CsAgent], handoffId)).Outcome);

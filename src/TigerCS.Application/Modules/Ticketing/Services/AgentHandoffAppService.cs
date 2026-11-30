@@ -47,7 +47,8 @@ public sealed class AgentHandoffAppService(
     IAuditEntryWriter auditWriter,
     TimeProvider timeProvider,
     ITicketNoteRepository? ticketNoteRepository = null,
-    IOutboxWriter? outboxWriter = null)
+    IOutboxWriter? outboxWriter = null,
+    ITicketInteractionHandlerRepository? handlerRepository = null)
 {
     private readonly TicketNotificationEvents? _notificationEvents = TicketNotificationEvents.CreateOrNull(outboxWriter, auditWriter);
 
@@ -67,7 +68,6 @@ public sealed class AgentHandoffAppService(
         var visibleDepartmentIds = await ticketQueryAppService.ResolveVisibleDepartmentIdsAsync(
             callerEmployeeId, callerRoles, cancellationToken);
         var agentScope = ticketQueryAppService.ResolveAgentScope(callerEmployeeId, callerRoles);
-        var claimableDepartmentIds = agentScope is null ? null : await ClaimableDepartmentIdsAsync(callerEmployeeId, cancellationToken);
 
         var page = request.Page < 1 ? 1 : request.Page;
         var pageSize = request.PageSize is < 1 or > 200 ? 50 : request.PageSize;
@@ -75,7 +75,7 @@ public sealed class AgentHandoffAppService(
         var result = await handoffRepository.SearchAsync(
             new AgentHandoffQuery(
                 visibleDepartmentIds, request.DepartmentId, request.ChannelId, request.AssignedEmployeeId,
-                request.UnassignedOnly, request.IncludeResolved, page, pageSize, agentScope, claimableDepartmentIds),
+                request.UnassignedOnly, request.IncludeResolved, page, pageSize, agentScope),
             cancellationToken);
 
         return new AgentHandoffListResultDto(
@@ -169,7 +169,7 @@ public sealed class AgentHandoffAppService(
         // override through AuthorizationGate.
         // Read-only roles (Chairman/CEO, Reporting User) view the work list but never act on it.
         if (Roles.IsReadOnlyCaller(callerRoles)
-            || !await CanViewHandoffAsync(callerEmployeeId, callerRoles, handoff, cancellationToken, allowClaimException: true))
+            || !await CanViewHandoffAsync(callerEmployeeId, callerRoles, handoff, cancellationToken))
         {
             return AgentHandoffResult.Failure(AgentHandoffOutcome.Forbidden);
         }
@@ -520,55 +520,67 @@ public sealed class AgentHandoffAppService(
             handoff.ExternalWorkItemId);
 
     /// <summary>
-    /// May the caller see (and so act on) this work item. Acting needs Full access to its ticket, never just creator read-only access. By its department for everyone except a restricted CS Agent, who sees it only
-    /// when they can see its ticket — assigned to them, or handled by them on Genesys.
+    /// May the caller see (and so act on) this work item. Acting needs Full access to its ticket, never just creator read-only access. By its
+    /// department for everyone except a restricted CS Agent and an assignment-only employee.
     ///
     /// <para>
-    /// <paramref name="allowClaimException"/> (set only by <see cref="AcceptAsync"/>) adds the claim route: a restricted agent may also
-    /// try to claim <b>unresolved</b> work in a department they belong to, which is how they take it. If a colleague got there first they
-    /// are told who holds it (the exclusive claim) rather than refused blind. It never lets them complete or cancel work, and never opens the
-    /// ticket itself. The exclusive claim, the ticket-department membership precondition and the RowVersion check in
-    /// <see cref="AcceptAsync"/> still apply.
+    /// <b>A restricted CS Agent sees and acts on their OWN work only</b> - the same rule as the ticket queue (PR #306), enforced here in the
+    /// backend for the list, Start/Accept, Complete and Cancel alike: the work item is assigned to them, or nobody holds it and the ticket
+    /// behind it is assigned to them, or nobody holds it and Genesys confirmed them as its handler (<see cref="ITicketInteractionHandlerRepository"/>), or - when they also hold the Department Head role - the
+    /// ticket is in their department. Unassigned work of a department they merely belong to is NOT claimable, and another employee's work item
+    /// is not theirs to open, complete or cancel (completing or cancelling would otherwise silently make them its assignee,
+    /// <see cref="TicketAgentHandoff.Complete"/>). Assigning unassigned work is the CS Manager's / Supervisor's job.
     /// </para>
     /// </summary>
     private async Task<bool> CanViewHandoffAsync(
-        Guid callerEmployeeId, IReadOnlyCollection<string> callerRoles, TicketAgentHandoff handoff, CancellationToken cancellationToken,
-        bool allowClaimException = false)
+        Guid callerEmployeeId, IReadOnlyCollection<string> callerRoles, TicketAgentHandoff handoff, CancellationToken cancellationToken)
     {
         // A regular Department Employee is assignment-only too: they may act on the work item of a ticket assigned to them, and have no
-        // department-level view of work items (nor the agent claim route below).
+        // department-level view of work items.
         var assignmentOnlyEmployee = TicketVisibilityRule.IsAssignmentOnlyEmployee(callerRoles);
-        if (!assignmentOnlyEmployee && !ticketQueryAppService.IsRestrictedAgent(callerEmployeeId, callerRoles))
+        var restrictedAgent = ticketQueryAppService.IsRestrictedAgent(callerEmployeeId, callerRoles);
+        if (!assignmentOnlyEmployee && !restrictedAgent)
         {
             return await ticketQueryAppService.CanViewDepartmentAsync(callerEmployeeId, callerRoles, handoff.DepartmentId, cancellationToken);
         }
 
+        if (restrictedAgent)
+        {
+            if (handoff.AssignedEmployeeId == callerEmployeeId)
+            {
+                return true;
+            }
+
+            var ticket = await ticketRepository.GetByIdAsync(handoff.TicketId, cancellationToken);
+            if (ticket is null)
+            {
+                return false;
+            }
+
+            if (handoff.AssignedEmployeeId is null && ticket.CurrentOwnerEmployeeId == callerEmployeeId)
+            {
+                return true;
+            }
+
+            // Genesys-confirmed (the same evidence lists the work: see TicketAgentHandoffRepository.ScopedHandoffs): Genesys connected this person to the
+            // conversation (or they actually wrote to the customer), so TigerCS recorded them as its handler. Genesys sends only its own agent
+            // id on a handoff assignment (AssignedEmployeeId stays null until the TigerCS agent accepts), so this is how a confirmed agent
+            // reaches their own work. An offer or a ring is not a connection and is never recorded as a handler; handling that predates a
+            // person's transfer no longer counts. Someone who merely belongs to the department is not a handler.
+            if (handoff.AssignedEmployeeId is null
+                && handlerRepository is not null
+                && await handlerRepository.HasActiveHandlerGrantAsync(handoff.TicketId, callerEmployeeId, cancellationToken))
+            {
+                return true;
+            }
+
+            // The Department Head role (and only it) keeps its department scope over the work of its own departments.
+            return TicketVisibilityRule.HoldsDepartmentRole(callerRoles)
+                && await ticketQueryAppService.CanViewDepartmentAsync(callerEmployeeId, callerRoles, ticket.CurrentDepartmentId, cancellationToken);
+        }
+
         // Acting on a work item (claim, complete, cancel) is modifying its ticket: Full access only. A creator's read-only access to a ticket
         // in another department never lets them touch its work.
-        if (await ticketQueryAppService.CanModifyTicketAsync(callerEmployeeId, callerRoles, handoff.TicketId, cancellationToken))
-        {
-            return true;
-        }
-
-        if (!allowClaimException || assignmentOnlyEmployee || handoff.ResolvedAtUtc is not null)
-        {
-            return false;
-        }
-
-        // A member of the work item's department, or of the ticket's CURRENT department (the approved route: transfer first, then a member of
-        // the new current department accepts). Membership here is only the claim route; AcceptAsync still requires membership of the ticket's
-        // current department before anything is assigned.
-        if (await userDepartmentAssignmentRepository.ExistsAsync(callerEmployeeId, handoff.DepartmentId, cancellationToken))
-        {
-            return true;
-        }
-
-        var ticket = await ticketRepository.GetByIdAsync(handoff.TicketId, cancellationToken);
-        return ticket is not null
-            && await userDepartmentAssignmentRepository.ExistsAsync(callerEmployeeId, ticket.CurrentDepartmentId, cancellationToken);
+        return await ticketQueryAppService.CanModifyTicketAsync(callerEmployeeId, callerRoles, handoff.TicketId, cancellationToken);
     }
-
-    /// <summary>The departments the caller belongs to — where a restricted CS Agent may claim waiting work.</summary>
-    private async Task<IReadOnlyCollection<int>> ClaimableDepartmentIdsAsync(Guid callerEmployeeId, CancellationToken cancellationToken) =>
-        [.. (await userDepartmentAssignmentRepository.GetByEmployeeIdAsync(callerEmployeeId, cancellationToken)).Select(a => a.DepartmentId)];
 }

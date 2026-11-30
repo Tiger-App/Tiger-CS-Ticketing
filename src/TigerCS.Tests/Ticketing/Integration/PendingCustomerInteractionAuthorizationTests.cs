@@ -351,10 +351,15 @@ public class PendingCustomerInteractionAuthorizationTests(TigerCsApiFactory fact
 
         var loser = await second.PostAsJsonAsync($"/api/pending-customer-interactions/{handoffId}/start", new { });
 
-        Assert.Equal(HttpStatusCode.Conflict, loser.StatusCode);
-        // The refusal names who has it, so the second agent can go and ask
-        // them rather than guessing.
-        Assert.Contains(firstId.ToString(), await loser.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        // A second restricted agent cannot see or claim another employee's work: refused, and the holder is not disclosed to them.
+        Assert.Equal(HttpStatusCode.Forbidden, loser.StatusCode);
+        Assert.DoesNotContain(firstId.ToString(), await loser.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+
+        // A supervisor who may act on the department's work still gets the exclusive-claim answer, which names who has it.
+        var (supervisor, _) = await ClientForAsync(Roles.CsSupervisor, departmentId);
+        var contested = await supervisor.PostAsJsonAsync($"/api/pending-customer-interactions/{handoffId}/start", new { });
+        Assert.Equal(HttpStatusCode.Conflict, contested.StatusCode);
+        Assert.Contains(firstId.ToString(), await contested.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

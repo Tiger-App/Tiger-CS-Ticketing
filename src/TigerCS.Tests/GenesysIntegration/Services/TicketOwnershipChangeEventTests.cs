@@ -111,6 +111,8 @@ public class TicketOwnershipChangeEventTests
         var agent = Guid.NewGuid();
         f.DepartmentAssignments.Assignments.Add(
             new UserDepartmentAssignment(agent, department.DepartmentId, isPrimary: true, DateTime.UtcNow, null));
+        // The work is the agent's own: Genesys-confirmed on it. (A CS Agent cannot claim unassigned work; these tests are about ownership events.)
+        f.Handoffs.All.Single().AssignTo(agent, null, DateTime.UtcNow);
         return (f, requested.TicketAgentHandoffId!.Value, agent, department.DepartmentId);
     }
 

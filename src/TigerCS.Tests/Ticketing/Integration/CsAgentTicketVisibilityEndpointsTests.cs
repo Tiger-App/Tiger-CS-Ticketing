@@ -400,8 +400,9 @@ public sealed class CsAgentTicketVisibilityEndpointsTests(TigerCsApiFactory fact
             HttpStatusCode.Forbidden,
             (await agent.PostAsJsonAsync($"/api/pending-customer-interactions/{handoffId}/start", new { })).StatusCode);
 
-        await ConnectAsync(genesys, ticketId, conversationId, gA);          // Genesys connects the agent
-        Assert.DoesNotContain(handoffId, await WorkSeenBy(agent));          // connecting alone grants no visibility
+        await ConnectAsync(genesys, ticketId, conversationId, gA);          // Genesys CONFIRMS the agent (connected): the work is theirs to list
+        Assert.Contains(handoffId, await WorkSeenBy(agent));
+        Assert.Equal(HttpStatusCode.Forbidden, await DetailStatusAsync(agent, ticketId));   // ...but that opens the work item only, not the ticket
 
         await AssignAsync(manager, ticketId, agentId);                      // once the ticket is theirs, so is its work
 
@@ -585,26 +586,25 @@ public sealed class CsAgentTicketVisibilityEndpointsTests(TigerCsApiFactory fact
     }
 
     [Fact]
-    public async Task AnAgent_SeesAndClaimsWaitingWorkInTheirDepartment_WithoutGainingGeneralTicketAccess()
+    public async Task AnAgent_NeitherSeesNorClaimsUnassignedWaitingWork_EvenInTheirOwnDepartment()
     {
         var (genesys, _) = await ClientAsync();
         var department = await DepartmentAsync();
-        var (agent, agentId) = await ClientAsync(departmentId: department);
+        var (agent, _) = await ClientAsync(departmentId: department);
+        var (supervisor, _) = await ClientAsync(Roles.CsSupervisor, department);
         var (ticketId, handoffId) = await WaitingWorkAsync(genesys);
 
-        Assert.Contains(handoffId, await WorkListedAsync(agent));
-        Assert.Equal(HttpStatusCode.Forbidden, await DetailStatusAsync(agent, ticketId));          // listing the work opened nothing
+        Assert.DoesNotContain(handoffId, await WorkListedAsync(agent));                            // no unassigned pool, even in their own department
+        Assert.Contains(handoffId, await WorkListedAsync(supervisor));                             // the supervisor's view is unchanged
+        Assert.Equal(HttpStatusCode.Forbidden, await DetailStatusAsync(agent, ticketId));
         Assert.DoesNotContain(ticketId, await ListedIdsAsync(agent));
-        // The handoff claim is its own mechanism: seeing the work item never enables ordinary Take Ownership of the ticket behind it.
         Assert.Equal(HttpStatusCode.Forbidden, (await agent.PostAsJsonAsync($"/api/tickets/{ticketId}/ownership", new { })).StatusCode);
 
         var claim = await agent.PostAsJsonAsync($"/api/pending-customer-interactions/{handoffId}/start", new { });
 
-        Assert.Equal(HttpStatusCode.OK, claim.StatusCode);
-        Assert.Equal(agentId, (await claim.Content.ReadFromJsonAsync<AgentHandoffDto>())!.AssignedEmployeeId);
-        Assert.Equal(agentId, await _factory.GetTicketCurrentOwnerAsync(ticketId));
-        Assert.Equal(HttpStatusCode.OK, await DetailStatusAsync(agent, ticketId));                 // now theirs
-        Assert.Contains(ticketId, await ListedIdsAsync(agent));
+        Assert.Equal(HttpStatusCode.Forbidden, claim.StatusCode);                                  // the handoff route is no way around the rule
+        Assert.Null(await _factory.GetTicketCurrentOwnerAsync(ticketId));
+        Assert.Equal(HttpStatusCode.Forbidden, await DetailStatusAsync(agent, ticketId));
     }
 
     [Fact]
@@ -624,27 +624,35 @@ public sealed class CsAgentTicketVisibilityEndpointsTests(TigerCsApiFactory fact
     }
 
     [Fact]
-    public async Task ASecondAgentInTheDepartment_Gets409NamingTheHolder_WhenTheWorkIsAlreadyClaimed()
+    public async Task ASecondAgentInTheDepartment_IsRefused_WhenAnotherEmployeeHoldsTheWork_AndIsNotToldWho()
     {
         var (genesys, _) = await ClientAsync();
         var department = await DepartmentAsync();
-        var (first, firstId) = await ClientAsync(departmentId: department);
+        var gFirst = NewGenesysId();
+        var (first, firstId) = await ClientAsync(departmentId: department, genesysUserId: gFirst);
         var (second, _) = await ClientAsync(departmentId: department);
-        var (ticketId, handoffId) = await WaitingWorkAsync(genesys);
-        Assert.Contains(handoffId, await WorkListedAsync(second));
+        var (supervisor, _) = await ClientAsync(Roles.CsSupervisor, department);
+        var (ticketId, conversationId) = await GenesysTicketAsync(genesys);
+        var raised = await genesys.PatchAsJsonAsync(
+            $"/api/genesys/tickets/{ticketId}",
+            new GenesysTicketUpdateRequest(conversationId, Handoff: new GenesysHandoffPart(Required: true, Trigger: "CustomerRequestedHuman")));
+        var handoffId = (await raised.Content.ReadFromJsonAsync<GenesysTicketUpdateResponse>())!.TicketAgentHandoffId!.Value;
+        await ConnectAsync(genesys, ticketId, conversationId, gFirst);                             // Genesys confirms the first agent
 
         Assert.Equal(HttpStatusCode.OK, (await first.PostAsJsonAsync($"/api/pending-customer-interactions/{handoffId}/start", new { })).StatusCode);
         var loser = await second.PostAsJsonAsync($"/api/pending-customer-interactions/{handoffId}/start", new { });
 
-        Assert.Equal(HttpStatusCode.Conflict, loser.StatusCode);
-        Assert.Contains(firstId.ToString(), await loser.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.Forbidden, loser.StatusCode);                                  // another employee's work is not theirs to see or claim
+        Assert.DoesNotContain(firstId.ToString(), await loser.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(firstId, await _factory.GetTicketCurrentOwnerAsync(ticketId));
-        Assert.DoesNotContain(handoffId, await WorkListedAsync(second));                            // no longer offered to them
+        Assert.DoesNotContain(handoffId, await WorkListedAsync(second));
         Assert.Equal(HttpStatusCode.Forbidden, await DetailStatusAsync(second, ticketId));
+        Assert.Contains(handoffId, await WorkListedAsync(first));                                  // the holder still sees it
+        Assert.Contains(handoffId, await WorkListedAsync(supervisor));                             // so does a supervisor
     }
 
     [Fact]
-    public async Task TheClaimException_DoesNotLetAnAgentCancelOrCompleteWorkTheyHaveNotClaimed()
+    public async Task AnAgent_CannotCancelOrCompleteWorkThatIsNotTheirs()
     {
         var (genesys, _) = await ClientAsync();
         var department = await DepartmentAsync();

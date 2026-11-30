@@ -115,6 +115,11 @@ public class PendingCustomerInteractionsController(AgentHandoffAppService agentH
     /// to In Progress — all in one transaction, or none of it.
     ///
     /// <para>
+    /// <b>A restricted CS Agent can only accept work that is already theirs</b> (assigned to them, or unheld on a ticket assigned to
+    /// them); unassigned work is the CS Manager's / Supervisor's to assign and is refused with <c>403</c> (same rule as the ticket queue).
+    /// </para>
+    ///
+    /// <para>
     /// <b>The accepting employee must be an active member of the ticket's
     /// current department</b>, because accepting makes them its owner and an
     /// owner must belong to that department. A non-member receives <c>422</c>

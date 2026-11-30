@@ -413,6 +413,9 @@ public class AgentHandoffTests
             new UserDepartmentAssignment(
                 agent, Assert.Single(f.Handoffs.All).DepartmentId, isPrimary: true, DateTime.UtcNow, null));
 
+        // A CS Agent works what is assigned to them (Genesys confirmed them on it); unassigned work is not theirs to claim.
+        Assert.Single(f.Handoffs.All).AssignTo(agent, null, DateTime.UtcNow);
+
         var started = await f.PendingWork.AcceptAsync(agent, AgentRoles, handoffId);
         Assert.Equal(AgentHandoffOutcome.Success, started.Outcome);
         Assert.Equal("InProgress", started.Handoff!.Status);

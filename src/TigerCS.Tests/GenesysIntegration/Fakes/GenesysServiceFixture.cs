@@ -205,6 +205,7 @@ public sealed class GenesysServiceFixture
 
         Conversations = new FakeGenesysConversationRepository(Interactions);
         Handoffs.Tickets = Tickets;
+        Handoffs.Handlers = Tickets.Handlers;
         Handoffs.Interactions = Interactions;
 
         var outbox = Outbox;
@@ -322,11 +323,11 @@ public sealed class GenesysServiceFixture
 
         PendingWork = new AgentHandoffAppService(
             Handoffs, ticketQuery, Tickets, TicketAssignments, StatusHistory, WorkflowEvents,
-            DepartmentAssignments, UnitOfWork, Audit, TimeProvider.System, outboxWriter: outbox);
+            DepartmentAssignments, UnitOfWork, Audit, TimeProvider.System, outboxWriter: outbox, handlerRepository: Tickets.Handlers);
 
         StrictPendingWork = new AgentHandoffAppService(
             Handoffs, StrictTicketQuery, Tickets, TicketAssignments, StatusHistory, WorkflowEvents,
-            DepartmentAssignments, UnitOfWork, Audit, TimeProvider.System);
+            DepartmentAssignments, UnitOfWork, Audit, TimeProvider.System, handlerRepository: Tickets.Handlers);
 
         var requestTypes = RequestTypes;
         var workflowTemplates = WorkflowTemplates;

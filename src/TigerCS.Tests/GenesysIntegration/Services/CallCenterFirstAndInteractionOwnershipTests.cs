@@ -174,6 +174,7 @@ public class CallCenterFirstAndInteractionOwnershipTests
         }
 
         var handoffId = Assert.Single(s.F.Handoffs.All).TicketAgentHandoffId;
+        Assert.Single(s.F.Handoffs.All).AssignTo(agent, null, DateTime.UtcNow);   // the agent Genesys confirmed on the work; unassigned work is not claimable
         var accepted = await s.F.PendingWork.AcceptAsync(agent, CsAgent, handoffId);
 
         Assert.Equal(AgentHandoffOutcome.Success, accepted.Outcome);
