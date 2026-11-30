@@ -9,9 +9,9 @@ using TigerCS.Tests.GenesysIntegration.Fakes;
 namespace TigerCS.Tests.GenesysIntegration.Services;
 
 /// <summary>
-/// The Awaiting Human Agent exception to CS Agent ticket visibility: a CS Agent still sees — and can claim — <b>waiting, unclaimed</b>
-/// work in the departments they belong to, and nothing else. It exposes the work item only: the ticket behind it stays closed to them
-/// until the claim assigns it to them. Authorization and exclusivity are enforced by the same server-side claim as before.
+/// Awaiting Human Agent work and CS Agents. The former exception (a CS Agent sees and claims <b>waiting, unclaimed</b> work of their own
+/// departments) is RETIRED, as self-claim of tickets was in PR #306: a restricted CS Agent works only what is assigned to them. Unassigned
+/// work is assigned by a CS Manager / Supervisor, or accepted by one; the exclusive-claim mechanics are unchanged for them.
 /// </summary>
 public class AwaitingHumanAgentClaimTests
 {
@@ -38,7 +38,7 @@ public class AwaitingHumanAgentClaimTests
         [.. (await f.StrictPendingWork.ListAsync(caller, roles, new AgentHandoffListRequestDto())).Items.Select(i => i.TicketAgentHandoffId).Order()];
 
     [Fact]
-    public async Task AnAgent_SeesWaitingWorkOfTheirOwnDepartment_AndOnlyThat()
+    public async Task AnAgent_DoesNotSeeUnassignedWaitingWork_OfAnyDepartment_ASupervisorStillDoes()
     {
         var f = new GenesysServiceFixture();
         var (cs, _) = f.SeedGenesysDepartment("Customer Service", "CS");
@@ -48,8 +48,8 @@ public class AwaitingHumanAgentClaimTests
         var (_, inMine) = await WaitingAsync(f, cs.DepartmentId, "conv-cs");
         var (_, elsewhere) = await WaitingAsync(f, fm.DepartmentId, "conv-fm");
 
-        Assert.Equal([inMine], await ListedAsync(f, agent, Roles.CsAgent));
-        Assert.Contains(elsewhere, await ListedAsync(f, Guid.NewGuid(), Roles.CsSupervisor)); // a supervisor still sees all
+        Assert.Empty(await ListedAsync(f, agent, Roles.CsAgent));
+        Assert.Equal([inMine, elsewhere], await ListedAsync(f, Guid.NewGuid(), Roles.CsSupervisor)); // a supervisor still sees all
     }
 
     [Fact]
@@ -63,15 +63,15 @@ public class AwaitingHumanAgentClaimTests
     }
 
     [Fact]
-    public async Task TheExceptionExposesTheWorkItemOnly_NotTheTicketBehindIt()
+    public async Task AnAgent_CannotSeeTheWorkItem_OrTheTicketBehindIt()
     {
         var f = new GenesysServiceFixture();
         var (cs, _) = f.SeedGenesysDepartment("Customer Service", "CS");
         var agent = Guid.NewGuid();
         Member(f, agent, cs.DepartmentId);
-        var (ticketId, handoffId) = await WaitingAsync(f, cs.DepartmentId, "conv-cs");
+        var (ticketId, _) = await WaitingAsync(f, cs.DepartmentId, "conv-cs");
 
-        Assert.Equal([handoffId], await ListedAsync(f, agent, Roles.CsAgent));
+        Assert.Empty(await ListedAsync(f, agent, Roles.CsAgent));
         Assert.Equal(TicketQueryOutcome.Forbidden, (await f.StrictTicketQuery.GetDetailAsync(agent, Agent, ticketId)).Outcome);
         Assert.Equal(TicketQueryOutcome.Forbidden, (await f.StrictTicketQuery.GetLifecycleHistoryAsync(agent, Agent, ticketId)).Outcome);
         Assert.Empty((await f.StrictTicketQuery.GetQueueAsync(
@@ -79,7 +79,7 @@ public class AwaitingHumanAgentClaimTests
     }
 
     [Fact]
-    public async Task ClaimingAssignsTheTicketToTheAgent_StartsTheWork_AndThenTheTicketIsTheirs()
+    public async Task AnAgentCannotClaimUnassignedWork_ButAcceptsWorkAssignedToThem_AndThenTheTicketIsTheirs()
     {
         var f = new GenesysServiceFixture();
         var (cs, _) = f.SeedGenesysDepartment("Customer Service", "CS");
@@ -87,16 +87,19 @@ public class AwaitingHumanAgentClaimTests
         Member(f, agent, cs.DepartmentId);
         var (ticketId, handoffId) = await WaitingAsync(f, cs.DepartmentId, "conv-cs");
 
-        var claimed = await f.StrictPendingWork.AcceptAsync(agent, Agent, handoffId);
+        Assert.Equal(AgentHandoffOutcome.Forbidden, (await f.StrictPendingWork.AcceptAsync(agent, Agent, handoffId)).Outcome);
+        Assert.Null(f.Tickets.All.Single(t => t.TicketId == ticketId).CurrentOwnerEmployeeId);
 
-        Assert.Equal(AgentHandoffOutcome.Success, claimed.Outcome);
-        Assert.Equal("InProgress", claimed.Handoff!.Status);
-        Assert.Equal(agent, claimed.Handoff.AssignedEmployeeId);
+        f.Handoffs.All.Single().AssignTo(agent, null, DateTime.UtcNow);   // the work is assigned to them
+        var accepted = await f.StrictPendingWork.AcceptAsync(agent, Agent, handoffId);
+
+        Assert.Equal(AgentHandoffOutcome.Success, accepted.Outcome);
+        Assert.Equal("InProgress", accepted.Handoff!.Status);
+        Assert.Equal(agent, accepted.Handoff.AssignedEmployeeId);
         var ticket = f.Tickets.All.Single(t => t.TicketId == ticketId);
         Assert.Equal(agent, ticket.CurrentOwnerEmployeeId);
         Assert.Equal(TicketStatus.InProgress, ticket.TicketStatus);
         Assert.Equal(TicketQueryOutcome.Success, (await f.StrictTicketQuery.GetDetailAsync(agent, Agent, ticketId)).Outcome);
-        // The claimer keeps the (now their own) item in the list; it is no longer offered to anyone else in the department.
         Assert.Equal([handoffId], await ListedAsync(f, agent, Roles.CsAgent));
         var colleague = Guid.NewGuid();
         Member(f, colleague, cs.DepartmentId);
@@ -123,7 +126,7 @@ public class AwaitingHumanAgentClaimTests
     }
 
     [Fact]
-    public async Task ASecondAgent_IsToldWhoHoldsTheWork_AndTheFirstClaimIsUnchanged()
+    public async Task ASecondAgent_IsRefusedAnotherEmployeesWork_WithoutBeingToldWho_AndTheFirstClaimIsUnchanged()
     {
         var f = new GenesysServiceFixture();
         var (cs, _) = f.SeedGenesysDepartment("Customer Service", "CS");
@@ -132,14 +135,22 @@ public class AwaitingHumanAgentClaimTests
         Member(f, first, cs.DepartmentId);
         Member(f, second, cs.DepartmentId);
         var (ticketId, handoffId) = await WaitingAsync(f, cs.DepartmentId, "conv-cs");
+        f.Handoffs.All.Single().AssignTo(first, null, DateTime.UtcNow);
         Assert.Equal(AgentHandoffOutcome.Success, (await f.StrictPendingWork.AcceptAsync(first, Agent, handoffId)).Outcome);
 
         var loser = await f.StrictPendingWork.AcceptAsync(second, Agent, handoffId);
 
-        Assert.Equal(AgentHandoffOutcome.AlreadyClaimed, loser.Outcome);
-        Assert.Equal(first, loser.HolderEmployeeId);
+        Assert.Equal(AgentHandoffOutcome.Forbidden, loser.Outcome);
+        Assert.Null(loser.HolderEmployeeId);
         Assert.Equal(first, f.Tickets.All.Single(t => t.TicketId == ticketId).CurrentOwnerEmployeeId);
         Assert.Equal(first, Assert.Single(f.Handoffs.All).AssignedEmployeeId);
+
+        // A supervisor who may act on the department's work still gets the exclusive-claim answer.
+        var supervisor = Guid.NewGuid();
+        Member(f, supervisor, cs.DepartmentId);
+        var contested = await f.StrictPendingWork.AcceptAsync(supervisor, [Roles.CsSupervisor], handoffId);
+        Assert.Equal(AgentHandoffOutcome.AlreadyClaimed, contested.Outcome);
+        Assert.Equal(first, contested.HolderEmployeeId);
     }
 
     [Fact]
@@ -172,7 +183,7 @@ public class AwaitingHumanAgentClaimTests
     }
 
     [Fact]
-    public async Task AnAgentWithWaitingWorkInTwoDepartments_SeesBoth_AndAsAnotherDepartmentsMemberStillCannotOpenEitherTicket()
+    public async Task AnAgentWithWaitingWorkInTwoDepartments_SeesNeither_AndCannotOpenEitherTicket()
     {
         var f = new GenesysServiceFixture();
         var (cs, _) = f.SeedGenesysDepartment("Customer Service", "CS");
@@ -180,10 +191,10 @@ public class AwaitingHumanAgentClaimTests
         var agent = Guid.NewGuid();
         Member(f, agent, cs.DepartmentId);
         Member(f, agent, fm.DepartmentId);
-        var (t1, h1) = await WaitingAsync(f, cs.DepartmentId, "conv-1");
-        var (t2, h2) = await WaitingAsync(f, fm.DepartmentId, "conv-2");
+        var (t1, _) = await WaitingAsync(f, cs.DepartmentId, "conv-1");
+        var (t2, _) = await WaitingAsync(f, fm.DepartmentId, "conv-2");
 
-        Assert.Equal([h1, h2], await ListedAsync(f, agent, Roles.CsAgent));
+        Assert.Empty(await ListedAsync(f, agent, Roles.CsAgent));
         Assert.Equal(TicketQueryOutcome.Forbidden, (await f.StrictTicketQuery.GetDetailAsync(agent, Agent, t1)).Outcome);
         Assert.Equal(TicketQueryOutcome.Forbidden, (await f.StrictTicketQuery.GetDetailAsync(agent, Agent, t2)).Outcome);
     }
