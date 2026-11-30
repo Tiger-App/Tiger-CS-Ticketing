@@ -159,9 +159,8 @@ public sealed class DashboardAppService(
         var awaitingHumanAgent = agentHandoffRepository is null
             ? new AwaitingHumanAgentSnapshot(0, null)
             : await agentHandoffRepository.GetAwaitingHumanAgentSnapshotAsync(
-                visibleDepartmentIds, cancellationToken, agentScope,
-                // A restricted agent's tile also counts waiting work they may claim — their own departments' (the list shows the same).
-                agentScope is null ? null : [.. memberships.Select(m => m.DepartmentId)]);
+                // A restricted agent's tile counts only their own work (the list shows the same); there is no claimable pool.
+                visibleDepartmentIds, cancellationToken, agentScope);
 
         var oldestHumanWaitSeconds = awaitingHumanAgent.OldestRequestedAtUtc is { } oldestWaitStart
             ? (int)Math.Max(0, (nowUtc - oldestWaitStart).TotalSeconds)

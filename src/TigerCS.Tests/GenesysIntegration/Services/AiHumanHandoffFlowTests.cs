@@ -23,6 +23,13 @@ public class AiHumanHandoffFlowTests
 
     private static readonly IReadOnlyCollection<string> CsAgent = [Roles.CsAgent];
 
+    /// <summary>
+    /// Who may CLAIM unassigned waiting work: a CS Supervisor / Manager (a restricted CS Agent may not - self-claim is retired, see
+    /// <c>RestrictedAgentHandoffTests</c>). These tests are about the accept mechanics (exclusive claim, idempotency, transfer, closed
+    /// tickets, Ticket Activity), which are unchanged.
+    /// </summary>
+    private static readonly IReadOnlyCollection<string> Claimer = [Roles.CsSupervisor];
+
     private static GenesysTranscriptMessageDto Bot(string body, int minutesAgo) =>
         new("VirtualAgent", DateTime.UtcNow.AddMinutes(-minutesAgo), body, SenderName: "Tiger Bot", SenderId: "bot-1");
 
@@ -425,7 +432,7 @@ public class AiHumanHandoffFlowTests
     {
         var (f, ticketId, handoffId, agent) = await WaitingForHumanAsync();
 
-        var result = await f.PendingWork.AcceptAsync(agent, CsAgent, handoffId);
+        var result = await f.PendingWork.AcceptAsync(agent, Claimer, handoffId);
 
         Assert.Equal(AgentHandoffOutcome.Success, result.Outcome);
 
@@ -446,7 +453,7 @@ public class AiHumanHandoffFlowTests
         // heard nothing yet.
         var (f, ticketId, handoffId, agent) = await WaitingForHumanAsync();
 
-        await f.PendingWork.AcceptAsync(agent, CsAgent, handoffId);
+        await f.PendingWork.AcceptAsync(agent, Claimer, handoffId);
 
         var ticket = await f.Tickets.GetByIdAsync(ticketId);
         Assert.Null(ticket!.FirstHumanResponseAtUtc);
@@ -462,9 +469,9 @@ public class AiHumanHandoffFlowTests
                 second, (await f.Tickets.GetByIdAsync(ticketId))!.CurrentDepartmentId,
                 isPrimary: true, DateTime.UtcNow, assignedByEmployeeId: null));
 
-        Assert.Equal(AgentHandoffOutcome.Success, (await f.PendingWork.AcceptAsync(first, CsAgent, handoffId)).Outcome);
+        Assert.Equal(AgentHandoffOutcome.Success, (await f.PendingWork.AcceptAsync(first, Claimer, handoffId)).Outcome);
 
-        var loser = await f.PendingWork.AcceptAsync(second, CsAgent, handoffId);
+        var loser = await f.PendingWork.AcceptAsync(second, Claimer, handoffId);
 
         Assert.Equal(AgentHandoffOutcome.AlreadyClaimed, loser.Outcome);
         Assert.Equal(first, loser.HolderEmployeeId);
@@ -479,10 +486,10 @@ public class AiHumanHandoffFlowTests
     {
         var (f, _, handoffId, agent) = await WaitingForHumanAsync();
 
-        Assert.Equal(AgentHandoffOutcome.Success, (await f.PendingWork.AcceptAsync(agent, CsAgent, handoffId)).Outcome);
+        Assert.Equal(AgentHandoffOutcome.Success, (await f.PendingWork.AcceptAsync(agent, Claimer, handoffId)).Outcome);
         var startedAt = Assert.Single(f.Handoffs.All).StartedAtUtc;
 
-        var again = await f.PendingWork.AcceptAsync(agent, CsAgent, handoffId);
+        var again = await f.PendingWork.AcceptAsync(agent, Claimer, handoffId);
 
         Assert.Equal(AgentHandoffOutcome.Success, again.Outcome);
         Assert.Equal(startedAt, Assert.Single(f.Handoffs.All).StartedAtUtc);
@@ -543,7 +550,7 @@ public class AiHumanHandoffFlowTests
             (await f.PendingWork.AcceptAsync(outsideAgent, [Roles.CsSupervisor], handoffId)).Outcome);
 
         // The refusal must not have poisoned the work item.
-        var result = await f.PendingWork.AcceptAsync(eligible, CsAgent, handoffId);
+        var result = await f.PendingWork.AcceptAsync(eligible, Claimer, handoffId);
 
         Assert.Equal(AgentHandoffOutcome.Success, result.Outcome);
         Assert.Equal(eligible, Assert.Single(f.Handoffs.All).AssignedEmployeeId);
@@ -615,9 +622,12 @@ public class AiHumanHandoffFlowTests
         var ticket = await f.Tickets.GetByIdAsync(ticketId);
         ticket!.TransferToDepartment(newDepartment.DepartmentId);
 
-        // ...and now the same agent is eligible. (As a member of the new department holding its Department Employee role: that role is what
-        // covers the department, CS Agent alone grants no department scope.)
-        var result = await f.PendingWork.AcceptAsync(otherDepartmentAgent, [Roles.CsAgent, Roles.DepartmentEmployee], handoffId);
+        // ...and now the same person is eligible, as a member of the new department who may claim unassigned work (a CS Supervisor / Manager; a
+        // restricted CS Agent is refused - unassigned work is assigned to them, not claimed).
+        Assert.Equal(
+            AgentHandoffOutcome.Forbidden,
+            (await f.PendingWork.AcceptAsync(otherDepartmentAgent, [Roles.CsAgent, Roles.DepartmentEmployee], handoffId)).Outcome);
+        var result = await f.PendingWork.AcceptAsync(otherDepartmentAgent, Claimer, handoffId);
 
         Assert.Equal(AgentHandoffOutcome.Success, result.Outcome);
         Assert.Equal(AgentHandoffStatus.InProgress, Assert.Single(f.Handoffs.All).Status);
@@ -640,7 +650,7 @@ public class AiHumanHandoffFlowTests
         ticket.Resolve(ResolutionOutcome.Resolved, duplicateOfTicketId: null);
         ticket.Close();
 
-        var result = await f.PendingWork.AcceptAsync(agent, CsAgent, handoffId);
+        var result = await f.PendingWork.AcceptAsync(agent, Claimer, handoffId);
 
         Assert.Equal(AgentHandoffOutcome.TicketClosed, result.Outcome);
         Assert.Equal(AgentHandoffStatus.WaitingForAgent, Assert.Single(f.Handoffs.All).Status);
@@ -654,7 +664,7 @@ public class AiHumanHandoffFlowTests
         var beforeAccept = await f.Tickets.GetByIdAsync(ticketId);
         var slaStateWhileWaiting = beforeAccept!.SlaState;
 
-        await f.PendingWork.AcceptAsync(agent, CsAgent, handoffId);
+        await f.PendingWork.AcceptAsync(agent, Claimer, handoffId);
 
         var afterAccept = await f.Tickets.GetByIdAsync(ticketId);
 
@@ -671,8 +681,8 @@ public class AiHumanHandoffFlowTests
     {
         var (f, ticketId, handoffId, agent) = await WaitingForHumanAsync();
 
-        await f.PendingWork.AcceptAsync(agent, CsAgent, handoffId);
-        await f.PendingWork.CompleteAsync(agent, CsAgent, handoffId, new CompleteAgentHandoffRequestDto("Spoke to the customer."));
+        await f.PendingWork.AcceptAsync(agent, Claimer, handoffId);
+        await f.PendingWork.CompleteAsync(agent, Claimer, handoffId, new CompleteAgentHandoffRequestDto("Spoke to the customer."));
 
         var ticket = await f.Tickets.GetByIdAsync(ticketId);
         Assert.Equal(ticketId, ticket!.TicketId);
@@ -689,8 +699,8 @@ public class AiHumanHandoffFlowTests
     public async Task TheHandoffStoryReachesTicketActivity()
     {
         var (f, ticketId, handoffId, agent) = await WaitingForHumanAsync();
-        await f.PendingWork.AcceptAsync(agent, CsAgent, handoffId);
-        await f.PendingWork.CompleteAsync(agent, CsAgent, handoffId, new CompleteAgentHandoffRequestDto("Done."));
+        await f.PendingWork.AcceptAsync(agent, Claimer, handoffId);
+        await f.PendingWork.CompleteAsync(agent, Claimer, handoffId, new CompleteAgentHandoffRequestDto("Done."));
 
         var events = await f.WorkflowEvents.ListByTicketIdAsync(ticketId);
         var types = events.Select(e => e.EventType).ToList();
@@ -735,7 +745,7 @@ public class AiHumanHandoffFlowTests
 
         Assert.Equal(1, (await f.Handoffs.GetAwaitingHumanAgentSnapshotAsync([departmentId])).Count);
 
-        await f.PendingWork.AcceptAsync(agent, CsAgent, handoffId);
+        await f.PendingWork.AcceptAsync(agent, Claimer, handoffId);
 
         // It is still open work, but nobody is waiting on it any more.
         Assert.Equal(0, (await f.Handoffs.GetAwaitingHumanAgentSnapshotAsync([departmentId])).Count);

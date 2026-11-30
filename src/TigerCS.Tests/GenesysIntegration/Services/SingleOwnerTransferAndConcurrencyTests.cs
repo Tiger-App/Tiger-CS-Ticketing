@@ -107,6 +107,9 @@ public class SingleOwnerTransferAndConcurrencyTests
 
     // ----------------------------------------------------------------------------------------------
 
+    /// <summary>Who may claim unassigned work: a CS Supervisor / Manager. A restricted CS Agent may not (see <c>RestrictedAgentHandoffTests</c>); these tests are about the single-owner and concurrency rules.</summary>
+    private static readonly IReadOnlyCollection<string> Claimer = [Roles.CsSupervisor];
+
     private static async Task<(Setup S, long HandoffId, Guid A, Guid B)> PendingForTwoAgentsAsync()
     {
         var s = await NewAsync();
@@ -130,8 +133,8 @@ public class SingleOwnerTransferAndConcurrencyTests
         var (s, handoffId, a, b) = await PendingForTwoAgentsAsync();
 
         var results = await Task.WhenAll(
-            s.F.PendingWork.AcceptAsync(a, CsAgent, handoffId),
-            s.F.PendingWork.AcceptAsync(b, CsAgent, handoffId));
+            s.F.PendingWork.AcceptAsync(a, Claimer, handoffId),
+            s.F.PendingWork.AcceptAsync(b, Claimer, handoffId));
 
         Assert.Single(results, r => r.Outcome == AgentHandoffOutcome.Success);
         Assert.Single(results, r => r.Outcome == AgentHandoffOutcome.AlreadyClaimed);
@@ -150,7 +153,7 @@ public class SingleOwnerTransferAndConcurrencyTests
         ticket.AssignTo(humanOwner);
         await s.F.TicketAssignments.AddAsync(new TicketAssignment(s.TicketId, humanOwner, ticket.CurrentDepartmentId, DateTime.UtcNow, Guid.NewGuid()));
 
-        var refused = await s.F.PendingWork.AcceptAsync(a, CsAgent, handoffId);
+        var refused = await s.F.PendingWork.AcceptAsync(a, Claimer, handoffId);
 
         Assert.Equal(AgentHandoffOutcome.TicketOwnedByAnotherEmployee, refused.Outcome);
         Assert.Equal(humanOwner, ticket.CurrentOwnerEmployeeId);

@@ -41,12 +41,11 @@ public sealed class TicketAgentHandoffRepository(TigerCsDbContext dbContext) : I
     /// </summary>
     public async Task<AwaitingHumanAgentSnapshot> GetAwaitingHumanAgentSnapshotAsync(
         IReadOnlyCollection<int>? visibleDepartmentIds, CancellationToken cancellationToken = default,
-        Guid? agentScopeEmployeeId = null,
-        IReadOnlyCollection<int>? claimableDepartmentIds = null)
+        Guid? agentScopeEmployeeId = null)
     {
         var waiting = ScopedHandoffs(
             dbContext.TicketAgentHandoffs.Where(h => h.ResolvedAtUtc == null && h.Status == AgentHandoffStatus.WaitingForAgent),
-            visibleDepartmentIds, agentScopeEmployeeId, claimableDepartmentIds);
+            visibleDepartmentIds, agentScopeEmployeeId);
 
         var count = await waiting.CountAsync(cancellationToken);
         var oldest = count == 0
@@ -57,33 +56,37 @@ public sealed class TicketAgentHandoffRepository(TigerCsDbContext dbContext) : I
     }
 
     /// <summary>
-    /// Department scoping for pending human work. A restricted CS Agent (<paramref name="agentScopeEmployeeId"/>) sees a work item only when
-    /// they can see its TICKET — assigned to them, or one they handled on Genesys — exactly as the ticket queue decides; everyone else is
-    /// scoped by the work item's own department, unchanged.
-    ///
-    /// <para>
-    /// The one exception, for the claim flow: a restricted agent also gets work that is <b>waiting and unclaimed</b> in a department in
-    /// <paramref name="claimableDepartmentIds"/> (their own memberships). It exposes the work item only; the ticket behind it stays
-    /// invisible to them until they claim it, which assigns it to them.
-    /// </para>
+    /// Department scoping for pending human work. A restricted CS Agent (<paramref name="agentScopeEmployeeId"/>) sees a work item only when it
+    /// is <b>theirs</b>, exactly as the ticket queue only shows them tickets assigned to them:
+    /// <list type="bullet">
+    /// <item>the work item is assigned to them (a Genesys-confirmed or accepted assignment); or</item>
+    /// <item>nobody holds the work item and the ticket behind it is currently assigned to them; or</item>
+    /// <item>a resolved, never-held work item of a ticket they may follow (the documented follow-up / historical-ticket exceptions of
+    /// <c>VisibleTo</c>) - history only, never outstanding work; or</item>
+    /// <item>they also hold the Department Head role and the ticket sits in one of their departments (<paramref name="visibleDepartmentIds"/>,
+    /// non-empty only for that role).</item>
+    /// </list>
+    /// An unassigned work item of a department the agent merely belongs to, and a work item assigned to another employee, are never listed
+    /// (a ticket-level exception does not expose another employee's work item). There is no "claimable" pool: self-claim is retired.
+    /// Everyone else is scoped by the work item's own department, unchanged.
     /// </summary>
     private IQueryable<TicketAgentHandoff> ScopedHandoffs(
-        IQueryable<TicketAgentHandoff> handoffs, IReadOnlyCollection<int>? visibleDepartmentIds, Guid? agentScopeEmployeeId,
-        IReadOnlyCollection<int>? claimableDepartmentIds = null)
+        IQueryable<TicketAgentHandoff> handoffs, IReadOnlyCollection<int>? visibleDepartmentIds, Guid? agentScopeEmployeeId)
     {
-        if (agentScopeEmployeeId is null)
+        if (agentScopeEmployeeId is not { } agentId)
         {
             return visibleDepartmentIds is null ? handoffs : handoffs.Where(h => visibleDepartmentIds.Contains(h.DepartmentId));
         }
 
-        var visibleTickets = dbContext.Tickets.VisibleTo(dbContext, visibleDepartmentIds, agentScopeEmployeeId).Select(t => t.TicketId);
-        var claimable = claimableDepartmentIds?.ToList() ?? [];
+        var followableTickets = dbContext.Tickets.VisibleTo(dbContext, visibleDepartmentIds, agentId).Select(t => t.TicketId);
+        var departments = visibleDepartmentIds?.ToList() ?? [];
         return handoffs.Where(h =>
-            visibleTickets.Contains(h.TicketId)
-            || (h.ResolvedAtUtc == null
-                && h.Status == AgentHandoffStatus.WaitingForAgent
-                && h.AssignedEmployeeId == null
-                && claimable.Contains(h.DepartmentId)));
+            h.AssignedEmployeeId == agentId
+            || (h.AssignedEmployeeId == null
+                && dbContext.Tickets.Any(t => t.TicketId == h.TicketId && t.CurrentOwnerEmployeeId == agentId))
+            || (h.ResolvedAtUtc != null && h.AssignedEmployeeId == null && followableTickets.Contains(h.TicketId))
+            || (departments.Count > 0
+                && dbContext.Tickets.Any(t => t.TicketId == h.TicketId && departments.Contains(t.CurrentDepartmentId))));
     }
 
     public async Task<AgentHandoffQueryResult> SearchAsync(AgentHandoffQuery query, CancellationToken cancellationToken = default)
@@ -97,7 +100,7 @@ public sealed class TicketAgentHandoffRepository(TigerCsDbContext dbContext) : I
             filtered = filtered.Where(h => h.ResolvedAtUtc == null);
         }
 
-        filtered = ScopedHandoffs(filtered, query.VisibleDepartmentIds, query.AgentScopeEmployeeId, query.ClaimableDepartmentIds);
+        filtered = ScopedHandoffs(filtered, query.VisibleDepartmentIds, query.AgentScopeEmployeeId);
 
         if (query.DepartmentId is { } departmentId)
         {

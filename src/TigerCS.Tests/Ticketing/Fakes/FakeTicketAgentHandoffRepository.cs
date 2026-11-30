@@ -28,6 +28,7 @@ public sealed class FakeTicketAgentHandoffRepository : ITicketAgentHandoffReposi
 
     /// <summary>Supplies the ticket/interaction context the real repository joins to. Optional: a test that only asserts on the work item need not set them.</summary>
     public FakeTicketRepository? Tickets { get; set; }
+
     public FakeTicketInteractionRepository? Interactions { get; set; }
 
     public Task<TicketAgentHandoff?> GetByIdAsync(long ticketAgentHandoffId, CancellationToken cancellationToken = default) =>
@@ -47,16 +48,18 @@ public sealed class FakeTicketAgentHandoffRepository : ITicketAgentHandoffReposi
                 .ThenByDescending(h => h.TicketAgentHandoffId)
                 .ToList());
 
-    /// <summary>Mirrors the EF repository: a restricted CS Agent sees a work item only when they can see its ticket; everyone else is scoped by the item's own department.</summary>
+    /// <summary>Mirrors the EF repository: a restricted CS Agent sees only their OWN work (assigned to them, or unheld on a ticket assigned to them, plus resolved never-held history of tickets they may follow, plus their Department Head departments); everyone else is scoped by the item's own department.</summary>
     private IEnumerable<TicketAgentHandoff> ScopedHandoffs(
-        IEnumerable<TicketAgentHandoff> handoffs, IReadOnlyCollection<int>? visibleDepartmentIds, Guid? agentScopeEmployeeId,
-        IReadOnlyCollection<int>? claimableDepartmentIds = null) =>
-        agentScopeEmployeeId is null
+        IEnumerable<TicketAgentHandoff> handoffs, IReadOnlyCollection<int>? visibleDepartmentIds, Guid? agentScopeEmployeeId) =>
+        agentScopeEmployeeId is not { } agentId
             ? handoffs.Where(h => visibleDepartmentIds is null || visibleDepartmentIds.Contains(h.DepartmentId))
             : handoffs.Where(h =>
-                Tickets?.IsVisibleTo(h.TicketId, visibleDepartmentIds, agentScopeEmployeeId) == true
-                || (h.ResolvedAtUtc is null && h.Status == AgentHandoffStatus.WaitingForAgent && h.AssignedEmployeeId is null
-                    && (claimableDepartmentIds?.Contains(h.DepartmentId) ?? false)));
+                h.AssignedEmployeeId == agentId
+                || (h.AssignedEmployeeId is null && Tickets?.All.Any(t => t.TicketId == h.TicketId && t.CurrentOwnerEmployeeId == agentId) == true)
+                || (h.ResolvedAtUtc is not null && h.AssignedEmployeeId is null
+                    && Tickets?.IsVisibleTo(h.TicketId, visibleDepartmentIds, agentId) == true)
+                || (visibleDepartmentIds is { Count: > 0 }
+                    && Tickets?.All.Any(t => t.TicketId == h.TicketId && visibleDepartmentIds.Contains(t.CurrentDepartmentId)) == true));
 
     public Task<AgentHandoffQueryResult> SearchAsync(AgentHandoffQuery query, CancellationToken cancellationToken = default)
     {
@@ -69,7 +72,7 @@ public sealed class FakeTicketAgentHandoffRepository : ITicketAgentHandoffReposi
             filtered = filtered.Where(h => h.IsOpen);
         }
 
-        filtered = ScopedHandoffs(filtered, query.VisibleDepartmentIds, query.AgentScopeEmployeeId, query.ClaimableDepartmentIds);
+        filtered = ScopedHandoffs(filtered, query.VisibleDepartmentIds, query.AgentScopeEmployeeId);
 
         if (query.DepartmentId is { } departmentId)
         {
@@ -149,12 +152,11 @@ public sealed class FakeTicketAgentHandoffRepository : ITicketAgentHandoffReposi
     /// <summary>Mirrors the EF query: unresolved rows in WaitingForAgent, scoped to the visible departments, and the earliest RequestedAtUtc among them.</summary>
     public Task<AwaitingHumanAgentSnapshot> GetAwaitingHumanAgentSnapshotAsync(
         IReadOnlyCollection<int>? visibleDepartmentIds, CancellationToken cancellationToken = default,
-        Guid? agentScopeEmployeeId = null,
-        IReadOnlyCollection<int>? claimableDepartmentIds = null)
+        Guid? agentScopeEmployeeId = null)
     {
         var waiting = ScopedHandoffs(
                 All.Where(h => h.ResolvedAtUtc is null && h.Status == AgentHandoffStatus.WaitingForAgent),
-                visibleDepartmentIds, agentScopeEmployeeId, claimableDepartmentIds)
+                visibleDepartmentIds, agentScopeEmployeeId)
             .ToList();
 
         return Task.FromResult(new AwaitingHumanAgentSnapshot(

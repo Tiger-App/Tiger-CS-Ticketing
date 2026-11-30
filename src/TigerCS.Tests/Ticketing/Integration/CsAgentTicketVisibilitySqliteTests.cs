@@ -574,36 +574,41 @@ public sealed class CsAgentTicketVisibilitySqliteTests : IDisposable
     }
 
     [Fact]
-    public async Task TheWaitingWorkList_AndTheDashboardTile_ShowAnAgentUnclaimedWorkOfTheirOwnDepartmentsOnly()
+    public async Task TheWorkList_AndTheDashboardTile_ShowAnAgentOnlyTheirOwnWork_NeverAnUnassignedPoolOrAColleaguesWork()
     {
-        long inMine, inOther, claimedByColleague, assignedToMe;
+        long inMine, inOther, claimedByColleague, assignedToMe, unheldOnMyTicket, unheldOnColleaguesTicket;
         using (var context = _db.CreateContext())
         {
-            inMine = AddWaitingWork(context, _db.CustomerServiceId).TicketAgentHandoffId;
+            inMine = AddWaitingWork(context, _db.CustomerServiceId).TicketAgentHandoffId;   // unassigned, in a department the agent belongs to
             inOther = AddWaitingWork(context, _db.CollectionsId).TicketAgentHandoffId;
             claimedByColleague = AddWaitingWork(context, _db.CustomerServiceId, claimedBy: _agentB).TicketAgentHandoffId;
             var mine = AddWaitingWork(context, _db.CollectionsId, claimedBy: _agentA);   // claimed by me, in a department I am not in
             context.Tickets.Find(mine.TicketId)!.AssignTo(_agentA);
+            var ownTicket = AddWaitingWork(context, _db.CustomerServiceId);              // nobody holds the work, but the ticket is assigned to me
+            context.Tickets.Find(ownTicket.TicketId)!.AssignTo(_agentA);
+            var colleagueTicket = AddWaitingWork(context, _db.CustomerServiceId);        // nobody holds the work, the ticket is a colleague's
+            context.Tickets.Find(colleagueTicket.TicketId)!.AssignTo(_agentB);
             context.SaveChanges();
             assignedToMe = mine.TicketAgentHandoffId;
+            unheldOnMyTicket = ownTicket.TicketAgentHandoffId;
+            unheldOnColleaguesTicket = colleagueTicket.TicketAgentHandoffId;
         }
 
         using var read = _db.CreateContext();
         var repository = new TicketAgentHandoffRepository(read);
-        var claimable = new[] { _db.CustomerServiceId };
 
-        var list = await repository.SearchAsync(new AgentHandoffQuery(
-            [], AgentScopeEmployeeId: _agentA, ClaimableDepartmentIds: claimable));
-        var tile = await repository.GetAwaitingHumanAgentSnapshotAsync([], CancellationToken.None, _agentA, claimable);
+        var list = await repository.SearchAsync(new AgentHandoffQuery([], AgentScopeEmployeeId: _agentA));
+        var tile = await repository.GetAwaitingHumanAgentSnapshotAsync([], CancellationToken.None, _agentA);
         var supervisorList = await repository.SearchAsync(new AgentHandoffQuery(null));
 
-        // Mine (claimable + waiting) and the one I already own; not another department's, not a colleague's claimed work.
+        // Only what is theirs: the work they hold, and unheld work on a ticket assigned to them. Never the department's unassigned pool
+        // (inMine / inOther), never a colleague's claimed work, never unheld work on a colleague's ticket.
         Assert.Equal(
-            new[] { inMine, assignedToMe }.Order(),
+            new[] { assignedToMe, unheldOnMyTicket }.Order(),
             list.Items.Select(i => i.Handoff.TicketAgentHandoffId).Order());
-        Assert.DoesNotContain(list.Items, i => i.Handoff.TicketAgentHandoffId == inOther || i.Handoff.TicketAgentHandoffId == claimedByColleague);
-        Assert.Equal(1, tile.Count);                       // waiting & claimable only
-        Assert.Equal(4, supervisorList.TotalCount);        // a supervisor's view is unchanged
+        Assert.DoesNotContain(list.Items, i => new[] { inMine, inOther, claimedByColleague, unheldOnColleaguesTicket }.Contains(i.Handoff.TicketAgentHandoffId));
+        Assert.Equal(1, tile.Count);                       // only the waiting work that is theirs (the unheld one on their own ticket)
+        Assert.Equal(6, supervisorList.TotalCount);        // a supervisor's view is unchanged
     }
 
     // =====================================================================
@@ -733,7 +738,7 @@ public sealed class CsAgentTicketVisibilitySqliteTests : IDisposable
     }
 
     [Fact]
-    public async Task ACreatorsOwnTicketInAnotherDepartment_IsNotClaimableWork_AndIsNeverListedAsPendingWork()
+    public async Task ACreatorsOwnTicketInAnotherDepartment_IsNeverListedAsPendingWork()
     {
         long handoffId, ticketId;
         using (var context = _db.CreateContext())
@@ -747,7 +752,7 @@ public sealed class CsAgentTicketVisibilitySqliteTests : IDisposable
 
         using var read = _db.CreateContext();
         var list = await new TicketAgentHandoffRepository(read).SearchAsync(new AgentHandoffQuery(
-            [], AgentScopeEmployeeId: _agentA, ClaimableDepartmentIds: [_db.CustomerServiceId]));
+            [], AgentScopeEmployeeId: _agentA));
 
         Assert.DoesNotContain(list.Items, i => i.Handoff.TicketAgentHandoffId == handoffId);
         // ...and, being unassigned, it is no longer theirs to read just because they created it.
