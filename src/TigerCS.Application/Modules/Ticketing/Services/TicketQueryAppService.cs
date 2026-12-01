@@ -730,7 +730,9 @@ public sealed class TicketQueryAppService(
         WorkflowTemplateId: ticket.WorkflowTemplateId,
         IsClassified: ticket.IsClassified,
         CreatedByEmployeeId: ticket.CreatedByEmployeeId,
-        ExternalCustomerName: ticket.ExternalCustomerName);
+        ExternalCustomerName: ticket.ExternalCustomerName,
+        Company: ticket.Company is { } company ? TicketCompanyRules.DisplayName(company) : null,
+        LeasingLocation: TicketCompanyRules.ToLeasingLocation(ticket.Company)?.ToString());
 }
 
 /// <summary>The answer to <see cref="TicketQueryAppService.CheckAccessAsync"/>.</summary>

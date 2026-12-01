@@ -338,6 +338,7 @@ public sealed class GenesysInquiryIngestionAppService(
             DepartmentId: department.DepartmentId,
             // The fallback is applied by ticket creation itself; a valid request type is classified right after creation instead.
             SkipDefaultClassification: fallback is null,
+            LeasingLocation: NullIfBlank(inquiry.LeasingLocation),
             // Deliberately no RequestTypeId: nothing about a department, a
             // queue or a channel implies a request type.
             GenesysContext: new GenesysInteractionContextDto(

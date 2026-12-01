@@ -1,4 +1,4 @@
-/*
+﻿/*
 ================================================================================
  Verify_TigerCS_PROD_AllMigrations_ReadOnly.sql   (READ-ONLY - SELECT only, nothing is written)
  Database : TigerCS_Ticketing_Prod
@@ -81,7 +81,8 @@ INSERT @Repo (MigrationId) VALUES
     (N'20261120074059_AddInteractionEndReceivedAt'),
     (N'20261124071552_AddEmployeeReviews'),
     (N'20261126154428_AddEmployeeReviewActivationCodes'),
-    (N'20261126175759_AddQueueingTicketTypeName');
+    (N'20261126175759_AddQueueingTicketTypeName'),
+    (N'20261201130902_AddTicketCompany');
 
 -- 1. Pending: in the repository, not applied in production
 SELECT r.MigrationId AS PendingMigration FROM @Repo r
@@ -132,7 +133,8 @@ FROM (VALUES
     (N'AddEmployeeReviewActivationCodes', N'column EmployeeReviewDevices.ActivationCodeSalt', N'EmployeeReviewDevices', N'ActivationCodeSalt'),
     (N'AddEmployeeReviewActivationCodes', N'column EmployeeReviewDevices.ActivationCodeExpiresAtUtc', N'EmployeeReviewDevices', N'ActivationCodeExpiresAtUtc'),
     (N'AddEmployeeReviewActivationCodes', N'table EmployeeReviewActivationThrottles', N'EmployeeReviewActivationThrottles', NULL),
-    (N'AddQueueingTicketTypeName', N'column QueueingTicketLinks.ExternalTicketTypeName', N'QueueingTicketLinks', N'ExternalTicketTypeName')
+    (N'AddQueueingTicketTypeName', N'column QueueingTicketLinks.ExternalTicketTypeName', N'QueueingTicketLinks', N'ExternalTicketTypeName'),
+    (N'AddTicketCompany', N'column Tickets.Company', N'Tickets', N'Company')
 ) x(Migration, Object, Tbl, Col)
 ORDER BY Present, x.Migration;
 

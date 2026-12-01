@@ -72,7 +72,8 @@ public sealed record GenesysInquiryRequest(
     GenesysRequestTypePart? RequestType = null,
     string? ServiceRequestId = null,
     [property: JsonConverter(typeof(LenientNullableBoolConverter))] bool? HumanFollowUpRequired = null,
-    [property: JsonConverter(typeof(GenesysUtcDateTimeConverter))] DateTime? ConnectedAtUtc = null);
+    [property: JsonConverter(typeof(GenesysUtcDateTimeConverter))] DateTime? ConnectedAtUtc = null,
+    string? LeasingLocation = null);
 
 /// <summary>
 /// The request type the bot identified. Send <c>requestTypeId</c> (preferred) or
@@ -584,7 +585,8 @@ internal static class GenesysContractMapper
             Map(request.RequestType),
             Absent(request.ServiceRequestId)?.Trim(),
             request.HumanFollowUpRequired,
-            request.ConnectedAtUtc);
+            request.ConnectedAtUtc,
+            Absent(request.LeasingLocation));
         return true;
     }
 

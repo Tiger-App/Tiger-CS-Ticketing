@@ -214,6 +214,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IDepartmentCustomerLookupSourceRepository, DepartmentCustomerLookupSourceRepository>();
         services.AddScoped<ITicketRepository, TicketRepository>();
         services.AddScoped<IDashboardQueryRepository, DashboardQueryRepository>();
+        services.AddScoped<TigerCS.Application.Modules.ManagementDashboard.IManagementDashboardQueryRepository, TigerCS.Infrastructure.Modules.ManagementDashboard.ManagementDashboardQueryRepository>();
+        services.AddScoped<TigerCS.Application.Modules.ManagementDashboard.ManagementDashboardAppService>();
         services.AddScoped<ITicketRequesterSnapshotRepository, TicketRequesterSnapshotRepository>();
         services.AddScoped<ITicketStatusHistoryRepository, TicketStatusHistoryRepository>();
         services.AddScoped<ITicketAssignmentRepository, TicketAssignmentRepository>();
@@ -515,6 +517,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<TigerCS.Application.Modules.Ticketing.ActivityTimeline.TicketActivityTimelineAppService>();
         services.AddScoped<TigerCS.Application.Modules.CustomerReviews.Services.TicketReviewQueryAppService>();
         services.AddScoped<TicketClassificationAppService>();
+        services.AddScoped<TicketCompanyAppService>();
         services.AddScoped<AgentHandoffAppService>();
 
         // Administration / Workflow Designer phase — SystemAdministrator-only
@@ -642,6 +645,12 @@ public static class InfrastructureServiceCollectionExtensions
         // Read access to reports (Team Performance): the management tier plus
         // the read-only executive. A read policy only; nothing on it mutates.
         options.AddPolicy(PolicyNames.ReportsRead, Base()
+            .RequireRole(Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo)
+            .Build());
+
+        // The Management Dashboard: CS Manager, General Manager and Chairman/CEO - the management tier ReportsRead already names - plus System Administrator
+        // through the central override. Role-only on purpose (no per-user permission grant widens it): "exclusively" those roles.
+        options.AddPolicy(PolicyNames.ManagementDashboard, Base()
             .RequireRole(Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo)
             .Build());
 

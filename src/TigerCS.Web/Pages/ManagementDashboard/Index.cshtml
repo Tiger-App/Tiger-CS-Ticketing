@@ -1,0 +1,98 @@
+@page "/ManagementDashboard"
+@using System.Globalization
+@using TigerCS.Application.Modules.ManagementDashboard
+@using TigerCS.Web.Pages.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.IndexModel
+@{
+    ViewData["Title"] = "Management Dashboard";
+    ViewData["ActiveNav"] = "management";
+    Layout = "_Layout";
+    string DateValue(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+    var data = Model.Data;
+}
+
+<div class="page mgmt-page">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Management Dashboard</h1>
+            @if (data is not null)
+            {
+                <p class="page-subtitle">Tickets by company · @Model.PeriodLabel (UAE time). Open and SLA Breached are the current backlog; Closed and the review figures follow the closure date. Click a number to see its tickets.</p>
+            }
+        </div>
+        <div class="page-header__actions">
+            @if (data is not null)
+            {
+                <a class="btn" id="mgmt-export" href="@Model.ExportHref">Export Excel</a>
+            }
+        </div>
+    </div>
+
+    @if (data is null)
+    {
+        <div class="panel">
+            <div class="@(Model.Outcome == ApiOutcome.Forbidden ? "empty-state" : "error-state") report-load-state">
+                @if (Model.Outcome == ApiOutcome.Forbidden)
+                {
+                    <p class="empty-state__title">No permission</p>
+                }
+                <p>@IndexModel.LoadFailureMessage(Model.Outcome)</p>
+            </div>
+        </div>
+    }
+    else
+    {
+        <form class="filter-bar dash-filters" method="get" action="/ManagementDashboard" aria-label="Management Dashboard filters">
+            <div class="field-group">
+                <label class="field-label" for="dateFrom">From</label>
+                <input class="field-input" type="date" id="dateFrom" name="dateFrom" value="@DateValue(Model.DateFrom ?? data.DateFrom)" />
+            </div>
+            <div class="field-group">
+                <label class="field-label" for="dateTo">To</label>
+                <input class="field-input" type="date" id="dateTo" name="dateTo" value="@DateValue(Model.DateTo ?? data.DateTo)" />
+            </div>
+            <div class="filter-bar__actions">
+                <button type="submit" class="btn btn-gold btn-sm">Apply</button>
+                @if (Model.HasFilters)
+                {
+                    <a class="btn btn-sm" href="/ManagementDashboard">Clear</a>
+                }
+            </div>
+        </form>
+
+        @* ---- Overall: every company together. ---- *@
+        <section class="mgmt-overall panel" aria-label="Overall summary" data-mgmt="overall">
+            <div class="mgmt-overall__head">
+                <h2 class="mgmt-overall__title">All Companies</h2>
+                <span class="mgmt-overall__note">@(data.Unclassified.TotalTickets > 0 ? $"Includes {data.Unclassified.TotalTickets.ToString("N0", CultureInfo.InvariantCulture)} not yet assigned to a company" : "Every ticket is assigned to a company")</span>
+            </div>
+            @await Html.PartialAsync("_ManagementStats", new ManagementStatsView(data.Overall, "all", null, Model.TicketsHref))
+        </section>
+
+        @* ---- The four companies, 2 x 2. ---- *@
+        <section class="mgmt-company-grid" aria-label="Company summaries">
+            @foreach (var company in data.Companies)
+            {
+                <article class="mgmt-card panel tone-@company.CompanyKey.ToLowerInvariant()" data-company="@company.CompanyKey" aria-labelledby="mgmt-@company.CompanyKey">
+                    <div class="mgmt-card__head">
+                        <h2 class="mgmt-card__title" id="mgmt-@company.CompanyKey">@company.CompanyName</h2>
+                    </div>
+                    @await Html.PartialAsync("_ManagementStats", new ManagementStatsView(company, company.CompanyKey, company.CompanyKey, Model.TicketsHref))
+                    <div class="mgmt-card__foot">
+                        <a class="btn btn-sm" href="@Model.CompanyHref(company.CompanyKey)">View Company Dashboard</a>
+                    </div>
+                </article>
+            }
+        </section>
+
+        @* ---- Reconciliation: companies + Unclassified = All Companies. ---- *@
+        <section class="mgmt-unclassified panel" aria-label="Unclassified tickets" data-mgmt="unclassified">
+            <p>
+                <strong>Unclassified:</strong>
+                <a href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">@data.Unclassified.TotalTickets.ToString("N0", CultureInfo.InvariantCulture) tickets</a>
+                have no company yet (a Leasing ticket waiting for its Leasing Location, or a department with no company). They are counted in All Companies and never assigned to a company by guess.
+                <a href="@Model.CompanyHref(ManagementCompanyKeys.Unclassified)">View Unclassified</a>
+            </p>
+        </section>
+    }
+</div>

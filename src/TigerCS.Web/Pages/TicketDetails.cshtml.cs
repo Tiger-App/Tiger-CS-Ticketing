@@ -471,6 +471,14 @@ public sealed class TicketDetailsModel(
     [BindProperty] public TransferInput Transfer { get; set; } = new();
     [BindProperty] public ClassifyInput Classify { get; set; } = new();
 
+    [BindProperty] public LeasingLocationInput LeasingLocationForm { get; set; } = new();
+
+    /// <summary>
+    /// Whether "Set Leasing Location" is offered: a person the Api authorizes (supervisory roles, or a Department Head - the Api checks the department), on an open ticket
+    /// whose company is Unclassified or a Leasing company. Presentation only; the Api enforces it again and refuses a ticket that is not a Leasing ticket.
+    /// </summary>
+    public bool CanSetLeasingLocation { get; private set; }
+
     /// <summary>
     /// Whether the Classify control is offered: the ticket has no Category yet (the Api's own "already classified" test), is not closed, and
     /// the viewer is not a read-only role. Display only — the Api still decides (department visibility, role set) and can answer 403/422.
@@ -747,6 +755,23 @@ public sealed class TicketDetailsModel(
         return await HandleMutationAsync(result, "transfer", "Ticket transferred.", cancellationToken);
     }
 
+    public async Task<IActionResult> OnPostSetLeasingLocationAsync(long id, CancellationToken cancellationToken)
+    {
+        TicketId = id;
+        if (!TryDecodeRowVersion(LeasingLocationForm.RowVersionBase64, out var rowVersion))
+        {
+            return await ReloadWithErrorAsync("leasing", "Could not read the ticket's current version. Reloading.", cancellationToken);
+        }
+
+        if (!TigerCS.Domain.Modules.Ticketing.TicketCompanyRules.TryParseLeasingLocation(LeasingLocationForm.LeasingLocation, out var location))
+        {
+            return await ReloadWithErrorAsync("leasing", "Choose a Leasing Location (Sharjah or Dubai).", cancellationToken);
+        }
+
+        var result = await ticketsApiClient.SetLeasingLocationAsync(id, new SetLeasingLocationRequestDto(location.ToString(), rowVersion), cancellationToken);
+        return await HandleMutationAsync(result, "leasing", "Leasing Location saved.", cancellationToken);
+    }
+
     public async Task<IActionResult> OnPostClassifyAsync(long id, CancellationToken cancellationToken)
     {
         TicketId = id;
@@ -793,7 +818,8 @@ public sealed class TicketDetailsModel(
 
         var result = await ticketsApiClient.ClassifyAsync(
             id, new ClassifyTicketRequestDto(
-                Classify.CategoryId, Classify.PriorityId, Classify.RequestTypeAlreadySet || Classify.RequestTypeId < 1 ? null : Classify.RequestTypeId, rowVersion), cancellationToken);
+                Classify.CategoryId, Classify.PriorityId, Classify.RequestTypeAlreadySet || Classify.RequestTypeId < 1 ? null : Classify.RequestTypeId, rowVersion,
+                LeasingLocation: string.IsNullOrWhiteSpace(Classify.LeasingLocation) ? null : Classify.LeasingLocation), cancellationToken);
         return await HandleMutationAsync(result, "classify", "Ticket classified.", cancellationToken);
     }
 
@@ -1267,6 +1293,12 @@ public sealed class TicketDetailsModel(
         }
 
         Ticket = detailResult.Value;
+        CanSetLeasingLocation = Viewer is not null
+            && !string.Equals(Ticket.TicketStatus, nameof(TicketStatus.Closed), StringComparison.Ordinal)
+            && !Ticket.IsReadOnlyAccess
+            && (Ticket.Company is null || Ticket.LeasingLocation is not null)
+            && Viewer.Roles.Any(r => TicketRoleSets.CrossDepartmentSupervisory.Contains(r)
+                || string.Equals(r, TigerCS.Domain.Modules.IdentityAndAccess.Roles.DepartmentHead, StringComparison.Ordinal));
 
         var slaTask = slaApiClient.GetSlaAsync(TicketId, cancellationToken);
         var notesTask = ticketsApiClient.GetNotesAsync(TicketId, 1, 50, cancellationToken);
@@ -2036,6 +2068,15 @@ public sealed class TicketDetailsModel(
 
         /// <summary>The ticket already has a request type (the Genesys AI set it): classification then only adds the category and priority.</summary>
         public bool RequestTypeAlreadySet { get; set; }
+        public string? RowVersionBase64 { get; set; }
+
+        /// <summary>Required (Sharjah or Dubai) only when the ticket has no company and the chosen category belongs to Leasing Customer Services; the Api enforces it.</summary>
+        public string? LeasingLocation { get; set; }
+    }
+
+    public sealed class LeasingLocationInput
+    {
+        public string? LeasingLocation { get; set; }
         public string? RowVersionBase64 { get; set; }
     }
 

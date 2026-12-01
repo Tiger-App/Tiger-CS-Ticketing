@@ -38,6 +38,9 @@ builder.Services.AddRazorPages(options =>
     // ReportsRead policy is the real protection.
     options.Conventions.AuthorizeFolder("/Reports", ReportsPolicy.Name);
 
+    // Management Dashboard: CS Manager, General Manager, Chairman/CEO, System Administrator - role-only. The Api policy + service are the real protection.
+    options.Conventions.AuthorizeFolder("/ManagementDashboard", ManagementDashboardPolicy.Name);
+
     // Administration -> Collections Tower Assignments: served at /Admin/CollectionsTowerAssignments but the page file lives in
     // Pages/Collections, so the /Admin folder's System-Administrator-only rule does not apply to it. It has its own gate: the Collections
     // managers and the System Administrator. The Api (CollectionsTeam.CanManageTowersAsync) is the real protection.
@@ -127,6 +130,8 @@ builder.Services.AddHttpClient<DashboardApiClient>(client => client.BaseAddress 
     .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<AdminApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
+builder.Services.AddHttpClient<ManagementDashboardApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
+    .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<ReportsApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<RequestTypesApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
@@ -165,6 +170,7 @@ builder.Services.AddAuthorization(options =>
         new ViewerPermissionRequirement([AdministrationPolicy.RequiredRole], Permissions.AdminUsersView, Permissions.AdminConfigurationView)));
     options.AddPolicy(ReportsPolicy.Name, policy => policy.RequireAuthenticatedUser().AddRequirements(
         new ViewerPermissionRequirement(ReportsPolicy.AllowedRoles, Permissions.ReportsView)));
+    options.AddPolicy(ManagementDashboardPolicy.Name, ManagementDashboardPolicy.Configure);
     options.AddPolicy(CollectionsAccessRequirement.PolicyName, policy => policy.RequireAuthenticatedUser().AddRequirements(new CollectionsAccessRequirement()));
     options.AddPolicy(TowerAssignmentsPolicy.Name, policy => policy.RequireAuthenticatedUser().AddRequirements(
         new ViewerPermissionRequirement(TowerAssignmentsPolicy.AllowedRoles, Permissions.CollectionsEdit)));

@@ -1,0 +1,31 @@
+@using System.Globalization
+@using TigerCS.Application.Modules.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.ManagementStatsView
+@{
+    var s = Model.Stats;
+    var key = Model.CompanyKey ?? ManagementCompanyKeys.All;
+    string N(int v) => v.ToString("N0", CultureInfo.InvariantCulture);
+}
+@* One compact block of figures. Counts are links to the tickets behind them; the two derived figures (SLA Compliance, Average Review Score) are not lists. *@
+<dl class="mgmt-stats">
+    <div class="mgmt-stat"><dt class="mgmt-stat__label">Total Tickets</dt><dd><a class="mgmt-stat__value" data-stat="total" href="@Model.TicketsHref(key, ManagementMetric.Total)">@N(s.TotalTickets)</a></dd></div>
+    <div class="mgmt-stat"><dt class="mgmt-stat__label">Open Tickets</dt><dd><a class="mgmt-stat__value" data-stat="open" href="@Model.TicketsHref(key, ManagementMetric.Open)">@N(s.OpenTickets)</a></dd></div>
+    <div class="mgmt-stat"><dt class="mgmt-stat__label">Closed Tickets</dt><dd><a class="mgmt-stat__value" data-stat="closed" href="@Model.TicketsHref(key, ManagementMetric.Closed)">@N(s.ClosedTickets)</a></dd></div>
+    <div class="mgmt-stat mgmt-stat--critical"><dt class="mgmt-stat__label">SLA Breached</dt><dd><a class="mgmt-stat__value" data-stat="sla-breached" href="@Model.TicketsHref(key, ManagementMetric.SlaBreached)">@N(s.SlaBreachedTickets)</a></dd></div>
+    <div class="mgmt-stat"><dt class="mgmt-stat__label">SLA Compliance</dt><dd><span class="mgmt-stat__value" data-stat="sla-compliance" title="Met ÷ (Met + Breached) of tickets created in the period">@TigerCS.Web.Pages.ManagementDashboard.IndexModel.Percent(s.SlaCompliancePercent)</span></dd></div>
+    <div class="mgmt-stat"><dt class="mgmt-stat__label">Average Review Score</dt>
+        <dd>
+            @if (s.AverageReviewScore is not null)
+            {
+                <span class="mgmt-stat__stars">@await Html.PartialAsync("_ManagementStars", (s.AverageReviewScore, "mgmt-" + Model.IdPrefix))</span>
+                <span class="mgmt-stat__value" data-stat="review">@TigerCS.Web.Pages.ManagementDashboard.IndexModel.Score(s.AverageReviewScore)</span>
+            }
+            else
+            {
+                <span class="mgmt-stat__value mgmt-stat__value--empty" data-stat="review">No reviews yet</span>
+            }
+        </dd>
+    </div>
+    <div class="mgmt-stat"><dt class="mgmt-stat__label">Closed by Human Agent</dt><dd><a class="mgmt-stat__value" data-stat="closed-human" href="@Model.TicketsHref(key, ManagementMetric.ClosedByHuman)">@N(s.ClosedByHumanAgent)</a></dd></div>
+    <div class="mgmt-stat"><dt class="mgmt-stat__label">Closed by AI Agent</dt><dd><a class="mgmt-stat__value" data-stat="closed-ai" href="@Model.TicketsHref(key, ManagementMetric.ClosedByAi)">@N(s.ClosedByAiAgent)</a></dd></div>
+</dl>

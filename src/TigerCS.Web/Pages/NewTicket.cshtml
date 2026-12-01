@@ -565,6 +565,29 @@
                             }
                         </div>
 
+                        @if (Model.ShowLeasingLocation)
+                        {
+                            @* Leasing Customer Services only: the location decides the company (Sharjah = Sabeel, Dubai = Hermas). Mandatory here and again in the Api. *@
+                            <div class="form-group">
+                                <label class="form-label" asp-for="CreateStep.LeasingLocation">Leasing Location *</label>
+                                <select class="form-control" asp-for="CreateStep.LeasingLocation" required aria-required="true">
+                                    <option value="">Select Leasing Location</option>
+                                    <option value="Sharjah">Sharjah</option>
+                                    <option value="Dubai">Dubai</option>
+                                </select>
+                                <span class="field-hint">Required for Leasing tickets. Sharjah is Sabeel; Dubai is Hermas.</span>
+                            </div>
+                        }
+
+                        @if (Model.SummaryCompany is { } companyName)
+                        {
+                            <div class="form-group">
+                                <label class="form-label" for="ticket-company">Company</label>
+                                <input id="ticket-company" class="form-control" type="text" value="@companyName" readonly tabindex="-1" aria-readonly="true" />
+                                <span class="field-hint">Set automatically; it cannot be edited.</span>
+                            </div>
+                        }
+
                         <div class="form-group">
                             <label class="form-label" asp-for="CreateStep.PriorityId">Priority *</label>
                             <select class="form-control" asp-for="CreateStep.PriorityId">
@@ -642,6 +665,10 @@
                                 <strong>@(Model.SummaryRequestTypeName ?? "—")</strong><br />
                                 @(Model.SummaryDepartmentName ?? "—")<br />
                                 @(Model.CreateStep.PriorityId is { } priorityId ? $"{TicketDisplay.PriorityLabel(priorityId)} Priority" : "—")
+                                @if (Model.SummaryCompany is { } reviewCompany)
+                                {
+                                    <br /><span>Company: <strong>@reviewCompany</strong>@(Model.CreateStep.LeasingLocation is { Length: > 0 } reviewLocation ? $" ({reviewLocation})" : "")</span>
+                                }
                             </dd>
                         </div>
                         <div class="review-block review-block--wide">
@@ -661,6 +688,7 @@
                         <input type="hidden" asp-for="CreateStep.RequestTypeId" />
                         <input type="hidden" asp-for="CreateStep.PriorityId" />
                         <input type="hidden" asp-for="CreateStep.RequestSummary" />
+                        <input type="hidden" asp-for="CreateStep.LeasingLocation" />
                         <input type="hidden" asp-for="CreateStep.AssignToDepartmentQueue" />
                         <input type="hidden" asp-for="CreateStep.ManualProjectName" />
                         <input type="hidden" asp-for="CreateStep.ManualUnitNumber" />

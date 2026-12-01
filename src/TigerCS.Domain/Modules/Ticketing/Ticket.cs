@@ -127,6 +127,47 @@ public class Ticket
         OriginalHumanAgentId = employeeId;
         return true;
     }
+    /// <summary>
+    /// The group company (Tiger Properties, Tasleeh, Sabeel, Hermas) - <b>null while the ticket is Unclassified</b> (a Leasing ticket whose location is not
+    /// confirmed yet, a ticket from a department with no company, or a historical Leasing ticket). Decided by <see cref="TicketCompanyRules"/> from the
+    /// department the ticket is created in (and, for Leasing, the confirmed Leasing Location) and persisted here, so reporting never has to re-derive it.
+    /// A department transfer never touches it: the ticket keeps the company it was given.
+    /// </summary>
+    public TicketCompany? Company { get; private set; }
+
+    /// <summary>Gives the ticket its company when it has none. Returns false (and changes nothing) when a company is already assigned: transfers and reclassification never move a ticket between companies.</summary>
+    public bool SetCompanyIfUnset(TicketCompany company)
+    {
+        if (Company is not null)
+        {
+            return false;
+        }
+
+        Company = company;
+        return true;
+    }
+
+    /// <summary>
+    /// An authorized person's confirmation (or correction) of a Leasing ticket's location. Only a Leasing company may be replaced by another Leasing
+    /// company, or an Unclassified ticket given one - never Tiger Properties or Tasleeh. Returns false when nothing changes.
+    /// </summary>
+    public bool ConfirmLeasingLocation(LeasingLocation location)
+    {
+        if (Company is not null && !TicketCompanyRules.IsLeasingCompany(Company))
+        {
+            throw new InvalidOperationException("Only an Unclassified or Leasing ticket's company can be set from its Leasing Location.");
+        }
+
+        var company = TicketCompanyRules.FromLeasingLocation(location);
+        if (Company == company)
+        {
+            return false;
+        }
+
+        Company = company;
+        return true;
+    }
+
     public int? UnitReferenceId { get; private set; }
     public int? ContactReferenceId { get; private set; }
     /// <summary>

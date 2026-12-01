@@ -1,0 +1,186 @@
+using TigerCS.Application.Authorization;
+using TigerCS.Application.Modules.Notifications;
+using TigerCS.Application.Modules.Ticketing.Dto;
+using TigerCS.Application.Modules.Ticketing.Abstractions;
+using TigerCS.Application.Modules.Ticketing.Services;
+using TigerCS.Domain.Common;
+using TigerCS.Domain.Modules.Ticketing;
+
+namespace TigerCS.Application.Modules.ManagementDashboard;
+
+public enum ManagementDashboardOutcome
+{
+    Success,
+
+    /// <summary>The caller does not hold CS Manager, General Manager, Chairman/CEO or System Administrator.</summary>
+    Forbidden,
+
+    /// <summary>The company or metric is not one this dashboard knows.</summary>
+    InvalidRequest
+}
+
+public sealed record ManagementDashboardResult<T>(ManagementDashboardOutcome Outcome, T? Value = default) where T : class
+{
+    public static ManagementDashboardResult<T> Ok(T value) => new(ManagementDashboardOutcome.Success, value);
+
+    public static ManagementDashboardResult<T> Fail(ManagementDashboardOutcome outcome) => new(outcome);
+}
+
+/// <summary>
+/// The Management Dashboard (CS Manager / General Manager / Chairman-CEO / System Administrator): one company-level summary over the persisted
+/// <c>Tickets.Company</c>, its ticket drill-downs and its company detail - which is the existing operational dashboard read narrowed to one company.
+/// Every entry point re-checks the caller's role here, so the API policy, this service and the Web gate can never disagree.
+/// </summary>
+/// <remarks>
+/// <b>Metric definitions are the operational Dashboard's, not new ones.</b> Open and SLA Breached are the current backlog (<c>Active</c>, any age); Closed,
+/// Closed by Human / AI and the average review score are the closure KPIs over the latest closure date in the range; Total is the volume created in the range.
+/// SLA Compliance % is Met ÷ (Met + Breached) of the tickets created in the range - tickets still running, paused or without an SLA are not yet a verdict either way.
+/// </remarks>
+public sealed class ManagementDashboardAppService(
+    IManagementDashboardQueryRepository repository,
+    DashboardAppService dashboardAppService,
+    TimeProvider timeProvider,
+    CustomerNotificationModePolicy? notificationMode = null)
+{
+    public const int MaxPageSize = 200;
+
+    private static Task<bool> AuthorizeAsync(IReadOnlyCollection<string> callerRoles) =>
+        AuthorizationGate.EvaluateAsync(callerRoles, () => Task.FromResult(ManagementDashboardAccess.IsAllowed(callerRoles)));
+
+    public async Task<ManagementDashboardResult<ManagementDashboardDto>> GetAsync(
+        IReadOnlyCollection<string> callerRoles, ManagementDashboardRequestDto request, CancellationToken cancellationToken = default)
+    {
+        if (!await AuthorizeAsync(callerRoles))
+        {
+            return ManagementDashboardResult<ManagementDashboardDto>.Fail(ManagementDashboardOutcome.Forbidden);
+        }
+
+        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        var (from, to) = DashboardAppService.ResolvePeriod(request.DateFrom, request.DateTo, UaeCalendar.Today(nowUtc));
+        var (startUtc, endUtc) = UaeCalendar.DayRangeUtc(from, to);
+        var reviewsAreTest = notificationMode?.IsTest == true;
+
+        var rows = await repository.GetCompanyRowsAsync(new ManagementDashboardQuery(startUtc, endUtc, reviewsAreTest), cancellationToken);
+        return ManagementDashboardResult<ManagementDashboardDto>.Ok(Assemble(rows, from, to, nowUtc, reviewsAreTest));
+    }
+
+    /// <summary>The ticket list behind one number: the same predicate the number counted, for one company (or all), paged.</summary>
+    public async Task<ManagementDashboardResult<ManagementTicketsDto>> GetTicketsAsync(
+        IReadOnlyCollection<string> callerRoles, ManagementTicketsRequestDto request, CancellationToken cancellationToken = default)
+    {
+        if (!await AuthorizeAsync(callerRoles))
+        {
+            return ManagementDashboardResult<ManagementTicketsDto>.Fail(ManagementDashboardOutcome.Forbidden);
+        }
+
+        if (!TryParseMetric(request.Metric, out var metric)
+            || !TryParseCompanyFilter(request.Company, out var filtered, out var company))
+        {
+            return ManagementDashboardResult<ManagementTicketsDto>.Fail(ManagementDashboardOutcome.InvalidRequest);
+        }
+
+        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        var (from, to) = DashboardAppService.ResolvePeriod(request.DateFrom, request.DateTo, UaeCalendar.Today(nowUtc));
+        var (startUtc, endUtc) = UaeCalendar.DayRangeUtc(from, to);
+        var page = request.Page < 1 ? 1 : request.Page;
+        var pageSize = request.PageSize is < 1 or > MaxPageSize ? 50 : request.PageSize;
+
+        var (rows, total) = await repository.GetTicketsAsync(
+            new ManagementTicketsQuery(filtered, company, metric, startUtc, endUtc, notificationMode?.IsTest == true, page, pageSize), cancellationToken);
+
+        return ManagementDashboardResult<ManagementTicketsDto>.Ok(new ManagementTicketsDto(
+            filtered ? ManagementCompanyKeys.Of(company) : ManagementCompanyKeys.All,
+            metric.ToString(), from, to, page, pageSize, total,
+            rows.Select(r => new ManagementTicketRowDto(
+                r.TicketId, r.TicketNumber, ManagementCompanyKeys.Of(r.Company), r.DepartmentName, r.TicketStatus.ToString(), r.SlaState.ToString(),
+                r.PriorityId, r.RequestSummary, r.CreatedAtUtc)).ToList()));
+    }
+
+    /// <summary>"View Company Dashboard": the existing operational overview (its KPIs, closure figures and breakdowns) narrowed to one company or to Unclassified.</summary>
+    public async Task<ManagementDashboardResult<DashboardOverviewDto>> GetCompanyOverviewAsync(
+        Guid callerEmployeeId, IReadOnlyCollection<string> callerRoles, string? companyKey, ManagementDashboardRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await AuthorizeAsync(callerRoles))
+        {
+            return ManagementDashboardResult<DashboardOverviewDto>.Fail(ManagementDashboardOutcome.Forbidden);
+        }
+
+        if (!TryParseCompanyFilter(companyKey, out var filtered, out var company) || !filtered)
+        {
+            return ManagementDashboardResult<DashboardOverviewDto>.Fail(ManagementDashboardOutcome.InvalidRequest);
+        }
+
+        var overview = await dashboardAppService.GetOverviewAsync(
+            callerEmployeeId, callerRoles, new DashboardOverviewRequestDto(request.DateFrom, request.DateTo), cancellationToken,
+            companyFilter: new ManagementCompanyFilter(company));
+        return ManagementDashboardResult<DashboardOverviewDto>.Ok(overview);
+    }
+
+    public static bool TryParseMetric(string? value, out ManagementMetric metric)
+    {
+        metric = ManagementMetric.Total;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        var text = value.Trim();
+        return !char.IsDigit(text[0]) && Enum.TryParse(text, ignoreCase: true, out metric) && Enum.IsDefined(metric);
+    }
+
+    /// <summary>Null / "All" = no filter; "Unclassified" = the tickets with no company; otherwise a real company. Anything else is invalid.</summary>
+    public static bool TryParseCompanyFilter(string? key, out bool filtered, out TicketCompany? company)
+    {
+        company = null;
+        filtered = false;
+        if (string.IsNullOrWhiteSpace(key) || string.Equals(key.Trim(), ManagementCompanyKeys.All, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        filtered = ManagementCompanyKeys.TryParse(key, out company);
+        return filtered;
+    }
+
+    /// <summary>
+    /// Builds the page's figures from the grouped rows. Pure and deterministic: the overall row is the sum of every group (so it reconciles with the
+    /// companies by construction), and every company appears even when it has no tickets.
+    /// </summary>
+    public static ManagementDashboardDto Assemble(
+        IReadOnlyList<ManagementCompanyRow> rows, DateOnly from, DateOnly to, DateTime generatedAtUtc, bool reviewsAreTest)
+    {
+        ManagementCompanyRow Merge(TicketCompany? company) =>
+            rows.Where(r => r.Company == company).Aggregate(
+                new ManagementCompanyRow(company, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                (a, r) => new ManagementCompanyRow(
+                    company, a.Total + r.Total, a.Open + r.Open, a.Closed + r.Closed, a.SlaBreached + r.SlaBreached, a.SlaMet + r.SlaMet,
+                    a.SlaBreachedInRange + r.SlaBreachedInRange, a.ClosedByHuman + r.ClosedByHuman, a.ClosedByAi + r.ClosedByAi,
+                    a.RatingSum + r.RatingSum, a.RatingCount + r.RatingCount));
+
+        var companyRows = TicketCompanyRules.All.Select(c => Merge(c)).ToList();
+        var unclassifiedRow = Merge(null);
+        var all = companyRows.Append(unclassifiedRow).ToList();
+        var overall = new ManagementCompanyRow(
+            null,
+            all.Sum(r => r.Total), all.Sum(r => r.Open), all.Sum(r => r.Closed), all.Sum(r => r.SlaBreached), all.Sum(r => r.SlaMet),
+            all.Sum(r => r.SlaBreachedInRange), all.Sum(r => r.ClosedByHuman), all.Sum(r => r.ClosedByAi),
+            all.Sum(r => r.RatingSum), all.Sum(r => r.RatingCount));
+
+        return new ManagementDashboardDto(
+            from, to, generatedAtUtc, reviewsAreTest,
+            ToDto(ManagementCompanyKeys.All, "All Companies", overall),
+            companyRows.Select(r => ToDto(ManagementCompanyKeys.Of(r.Company), TicketCompanyRules.DisplayName(r.Company!.Value), r)).ToList(),
+            ToDto(ManagementCompanyKeys.Unclassified, TicketCompanyRules.UnclassifiedLabel, unclassifiedRow));
+    }
+
+    private static ManagementCompanyStatsDto ToDto(string key, string name, ManagementCompanyRow r) => new(
+        key, name, r.Total, r.Open, r.Closed, r.SlaBreached,
+        SlaCompliance(r.SlaMet, r.SlaBreachedInRange),
+        r.RatingCount > 0 ? Math.Round(r.RatingSum / r.RatingCount, 1, MidpointRounding.AwayFromZero) : null,
+        r.ClosedByHuman, r.ClosedByAi);
+
+    /// <summary>Met ÷ (Met + Breached) × 100, one decimal; null when no ticket has reached a verdict yet.</summary>
+    public static double? SlaCompliance(int met, int breached) =>
+        met + breached <= 0 ? null : Math.Round(met * 100.0 / (met + breached), 1, MidpointRounding.AwayFromZero);
+}

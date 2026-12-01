@@ -59,6 +59,9 @@ public sealed class TicketsApiClient(HttpClient httpClient, ILogger<TicketsApiCl
     public Task<ApiResult<TicketDetailDto>> ClassifyAsync(long ticketId, ClassifyTicketRequestDto request, CancellationToken cancellationToken) =>
         PostAsync<ClassifyTicketRequestDto, TicketDetailDto>($"api/tickets/{ticketId}/classification", request, cancellationToken);
 
+    public Task<ApiResult<TicketDetailDto>> SetLeasingLocationAsync(long ticketId, SetLeasingLocationRequestDto request, CancellationToken cancellationToken) =>
+        PostAsync<SetLeasingLocationRequestDto, TicketDetailDto>($"api/tickets/{ticketId}/leasing-location", request, cancellationToken);
+
     public Task<ApiResult<TicketDetailDto>> TransferAsync(long ticketId, TransferTicketRequestDto request, CancellationToken cancellationToken) =>
         PostAsync<TransferTicketRequestDto, TicketDetailDto>($"api/tickets/{ticketId}/transfer", request, cancellationToken);
 

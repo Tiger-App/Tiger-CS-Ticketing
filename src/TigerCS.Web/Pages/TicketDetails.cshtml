@@ -54,7 +54,7 @@ else
 
     // The Actions menu is rendered only when it would hold at least one action — never an empty menu. Each entry inside keeps the
     // exact permission gate its endpoint enforces; this is only "is there anything to list".
-    var showActionsMenu = (!isClosed && (Model.CanAssign || Model.CanReassign || Model.CanClassify || Model.CanTransfer || Model.CanChangeStatus
+    var showActionsMenu = (!isClosed && (Model.CanSetLeasingLocation || Model.CanAssign || Model.CanReassign || Model.CanClassify || Model.CanTransfer || Model.CanChangeStatus
                                           || Model.CanResolve || Model.CanEscalate || Model.CanRequestDowngrade))
         || (isResolved && Model.CanClose)
         || (t.IsReopenEligible && Model.CanReopen);
@@ -122,6 +122,7 @@ else
                     <div class="tw-head__ident">
                         <span class="tw-state tw-state--@statusKey"><span class="tw-state__dot" aria-hidden="true"></span>@TicketDisplay.TicketStatusLabel(t.TicketStatus)</span>
                         <span class="tw-prio tw-prio--@TicketDisplay.PriorityCssKey(t.PriorityId)"><span class="tw-state__dot" aria-hidden="true"></span>@TicketDisplay.PriorityLabel(t.PriorityId)</span>
+                        <span class="tw-prio" title="Assigned automatically; it cannot be edited">Company: @(t.Company ?? "Unclassified")@(t.LeasingLocation is { } leasingLoc ? $" ({leasingLoc})" : "")</span>
                         @if (slaBadge is not null)
                         {
                             <span class="tw-sla tw-sla--@slaBadge.Value.CssKey" title="@(Model.Sla?.Explanation?.NotStartedReason)">@TicketIcons.Svg("clock", "ic ic--chip")SLA: @slaBadge.Value.Label</span>
@@ -132,7 +133,7 @@ else
                 @if (showActionsMenu)
                 {
                 <div class="tw-head__actions">
-                    <details class="disclosure actions-menu" id="actions-menu" open="@(Model.OpenSection is "assign" or "reassign" or "classify" or "transfer" or "status" or "resolve" or "escalate" or "downgrade" or "reopen" ? "open" : null)">
+                    <details class="disclosure actions-menu" id="actions-menu" open="@(Model.OpenSection is "assign" or "reassign" or "classify" or "leasing" or "transfer" or "status" or "resolve" or "escalate" or "downgrade" or "reopen" ? "open" : null)">
                         <summary class="btn btn-sm tw-actions-btn" aria-haspopup="true">Actions @TicketIcons.Svg("chevron-down", "ic ic--btn")</summary>
                         <div class="disclosure__panel actions-menu__panel" role="group" aria-label="Ticket actions">
                     @if (!isClosed)
@@ -297,6 +298,31 @@ else
                         </details>
                         }
 
+                        @if (Model.CanSetLeasingLocation)
+                        {
+                            <details class="disclosure" id="action-leasing" data-action="leasing" open="@(Model.OpenSection == "leasing" ? "open" : null)">
+                                <summary class="btn btn-sm">@(t.Company is null ? "Set Leasing Location" : "Change Leasing Location")</summary>
+                                <div class="disclosure__panel action-modal" role="dialog" aria-modal="true" aria-label="Set Leasing Location">
+                                <div class="action-modal__head"><h2 class="action-modal__title">Leasing Location</h2><button type="button" class="action-modal__close" data-modal-close aria-label="Close">@TicketIcons.Svg("close")</button></div>
+                                <div class="action-modal__body">
+                                    <form method="post" asp-page-handler="SetLeasingLocation" class="action-form">
+                                        <input type="hidden" name="LeasingLocationForm.RowVersionBase64" value="@t.RowVersion" />
+                                        <div class="field-group">
+                                            <label class="field-label" for="LeasingLocationForm_LeasingLocation">Leasing Location</label>
+                                            <select class="field-select" id="LeasingLocationForm_LeasingLocation" name="LeasingLocationForm.LeasingLocation" required aria-required="true">
+                                                <option value="">Select Leasing Location</option>
+                                                <option value="Sharjah" selected="@(t.LeasingLocation == "Sharjah" ? "selected" : null)">Sharjah</option>
+                                                <option value="Dubai" selected="@(t.LeasingLocation == "Dubai" ? "selected" : null)">Dubai</option>
+                                            </select>
+                                            <span class="field-hint">Sharjah sets the company to Sabeel; Dubai sets it to Hermas. The company itself cannot be edited.</span>
+                                        </div>
+                                        <div class="action-form__footer"><button type="submit" class="btn btn-gold btn-sm">Save</button></div>
+                                    </form>
+                                </div>
+                                </div>
+                            </details>
+                        }
+
                         @if (Model.CanClassify)
                         {
                             @* Classify an Unclassified ticket: category, request type and priority for the ticket's own department.
@@ -372,6 +398,18 @@ else
                                         @if (Model.ClassifyOptions.UnreachableRequestTypes.Count > 0 && !Model.Classify.RequestTypeAlreadySet)
                                         {
                                             <span class="field-hint">@Model.ClassifyOptions.UnreachableRequestTypes.Count request type@(Model.ClassifyOptions.UnreachableRequestTypes.Count == 1 ? "" : "s") in this department cannot be chosen because no category carries the same name.</span>
+                                        }
+                                        @if (t.Company is null)
+                                        {
+                                            <div class="field-group">
+                                                <label class="field-label" asp-for="Classify.LeasingLocation">Leasing Location</label>
+                                                <select class="field-select" asp-for="Classify.LeasingLocation">
+                                                    <option value="">Not a Leasing request</option>
+                                                    <option value="Sharjah">Sharjah</option>
+                                                    <option value="Dubai">Dubai</option>
+                                                </select>
+                                                <span class="field-hint">Required when the category belongs to Leasing Customer Services (it sets the company).</span>
+                                            </div>
                                         }
                                         <div class="action-form__footer"><button type="submit" class="btn btn-gold btn-sm">Classify</button></div>
                                     </form>

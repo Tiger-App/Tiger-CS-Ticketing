@@ -3762,3 +3762,28 @@ details[open] > summary .act-chevron { transform: rotate(180deg); }
 .er-secret { display: block; width: 100%; font-family: Consolas, "Courier New", monospace; font-size: 13px; padding: 6px 8px; }
 .er-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .er-actions form { display: inline; }
+
+
+/* ---- Management Dashboard (company summaries). New classes only; colours come from the existing theme tokens. ---- */
+.mgmt-overall { padding: var(--space-4); margin-bottom: var(--space-4); }
+.mgmt-overall__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.mgmt-overall__title { font-size: 1.15rem; margin: 0; }
+.mgmt-overall__note { color: var(--color-text-secondary); font-size: 0.85rem; }
+.mgmt-company-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-bottom: var(--space-4); }
+.mgmt-card { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); border-top: 3px solid var(--color-accent); }
+.mgmt-card__title { font-size: 1.05rem; margin: 0; }
+.mgmt-card__foot { margin-top: auto; }
+.mgmt-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin: 0; }
+.mgmt-card .mgmt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mgmt-stat { min-width: 0; }
+.mgmt-stat dd { margin: 0; }
+.mgmt-stat__label { color: var(--color-text-secondary); font-size: 0.78rem; font-weight: 500; }
+.mgmt-stat__value { font-size: 1.35rem; font-weight: 600; color: var(--color-text); text-decoration: none; }
+a.mgmt-stat__value:hover, a.mgmt-stat__value:focus-visible { color: var(--color-accent-ink); text-decoration: underline; }
+.mgmt-stat__value--empty { font-size: 0.9rem; font-weight: 400; color: var(--color-text-secondary); }
+.mgmt-stat--critical a.mgmt-stat__value { color: var(--color-danger, #B3261E); }
+.mgmt-stat__stars { display: inline-flex; vertical-align: middle; margin-right: var(--space-1); }
+.mgmt-unclassified { padding: var(--space-3) var(--space-4); }
+.mgmt-unclassified p { margin: 0; color: var(--color-text-secondary); font-size: 0.9rem; }
+@media (max-width: 900px) { .mgmt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .mgmt-company-grid { grid-template-columns: 1fr; } }

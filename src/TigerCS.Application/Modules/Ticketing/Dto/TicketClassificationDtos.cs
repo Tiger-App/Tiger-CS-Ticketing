@@ -22,10 +22,17 @@ namespace TigerCS.Application.Modules.Ticketing.Dto;
 /// <param name="RowVersion">Required. The <c>rowVersion</c> from the ticket you read. A stale value is answered with 409.</param>
 /// <param name="CollectionsTowerId">Required when the category routes the ticket to Collections (unless it already carries a verified tower and unit): the tower.</param>
 /// <param name="CollectionsUnitRef">Required with the tower: the unit of that tower this request is about (<c>crm:{id}</c> or <c>pact:{id}</c>).</param>
+/// <param name="LeasingLocation">Required (Sharjah or Dubai) when the ticket has no company yet and is, or becomes, a Leasing Customer Services ticket: it decides Sabeel or Hermas. Ignored once the ticket has a company.</param>
 public sealed record ClassifyTicketRequestDto(
     int CategoryId,
     byte PriorityId,
     int? RequestTypeId,
     byte[] RowVersion,
     int? CollectionsTowerId = null,
-    string? CollectionsUnitRef = null);
+    string? CollectionsUnitRef = null,
+    string? LeasingLocation = null);
+
+/// <summary>Confirm (or correct) a Leasing ticket's location, which decides its company: Sharjah → Sabeel, Dubai → Hermas.</summary>
+/// <param name="LeasingLocation">"Sharjah" or "Dubai".</param>
+/// <param name="RowVersion">Required. The <c>rowVersion</c> from the ticket you read. A stale value is answered with 409.</param>
+public sealed record SetLeasingLocationRequestDto(string LeasingLocation, byte[] RowVersion);
