@@ -357,6 +357,16 @@ public sealed record UnitLine(string Customer, string Phone, string Email, strin
         return lines;
     }
 
+    /// <summary>
+    /// The Excel-only monthly breakdown of one unit: the REMAINING amounts of its <paramref name="status"/> (Due / Overdue) instalments grouped by due month and year, oldest first,
+    /// e.g. <c>Oct 2026 (5,000.00) / Nov 2026 (100.00)</c>. It is derived from the very instalments the row's Due / Overdue amounts are summed from (same classification, same filters and
+    /// date range), so its parts always add up to that amount exactly. Empty when there is nothing outstanding of that status.
+    /// </summary>
+    public static string MonthBreakdown(IEnumerable<InstalmentLine> instalments, string status) =>
+        string.Join(" / ", instalments.Where(i => i.Status == status && i.Remaining > 0)
+            .GroupBy(i => (i.DueDate.Year, i.DueDate.Month)).OrderBy(g => g.Key.Year).ThenBy(g => g.Key.Month)
+            .Select(g => string.Create(CultureInfo.InvariantCulture, $"{new DateOnly(g.Key.Year, g.Key.Month, 1):MMM yyyy} ({g.Sum(i => i.Remaining):N2})")));
+
     /// <summary>Why nobody can be reached: only claims "CRM or PACT" when CRM was really consulted for this unit's owner. Switched off and not linked are different from CRM holding nothing.</summary>
     public static string NoContactNote(string? crmState, CrmLinkStatus unitLink) => crmState switch
     {

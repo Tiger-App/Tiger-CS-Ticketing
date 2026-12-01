@@ -71,13 +71,13 @@ public sealed class ReceivablesExportAndDateRangeTests
         var bytes = await response.Content.ReadAsByteArrayAsync();
         Assert.Equal((byte)'P', bytes[0]); Assert.Equal((byte)'K', bytes[1]);   // a zip container
         var grid = Grid(bytes);
-        Assert.Equal(["Customer Name", "Mobile", "Email", "Tower", "Apartment", "Due", "Overdue", "Total (AED)"], grid[0]);
+        Assert.Equal(["Customer Name", "Mobile", "Email", "Tower", "Apartment", "Due", "Overdue", "Total (AED)", "Due Months", "Overdue Months"], grid[0]);
         Assert.Equal(1 + 230 + 1, grid.Count);                                   // header + EVERY unit (not the 25 of a page) + Grand Total
         Assert.Equal(230, grid.Skip(1).Take(230).Select(r => r[0]).Distinct().Count());
         var last = grid[^1];
         Assert.Equal("Grand Total", last[0]);
         var dueTotal = 230 * 50m; var overdueTotal = Enumerable.Range(1, 230).Sum(n => 200m + n);
-        Assert.Equal([dueTotal.ToString("0.00"), overdueTotal.ToString("0.00"), (dueTotal + overdueTotal).ToString("0.00")], last.Skip(5).ToList());
+        Assert.Equal([dueTotal.ToString("0.00"), overdueTotal.ToString("0.00"), (dueTotal + overdueTotal).ToString("0.00")], last.Skip(5).Take(3).ToList());
         Assert.Equal(grid.Skip(1).Take(230).Sum(r => decimal.Parse(r[7])), decimal.Parse(last[7]));   // the grand total is the sum of the exported rows
         Assert.Contains("SUM(H2:H231)", Entry(bytes, "xl/worksheets/sheet1.xml"));
     }
@@ -145,7 +145,7 @@ public sealed class ReceivablesExportAndDateRangeTests
         var response = await client.GetAsync(Export + $"&dateFrom={nextYear}-01-01");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var grid = Grid(await response.Content.ReadAsByteArrayAsync());
-        Assert.Equal(2, grid.Count); Assert.Equal(["Grand Total", "", "", "", "", "0.00", "0.00", "0.00"], grid[1]);
+        Assert.Equal(2, grid.Count); Assert.Equal(["Grand Total", "", "", "", "", "0.00", "0.00", "0.00", "", ""], grid[1]);
         Assert.Empty(api.Calls("/receivables/instalments"));
     }
 
@@ -162,10 +162,10 @@ public sealed class ReceivablesExportAndDateRangeTests
         XDocument.Parse(xml);                                                    // well-formed XML even with markup and control characters in a name
         Assert.Contains("A &amp; B &lt;Ltd&gt; &quot;x&quot;", xml);
         var grid = Grid(bytes);
-        Assert.Equal(["A & B <Ltd> \"x\"", "", "", "Tower 124", "TP124-1001", "10.01", "0.00", "10.01"], grid[1]);   // 10.005 rounds half away from zero, like the page
-        Assert.Equal(["Plain", "+971500000001", "p@example.test", "Tower 124", "TP124-1001", "0.00", "99.99", "99.99"], grid[2]);
-        Assert.Equal(["Grand Total", "", "", "", "", "10.01", "99.99", "110.00"], grid[3]);
-        Assert.Contains("<autoFilter ref=\"A1:H3\"/>", xml);                     // the filter stops above the Grand Total row
+        Assert.Equal(["A & B <Ltd> \"x\"", "", "", "Tower 124", "TP124-1001", "10.01", "0.00", "10.01", "", ""], grid[1]);   // 10.005 rounds half away from zero, like the page
+        Assert.Equal(["Plain", "+971500000001", "p@example.test", "Tower 124", "TP124-1001", "0.00", "99.99", "99.99", "", ""], grid[2]);
+        Assert.Equal(["Grand Total", "", "", "", "", "10.01", "99.99", "110.00", "", ""], grid[3]);
+        Assert.Contains("<autoFilter ref=\"A1:J3\"/>", xml);                     // the filter stops above the Grand Total row
         Assert.Contains("state=\"frozen\"", xml);
     }
 
@@ -178,6 +178,79 @@ public sealed class ReceivablesExportAndDateRangeTests
         foreach (var entry in zip.Entries) { using var s = entry.Open(); XDocument.Load(s); }   // every part is well-formed
         Assert.Equal(2, Grid(bytes).Count);
         Assert.Equal("Receivables", Regex.Match(Entry(bytes, "xl/workbook.xml"), "<sheet name=\"([^\"]+)\"").Groups[1].Value);
+    }
+
+    // ---------------- Due Months / Overdue Months (Excel only) ----------------
+
+    private static Receivables.InstalmentLine Inst(int year, int month, int day, decimal remaining, string status) =>
+        new(1, "Voucher", new DateOnly(year, month, day), remaining + 500m, 500m, remaining, status, null);
+
+    private static Receivables.UnitLine UnitOf(params Receivables.InstalmentLine[] lines) =>
+        new("Customer", "+971500000001", "c@example.test", "Tower 124", "TP124-1001",
+            lines.Sum(l => l.Remaining), lines.Where(l => l.Status == "Due").Sum(l => l.Remaining), lines.Where(l => l.Status == "Overdue").Sum(l => l.Remaining), lines, "unit-1", []);
+
+    [Fact]
+    public void MonthBreakdown_GroupsByMonthAndYear_SumsRemainingAmounts_AndSortsChronologicallyAcrossYears()
+    {
+        var lines = new[]
+        {
+            Inst(2027, 1, 20, 15200m, "Due"), Inst(2026, 12, 3, 4000m, "Due"), Inst(2026, 12, 28, 6000m, "Due"),      // two instalments in Dec 2026, Jan 2027 listed first on purpose
+            Inst(2026, 11, 9, 100m, "Overdue"), Inst(2025, 12, 1, 70.5m, "Overdue"), Inst(2026, 10, 1, 2500m, "Overdue"), Inst(2026, 10, 31, 2500m, "Overdue"),
+        };
+        Assert.Equal("Dec 2026 (10,000.00) / Jan 2027 (15,200.00)", Receivables.MonthBreakdown(lines, "Due"));
+        Assert.Equal("Dec 2025 (70.50) / Oct 2026 (5,000.00) / Nov 2026 (100.00)", Receivables.MonthBreakdown(lines, "Overdue"));   // 2025 sorts before 2026 whatever the input order
+    }
+
+    [Fact]
+    public void MonthBreakdown_UsesTheRemainingAmount_ForAPartiallyPaidInstalment_NotTheOriginal()
+    {
+        var partlyPaid = new Receivables.InstalmentLine(1, "V", new DateOnly(2026, 9, 5), 1000m, 750m, 250m, "Overdue", 30);
+        Assert.Equal("Sep 2026 (250.00)", Receivables.MonthBreakdown([partlyPaid], "Overdue"));
+        Assert.Equal("", Receivables.MonthBreakdown([partlyPaid], "Due"));
+    }
+
+    [Fact]
+    public void MonthBreakdown_IsEmpty_WhenNothingIsOutstandingOfThatStatus()
+    {
+        Assert.Equal("", Receivables.MonthBreakdown([], "Due"));
+        Assert.Equal("", Receivables.MonthBreakdown([Inst(2026, 10, 5, 0m, "Due")], "Due"));
+    }
+
+    [Fact]
+    public void Workbook_PutsTheBreakdownsInTheLastTwoColumns_AsText_WhileTheAmountColumnsStayNumeric_AndTheyAddUpExactly()
+    {
+        var unit = UnitOf(Inst(2026, 12, 3, 4000.10m, "Due"), Inst(2026, 12, 28, 5999.90m, "Due"), Inst(2027, 1, 20, 15200m, "Due"),
+            Inst(2026, 10, 2, 4999.99m, "Overdue"), Inst(2026, 11, 9, 100.01m, "Overdue"));
+        var bytes = Workbook.Write([unit, UnitOf(Inst(2026, 8, 1, 10m, "Overdue"))]);
+        var grid = Grid(bytes);
+        Assert.Equal(["Customer", "+971500000001", "c@example.test", "Tower 124", "TP124-1001", "25200.00", "5100.00", "30300.00",
+            "Dec 2026 (10,000.00) / Jan 2027 (15,200.00)", "Oct 2026 (4,999.99) / Nov 2026 (100.01)"], grid[1]);
+        Assert.Equal("", grid[2][8]); Assert.Equal("Aug 2026 (10.00)", grid[2][9]);          // nothing Due: the cell stays empty
+        // The monthly parts add up to the row's Due and Overdue amounts to the cent.
+        decimal Parts(string text) => text.Length == 0 ? 0m : text.Split(" / ").Sum(p => decimal.Parse(Regex.Match(p, @"\(([\d,\.]+)\)").Groups[1].Value.Replace(",", "")));
+        Assert.Equal(decimal.Parse(grid[1][5]), Parts(grid[1][8])); Assert.Equal(decimal.Parse(grid[1][6]), Parts(grid[1][9]));
+        // Amount columns are numbers (no t="inlineStr"); the breakdowns are text.
+        var sheet = Entry(bytes, "xl/worksheets/sheet1.xml");
+        foreach (var cell in new[] { "F2", "G2", "H2" }) Assert.Matches($"<c r=\"{cell}\" s=\"2\"><v>", sheet);
+        foreach (var cell in new[] { "I2", "J2" }) Assert.Matches($"<c r=\"{cell}\" t=\"inlineStr\"", sheet);
+        Assert.Equal(10, grid[^1].Count); Assert.Equal("Grand Total", grid[^1][0]);   // still ONE Grand Total row, ten cells wide
+        Assert.Equal(["", ""], grid[^1].Skip(8).ToList());                                      // no grand total for the breakdowns
+        Assert.Equal(4, grid.Count);                                                           // header + one row per unit + Grand Total
+    }
+
+    [Fact]
+    public async Task TheExport_CarriesTheMonthlyBreakdown_ButTheWebTableDoesNot()
+    {
+        var api = new FakeCollectionsApi();
+        api.Rows.Add(FakeCollectionsApi.Unpaid(new DateOnly(2025, 12, 5), 100m, "A"));
+        api.Rows.Add(FakeCollectionsApi.Unpaid(new DateOnly(2026, 8, 5), 200m, "B"));
+        api.Rows.Add(FakeCollectionsApi.Unpaid(new DateOnly(2026, 8, 20), 50m, "C"));
+        using var factory = CollectionsWebHost.Factory(api); using var client = factory.CreateClient();
+        var grid = Grid(await client.GetByteArrayAsync(Export + "&minTotal="));
+        Assert.Equal("Dec 2025 (100.00) / Aug 2026 (250.00)", grid[1][9]);          // the same unit, instalments across two years, two in one month
+        Assert.Equal("", grid[1][8]);
+        var html = await (await client.GetAsync(Results)).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Due Months", html); Assert.DoesNotContain("Overdue Months", html); Assert.DoesNotContain("Aug 2026 (", html);   // detail rows show plain dates ("05 Aug 2026"), never the month totals
     }
 
     // ---------------- Date range ----------------
