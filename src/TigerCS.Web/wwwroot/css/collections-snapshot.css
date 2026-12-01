@@ -62,3 +62,8 @@
 .receivables-table--units td.num, .campaigns-table td.num, .campaigns-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .receivables-meta--review { color: var(--color-danger, #b3261e); }
 .receivables-meta--missing { color: var(--color-text-secondary, #6b7280); font-style: italic; }
+
+/* Receivables: Export Excel status (next to the header button) and its busy state. */
+.receivables-export-status { font-size: 13px; color: var(--color-text-secondary); }
+.receivables-export-status--error { color: var(--color-danger, #b3261e); }
+[data-export-excel].is-disabled { pointer-events: none; opacity: .7; }

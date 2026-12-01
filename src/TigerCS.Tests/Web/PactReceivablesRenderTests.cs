@@ -43,7 +43,8 @@ public sealed class PactReceivablesRenderTests
         Assert.DoesNotContain("upcoming", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("name=\"month\"", html); Assert.Contains("<option value=\"\">All months</option>", html); Assert.Contains("name=\"year\"", html);
         Assert.Contains("Minimum Total (AED)", html); Assert.Matches("<input[^>]*name=\"minTotal\"[^>]*value=\"100\"", html);          // default 100
-        foreach (var gone in new[] { "name=\"dateFrom\"", "name=\"dateTo\"", "name=\"minAmount\"", "name=\"paymentStatus\"", "name=\"view\"", "data-last-six-months", "How Due / Overdue" })
+        Assert.Contains("name=\"dateFrom\"", html); Assert.Contains("name=\"dateTo\"", html);   // the optional due-date range (From Date / To Date), added next to Month and Year
+        foreach (var gone in new[] { "name=\"minAmount\"", "name=\"paymentStatus\"", "name=\"view\"", "data-last-six-months", "How Due / Overdue" })
             Assert.DoesNotContain(gone, html);
     }
 

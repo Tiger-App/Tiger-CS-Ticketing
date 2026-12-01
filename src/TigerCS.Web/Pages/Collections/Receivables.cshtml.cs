@@ -51,6 +51,17 @@ public sealed class ReceivablesModel(CollectionsApiClient api) : PageModel
     /// <summary>Month and year of the instalments' DUE date; both empty = All months (historic overdue plus the whole current month). Narrows the results only: Due / Overdue stay classified against the current month.</summary>
     public int? Month { get; private set; }
     public int? Year { get; private set; }
+    /// <summary>
+    /// Optional custom range on the instalments' DUE dates (inclusive, both ends optional; <c>dateFrom</c> / <c>dateTo</c>, yyyy-MM-dd). When either is present it REPLACES the Month / Year filter
+    /// (they are ignored and dropped from every link), so the two can never conflict. The Due / Overdue split and the Minimum Total are then recalculated over exactly this period.
+    /// </summary>
+    public DateOnly? DateFrom { get; private set; }
+    public DateOnly? DateTo { get; private set; }
+    public bool HasDateRange => DateFrom is not null || DateTo is not null;
+    /// <summary>Why the custom range cannot be used (From after To, not a date, outside 2000-2100): shown instead of results; no data call is made.</summary>
+    public string? DateRangeError { get; private set; }
+    public string DateFromText => DateFrom?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
+    public string DateToText => DateTo?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
     public decimal? MinTotal { get; private set; } = DefaultMinTotal;
     public string MinTotalText => MinTotal?.ToString("0.####", CultureInfo.InvariantCulture) ?? "";
     /// <summary>The chosen month starts after the current month: it is neither Due nor Overdue (no data call is made).</summary>
@@ -111,6 +122,66 @@ public sealed class ReceivablesModel(CollectionsApiClient api) : PageModel
         return Partial("_InstalmentResults", this);
     }
 
+    /// <summary>Units per request while exporting: the API maximum, so the export makes as few reads as possible.</summary>
+    public const int ExportPageSize = 100;
+    /// <summary>How many pages are read at once. Small on purpose: the export must not starve the snapshot database the page itself uses.</summary>
+    public const int ExportParallelism = 4;
+    /// <summary>Safety stop: more pages than this means a runaway request, not a report (50 000 units).</summary>
+    public const int ExportMaxPages = 500;
+
+    /// <summary>
+    /// Excel export of EVERY unit the current filters select (not just the page on screen). It runs the very same read as the page (<see cref="ReadAsync"/>: same window, filters and Minimum Total, applied in SQL
+    /// before paging) through the same API client, so the API's Collections permission checks apply unchanged and a caller who cannot see the page cannot export it. The first read also tells how many pages
+    /// there are; the rest are read a few at a time, and only the columns of the sheet are kept in memory.
+    /// </summary>
+    public async Task<IActionResult> OnGetExportAsync(string? status, string? search, int? month = null, int? year = null, string? load = null, CancellationToken cancellationToken = default)
+    {
+        Bind(status, search, month, year, 1, load);
+        if (DateRangeError is { } invalid) return ExportProblem(StatusCodes.Status400BadRequest, invalid);
+        await EnsureTowersAsync(cancellationToken);
+        var first = await ReadAsync(1, ExportPageSize, cancellationToken);
+        var units = new List<UnitLine>();
+        if (first is not null)   // null: nothing is due in the chosen window yet -> a workbook with no units and a zero Grand Total
+        {
+            if (!first.IsSuccess || first.Value is not { } head) return ExportFailure(first);
+            if (head.Snapshot.NothingLoaded) return ExportProblem(StatusCodes.Status409Conflict, "Nothing has been loaded yet, so there is nothing to export.");
+            var pages = Math.Max(1, (int)Math.Ceiling(head.Totals.UnitCount / (double)ExportPageSize));
+            if (pages > ExportMaxPages) return ExportProblem(StatusCodes.Status413PayloadTooLarge, "Too many units to export at once. Narrow the filters and try again.");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            void Take(PactInstalmentsPageDto report) { foreach (var line in Lines(report)) if (seen.Add(line.DetailsId)) units.Add(line); }   // a unit that moved between pages while exporting is listed once
+            Take(head);
+            for (var start = 2; start <= pages; start += ExportParallelism)
+            {
+                var batch = await Task.WhenAll(Enumerable.Range(start, Math.Min(ExportParallelism, pages - start + 1)).Select(page => ReadAsync(page, ExportPageSize, cancellationToken)));
+                foreach (var result in batch)
+                {
+                    if (result is null || !result.IsSuccess || result.Value is not { } report) return ExportFailure(result);
+                    Take(report);
+                }
+            }
+        }
+        var bytes = ReceivablesWorkbook.Write(units);
+        Response.Headers.CacheControl = "no-store";
+        return File(bytes, ReceivablesWorkbook.ContentType, ExportFileName());
+    }
+
+    /// <summary>receivables-yyyyMMdd-HHmm.xlsx, stamped in UAE time.</summary>
+    public static string ExportFileName() => $"receivables-{TigerCS.Web.Models.TicketDisplay.ToUae(DateTime.UtcNow):yyyyMMdd-HHmm}.xlsx";
+
+    private IActionResult ExportFailure(ApiResult<PactInstalmentsPageDto>? result) => result?.Outcome switch
+    {
+        ApiOutcome.Forbidden => ExportProblem(StatusCodes.Status403Forbidden, "Your account does not have permission to view Collections financial data."),
+        ApiOutcome.Unauthorized => ExportProblem(StatusCodes.Status401Unauthorized, "Your session has expired. Sign in again."),
+        ApiOutcome.ValidationError => ExportProblem(StatusCodes.Status400BadRequest, result.Detail ?? "The selected filters are invalid."),
+        _ => ExportProblem(StatusCodes.Status502BadGateway, (result?.Detail ?? "The receivables source is unavailable.") + " The export could not be created.")
+    };
+
+    private ContentResult ExportProblem(int status, string message)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return new ContentResult { StatusCode = status, ContentType = "text/plain; charset=utf-8", Content = message };
+    }
+
     /// <summary>Per-company refresh state (JSON, tiny): what receivables.js polls while a refresh is running, instead of re-requesting the whole results fragment.</summary>
     public async Task<IActionResult> OnGetStatusAsync(CancellationToken cancellationToken)
     {
@@ -126,11 +197,51 @@ public sealed class ReceivablesModel(CollectionsApiClient api) : PageModel
         Status = StatusOptions.Any(o => o.Value == status?.Trim().ToLowerInvariant()) ? status!.Trim().ToLowerInvariant() : "all";
         Search = search?.Trim();
         MinTotal = ParseMinTotal(Request.Query);
-        // A month needs its year (the current year when only the month was chosen); a year alone means All months.
+        // A month needs its year (the current year when only the month was chosen); a year alone means All months. A custom date range replaces them (no conflicting date filters).
         var today = CollectionsDisplay.DubaiToday();
-        if (month is >= 1 and <= 12) { Month = month; Year = year is >= 2000 and <= 2100 ? year : today.Year; }
+        BindDateRange(Request.Query["dateFrom"].ToString(), Request.Query["dateTo"].ToString());
+        if (!HasDateRange && month is >= 1 and <= 12) { Month = month; Year = year is >= 2000 and <= 2100 ? year : today.Year; }
         PageNumber = Math.Max(1, page);
         LoadNotice = CollectionsDisplay.NoticeText(load) is { Length: > 0 } text ? text : null;
+    }
+
+    private void BindDateRange(string from, string to)
+    {
+        DateFrom = DateTo = null; DateRangeError = null;
+        var (fromOk, parsedFrom) = ParseDate(from);
+        var (toOk, parsedTo) = ParseDate(to);
+        if (!fromOk) { DateRangeError = "From Date is not a valid date."; return; }
+        if (!toOk) { DateRangeError = "To Date is not a valid date."; return; }
+        (DateFrom, DateTo) = (parsedFrom, parsedTo);
+        DateRangeError = ValidateRange(DateFrom, DateTo);
+    }
+
+    /// <summary>Empty = not chosen (valid); otherwise a yyyy-MM-dd date (what a date input submits).</summary>
+    private static (bool Ok, DateOnly? Value) ParseDate(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0) return (true, null);
+        return DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? (true, date) : (false, null);
+    }
+
+    /// <summary>The error of a From / To pair (null = fine). Both ends are optional and inclusive; From may equal To.</summary>
+    public static string? ValidateRange(DateOnly? from, DateOnly? to)
+    {
+        if (from is { Year: < 2000 or > 2100 } || to is { Year: < 2000 or > 2100 }) return "Dates must be between the years 2000 and 2100.";
+        if (from is { } f && to is { } t && f > t) return "From Date must not be after To Date.";
+        return null;
+    }
+
+    /// <summary>
+    /// The due-date window to read, or null when nothing is due in it yet (it starts after the current Dubai month). Dubai TODAY decides the month: nothing from the next month on is ever Due or
+    /// Overdue, so a To date beyond this month's end is read up to that end. Without a custom range: the chosen Month / Year, else everything up to the end of the current month.
+    /// </summary>
+    public (DateOnly From, DateOnly To)? ResolveWindow(DateOnly today)
+    {
+        var (from, to) = (DateFrom ?? WindowFrom, DateTo ?? CollectionsDueMonth.MonthEnd(today));
+        if (!HasDateRange && Month is { } m && Year is { } y) (from, to) = TigerCS.Domain.Modules.Collections.CollectionsDateRanges.Month(y, m);
+        if (!CollectionsDueMonth.IsInScope(from, today)) return null;
+        return (from, CollectionsDueMonth.ClampTo(to, today));
     }
 
     /// <summary>The results request does not render the picker: the tower list is read only when several towers are chosen, so "every tower chosen" still means All towers.</summary>
@@ -143,21 +254,23 @@ public sealed class ReceivablesModel(CollectionsApiClient api) : PageModel
 
     private async Task LoadReportAsync(CancellationToken cancellationToken)
     {
+        if (DateRangeError is not null) return;   // an invalid range is reported instead of results: no data call
         await EnsureTowersAsync(cancellationToken);
-        // The dates are the instalments' DUE dates: the chosen month, or everything up to the end of the current month. Never from the next month on (neither Due nor
-        // Overdue), and the Due / Overdue classification stays against the current Dubai month whatever month is chosen.
-        var today = CollectionsDisplay.DubaiToday();
-        var (from, to) = (WindowFrom, CollectionsDueMonth.MonthEnd(today));
-        if (Month is { } m && Year is { } y)
-        {
-            var (first, last) = TigerCS.Domain.Modules.Collections.CollectionsDateRanges.Month(y, m);
-            if (!CollectionsDueMonth.IsInScope(first, today)) { NothingDueYet = true; return; }
-            (from, to) = (first, CollectionsDueMonth.ClampTo(last, today));
-        }
-        var result = await api.GetInstalmentsAsync(SingleTowerId, from, to, "outstanding", null, Search, PageNumber, cancellationToken, "units", null, Status == "all" ? null : Status, MinTotal, ManyTowerIds, FloorFilter);
+        var result = await ReadAsync(PageNumber, 25, cancellationToken);
+        if (result is null) { NothingDueYet = true; return; }
         Outcome = result.Outcome;
         Error = result.Detail;
         Report = result.IsSuccess ? result.Value : null;
+    }
+
+    /// <summary>
+    /// THE read of the page AND of the Excel export (same window, same filters, same Minimum Total; only the page differs): one call to the local snapshot, every filter applied in SQL before totals and paging.
+    /// The dates are the instalments' DUE dates; the Due / Overdue classification stays against the current Dubai month whatever window is chosen. Null = nothing is due in that window yet (no call made).
+    /// </summary>
+    private async Task<ApiResult<PactInstalmentsPageDto>?> ReadAsync(int page, int pageSize, CancellationToken cancellationToken)
+    {
+        if (ResolveWindow(CollectionsDisplay.DubaiToday()) is not var (from, to)) return null;
+        return await api.GetInstalmentsAsync(SingleTowerId, from, to, "outstanding", null, Search, page, cancellationToken, "units", null, Status == "all" ? null : Status, MinTotal, ManyTowerIds, FloorFilter, pageSize);
     }
 
     /// <summary>Query string of the current filters (page 1 unless given); the same names the form submits.</summary>
@@ -168,11 +281,16 @@ public sealed class ReceivablesModel(CollectionsApiClient api) : PageModel
         foreach (var tower in TowerIds) query.Add("towerId", tower.ToString(CultureInfo.InvariantCulture));   // the picker's own name: the selection survives status / month / year / minimum / search / page changes
         if (Status != "all") query["status"] = Status;
         if (!string.IsNullOrWhiteSpace(Search)) query["search"] = Search;
+        if (DateFrom is { } dateFrom) query["dateFrom"] = DateFromText;
+        if (DateTo is { } dateTo) query["dateTo"] = DateToText;
         if (Month is { } m && Year is { } y) { query["month"] = m.ToString(CultureInfo.InvariantCulture); query["year"] = y.ToString(CultureInfo.InvariantCulture); }
         query["minTotal"] = MinTotalText;   // always sent: empty means "cleared" and must survive paging
         if (page is > 1) query["page"] = page.Value.ToString(CultureInfo.InvariantCulture);
         return query.ToString()!;
     }
+
+    /// <summary>The Excel export of exactly what the filters select (every page, not just this one): the same query string, handled by <see cref="OnGetExportAsync"/>.</summary>
+    public string ExportUrl() => $"/Collections/Receivables?{Query()}&handler=Export";
 
     public string PageUrl(int page) => $"/Collections/Receivables?{Query(page)}&render=full";
 
