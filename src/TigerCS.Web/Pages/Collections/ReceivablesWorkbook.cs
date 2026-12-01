@@ -15,10 +15,10 @@ public static class ReceivablesWorkbook
     public const string SheetName = "Receivables";
     public const string GrandTotalLabel = "Grand Total";
 
-    public static readonly IReadOnlyList<string> Headers = ["Customer Name", "Mobile", "Email", "Tower", "Apartment", "Due", "Overdue", "Total (AED)"];
+    public static readonly IReadOnlyList<string> Headers = ["Customer Name", "Mobile", "Email", "Tower", "Apartment", "Due", "Overdue", "Total (AED)", "Due Months", "Overdue Months"];
 
-    private static readonly double[] Widths = [34, 18, 32, 24, 14, 16, 16, 18];
-    private const char LastColumn = 'H';
+    private static readonly double[] Widths = [34, 18, 32, 24, 14, 16, 16, 18, 46, 46];
+    private const char LastColumn = 'J';
 
     /// <summary>The page shows a dash for a missing mobile / email; a spreadsheet cell stays empty instead.</summary>
     public static string Cell(string? value) => string.IsNullOrWhiteSpace(value) || value.Trim() == "—" ? "" : value.Trim();
@@ -55,7 +55,7 @@ public static class ReceivablesWorkbook
         for (var i = 0; i < Widths.Length; i++)
             xml.Append(CultureInfo.InvariantCulture, $"<col min=\"{i + 1}\" max=\"{i + 1}\" width=\"{Widths[i]}\" customWidth=\"1\"/>");
         xml.Append("</cols><sheetData><row r=\"1\">");
-        for (var i = 0; i < Headers.Count; i++) xml.Append(Text($"{(char)('A' + i)}1", Headers[i], i >= 5 ? 5 : 1));
+        for (var i = 0; i < Headers.Count; i++) xml.Append(Text($"{(char)('A' + i)}1", Headers[i], i is >= 5 and <= 7 ? 5 : 1));
         xml.Append("</row>");
 
         var r = 2;
@@ -65,7 +65,8 @@ public static class ReceivablesWorkbook
             xml.Append(CultureInfo.InvariantCulture, $"<row r=\"{r}\">");
             xml.Append(Text($"A{r}", unit.Customer)).Append(Text($"B{r}", Cell(unit.Phone))).Append(Text($"C{r}", Cell(unit.Email)))
                .Append(Text($"D{r}", unit.Tower)).Append(Text($"E{r}", unit.Apartment))
-               .Append(Number($"F{r}", unit.Due, 2)).Append(Number($"G{r}", unit.Overdue, 2)).Append(Number($"H{r}", unit.Total, 2));
+               .Append(Number($"F{r}", unit.Due, 2)).Append(Number($"G{r}", unit.Overdue, 2)).Append(Number($"H{r}", unit.Total, 2))
+               .Append(Text($"I{r}", ReceivablesModel.MonthBreakdown(unit.Instalments, ReceivablesModel.Due))).Append(Text($"J{r}", ReceivablesModel.MonthBreakdown(unit.Instalments, ReceivablesModel.Overdue)));
             xml.Append("</row>");
             due += unit.Due; overdue += unit.Overdue; total += unit.Total;
             r++;
@@ -75,6 +76,7 @@ public static class ReceivablesWorkbook
         xml.Append(Text($"A{r}", GrandTotalLabel, 3)).Append(Text($"B{r}", "", 3)).Append(Text($"C{r}", "", 3)).Append(Text($"D{r}", "", 3)).Append(Text($"E{r}", "", 3));
         foreach (var (column, value) in new[] { ('F', due), ('G', overdue), ('H', total) })
             xml.Append(Formula($"{column}{r}", units.Count == 0 ? "0" : $"SUM({column}2:{column}{r - 1})", value, 4));
+        xml.Append(Text($"I{r}", "", 3)).Append(Text($"J{r}", "", 3));   // the monthly breakdowns have no grand total
         xml.Append("</row></sheetData>");
         xml.Append(CultureInfo.InvariantCulture, $"<autoFilter ref=\"A1:{LastColumn}{lastDataRow}\"/>");
         xml.Append("</worksheet>");
