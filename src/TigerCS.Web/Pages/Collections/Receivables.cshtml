@@ -14,7 +14,10 @@
             <p class="receivables-eyebrow">Collections</p>
             <h1 class="page-title">Receivables</h1>
         </div>
-        <div class="page-header__actions"><a class="btn" href="/Collections/Campaigns">Campaigns</a><a class="btn" href="/Collections/CampaignList" data-history-link>Campaign List</a></div>
+        <div class="page-header__actions">
+            <a class="btn btn-gold" href="@Model.ExportUrl()" data-export-excel data-export-base="/Collections/Receivables" title="Download every unit the current filters select (not just this page) as an Excel file">Export Excel</a>
+            <span class="receivables-export-status" role="status" aria-live="polite" data-export-status hidden></span>
+            <a class="btn" href="/Collections/Campaigns">Campaigns</a><a class="btn" href="/Collections/CampaignList" data-history-link>Campaign List</a></div>
     </div>
 
     <form class="filter-bar" method="get" action="/Collections/Receivables" data-receivables-filter data-results-form>
@@ -45,6 +48,14 @@
                 <option value="">—</option>
                 @foreach (var y in Model.YearOptions()) { <option value="@y" selected="@(Model.Year == y)">@y</option> }
             </select>
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="receivableDateFrom">From Date</label>
+            <input class="field-input" type="date" id="receivableDateFrom" name="dateFrom" value="@Model.DateFromText" min="2000-01-01" max="@(string.IsNullOrEmpty(Model.DateToText) ? "2100-12-31" : Model.DateToText)" data-range-from title="First instalment due date included. Replaces Month and Year." />
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="receivableDateTo">To Date</label>
+            <input class="field-input" type="date" id="receivableDateTo" name="dateTo" value="@Model.DateToText" min="@(string.IsNullOrEmpty(Model.DateFromText) ? "2000-01-01" : Model.DateFromText)" max="2100-12-31" data-range-to title="Last instalment due date included. Replaces Month and Year." />
         </div>
         <div class="field-group">
             <label class="field-label" for="receivableMin">Minimum Total (AED)</label>

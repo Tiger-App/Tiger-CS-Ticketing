@@ -210,10 +210,24 @@
         [from, to].forEach(i => { i.dataset.auto = 'false'; });   // a chosen month is an explicit range: stage defaults must not override it
         autoReloads = 0; load(queryFromForm(), true);
     }
-    if (month && year && (!from || !to)) {   // pages without date inputs (Receivables): choosing a month / year reloads the list
-        month.addEventListener('change', () => { if (month.value && !year.value) year.value = String(new Date().getFullYear()); if (!month.value) year.value = ''; autoReloads = 0; load(queryFromForm(), true); });
-        year.addEventListener('change', () => { if (month.value) { autoReloads = 0; load(queryFromForm(), true); } });
+    // Receivables only: an optional From Date / To Date (instalment DUE dates, inclusive) that REPLACES Month / Year, so the two never conflict: choosing a month or year clears the dates,
+    // choosing a date clears month and year. The server enforces the same rule (the range wins), so this is only what the form shows.
+    const rangeFrom = form.querySelector('[data-range-from]'), rangeTo = form.querySelector('[data-range-to]');
+    const clearRange = () => { if (rangeFrom) rangeFrom.value = ''; if (rangeTo) rangeTo.value = ''; syncRangeBounds(); };
+    function syncRangeBounds() {   // From cannot be after To: the browser itself blocks an inverted pair (and says why) before anything is requested
+        if (!rangeFrom || !rangeTo) return;
+        rangeFrom.max = rangeTo.value || '2100-12-31'; rangeTo.min = rangeFrom.value || '2000-01-01';
     }
+    if (month && year && (!from || !to)) {   // pages without date inputs (Receivables): choosing a month / year reloads the list
+        month.addEventListener('change', () => { clearRange(); if (month.value && !year.value) year.value = String(new Date().getFullYear()); if (!month.value) year.value = ''; autoReloads = 0; load(queryFromForm(), true); });
+        year.addEventListener('change', () => { if (month.value) { clearRange(); autoReloads = 0; load(queryFromForm(), true); } });
+    }
+    [rangeFrom, rangeTo].forEach(input => input && input.addEventListener('change', () => {
+        syncRangeBounds();
+        if (rangeFrom.value || rangeTo.value) { if (month) month.value = ''; if (year) year.value = ''; }
+        if (form.checkValidity()) { autoReloads = 0; load(queryFromForm(), true); } else form.reportValidity();
+    }));
+    syncRangeBounds();
     if (month && year && from && to) {
         month.addEventListener('change', applyMonth);
         year.addEventListener('change', () => { if (month.value) applyMonth(); });
@@ -234,6 +248,28 @@
         finally { if (button) button.disabled = false; if (note) note.hidden = true; }
         autoReloads = 0; expectStart = true; load(currentQuery(), false);   // the job may take a moment to start: the monitor waits for it instead of concluding "nothing is loading"
     }, true);
+
+    // Export Excel (Receivables): downloads EVERY unit the filters currently on screen select (the applied query, not the 25-row page). A plain link without JavaScript; with it the file is fetched so a
+    // failure is shown next to the button instead of replacing the page with an error.
+    const exportLink = document.querySelector('[data-export-excel]'), exportStatus = document.querySelector('[data-export-status]');
+    if (exportLink) exportLink.addEventListener('click', async event => {
+        event.preventDefault();
+        if (exportLink.hasAttribute('aria-busy')) return;
+        const say = (text, bad) => { if (!exportStatus) return; exportStatus.hidden = !text; exportStatus.textContent = text || ''; exportStatus.setAttribute('role', bad ? 'alert' : 'status'); exportStatus.classList.toggle('receivables-export-status--error', !!bad); };
+        const q = currentQuery(); q.set('handler', 'Export');
+        const label = exportLink.textContent;
+        exportLink.setAttribute('aria-busy', 'true'); exportLink.classList.add('is-disabled'); exportLink.textContent = 'Exporting…'; say('');
+        try {
+            const response = await fetch(`${exportLink.dataset.exportBase}?${q.toString()}`, { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } });
+            if (response.status === 401 || response.redirected && /login/i.test(response.url)) { location.reload(); return; }
+            if (!response.ok) { say((await response.text()).trim().slice(0, 300) || `The export failed (HTTP ${response.status}).`, true); return; }
+            const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(response.headers.get('Content-Disposition') || '');
+            const url = URL.createObjectURL(await response.blob());
+            const a = document.createElement('a'); a.href = url; a.download = name ? decodeURIComponent(name[1]) : 'receivables.xlsx';
+            document.body.appendChild(a); a.click(); a.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+        } catch { say('The export could not be created. Please try again.', true); }
+        finally { exportLink.removeAttribute('aria-busy'); exportLink.classList.remove('is-disabled'); exportLink.textContent = label; }
+    });
 
     // First load: the shell is already on screen; fetch the results for the URL.
     document.addEventListener('DOMContentLoaded', () => {

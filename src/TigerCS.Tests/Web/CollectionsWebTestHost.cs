@@ -74,7 +74,7 @@ internal sealed class FakeCollectionsApi : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        Requests.Add(request.Method + " " + request.RequestUri!.PathAndQuery);
+        lock (Requests) Requests.Add(request.Method + " " + request.RequestUri!.PathAndQuery);   // the Excel export reads several pages at once
         var q = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query);
         switch (request.RequestUri.AbsolutePath)
         {
@@ -123,9 +123,11 @@ internal sealed class FakeCollectionsApi : HttpMessageHandler
                 var byUnit = q["view"] == "units";
                 var units = byUnit ? rows.GroupBy(r => (r.CompanyId, r.TenantId, r.UnitId, r.UnitCode)).Select(g => new PactInstalmentUnitDto(g.Key.CompanyId, g.First().CompanyName, g.First().TowerNumber,
                     g.First().TowerName, g.Key.UnitId ?? 0, g.Key.UnitCode, g.Key.TenantId, g.First().CustomerName, g.Count(), g.Sum(r => r.RemainingAmount), g.Min(r => r.DueDate), g.ToList())).ToList() : null;
-                if (byUnit) totals = totals with { UnitCount = units!.Count };
+                // The unit view is paged like the API: a page of pageSize units (25 unless the caller says otherwise), the count of ALL the units in Totals.
+                var pageSize = int.Parse(q["pageSize"] ?? "25"); var pageNumber = int.Parse(q["page"] ?? "1");
+                if (byUnit) { totals = totals with { UnitCount = units!.Count }; units = units.Skip((pageNumber - 1) * pageSize).Take(pageSize).ToList(); }
                 return Json(new PactInstalmentsPageDto(new DateOnly(2026, 10, 9), new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31), from, to, int.TryParse(q["towerId"], out var t) ? t : null,
-                    filter, min, filter is not ("paid" or "all"), "AED", totals, int.Parse(q["page"] ?? "1"), 25, rows, snapshot,
+                    filter, min, filter is not ("paid" or "all"), "AED", totals, pageNumber, pageSize, rows, snapshot,
                     new PaymentViewAvailabilityDto(true, snapshot.BreakdownAvailable, snapshot.BreakdownAvailable, snapshot.PaidRetained, snapshot.PaidRetained, snapshot.UnclassifiedRows),
                     ["Payment status and Due/Overdue are independent: an instalment can be partially paid and overdue at the same time."], DateTime.UtcNow,
                     new ServerTimingsDto(12, 3, 20), byUnit ? "units" : "instalments", units, months, dueMonth));

@@ -3,9 +3,13 @@
 @model ReceivablesModel
 @* Results area of the Receivables page: returned as a fragment by ?handler=Results, or inline with ?render=full. *@
 @if (Model.LoadNotice is { } notice) { <div class="receivables-notice" role="status" data-load-notice>@notice</div> }
-@if (Model.NothingDueYet)
+@if (Model.DateRangeError is { } rangeError)
 {
-    <div class="panel"><div class="empty-state"><p class="empty-state__title">Nothing is due in this month yet.</p><a class="btn" href="/Collections/Receivables">Clear filters</a></div></div>
+    <div class="panel"><div class="error-state" role="alert" data-date-range-error><p>@rangeError</p></div></div>
+}
+else if (Model.NothingDueYet)
+{
+    <div class="panel"><div class="empty-state"><p class="empty-state__title">@(Model.HasDateRange ? "Nothing is due in this period yet." : "Nothing is due in this month yet.")</p><a class="btn" href="/Collections/Receivables">Clear filters</a></div></div>
 }
 else if (Model.Report is { } report)
 {

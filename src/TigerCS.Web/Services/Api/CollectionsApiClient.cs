@@ -32,7 +32,7 @@ public sealed class CollectionsApiClient(HttpClient httpClient, ILogger<Collecti
 
     /// <summary>Instalment-level list from the local snapshot (the Receivables page).</summary>
     public Task<ApiResult<PactInstalmentsPageDto>> GetInstalmentsAsync(int? towerId, DateOnly? dateFrom, DateOnly? dateTo, string? paymentStatus, decimal? minAmount,
-        string? search, int page, CancellationToken cancellationToken, string? view = null, string? dueMonth = null, string? status = null, decimal? minTotal = null, IReadOnlyList<int>? towerIds = null, IReadOnlyList<int>? floors = null)
+        string? search, int page, CancellationToken cancellationToken, string? view = null, string? dueMonth = null, string? status = null, decimal? minTotal = null, IReadOnlyList<int>? towerIds = null, IReadOnlyList<int>? floors = null, int pageSize = 25)
     {
         var query = HttpUtility.ParseQueryString(string.Empty);
         if (!string.IsNullOrWhiteSpace(view)) query["view"] = view;
@@ -48,7 +48,7 @@ public sealed class CollectionsApiClient(HttpClient httpClient, ILogger<Collecti
         if (minTotal is { } total) query["minTotal"] = total.ToString("0.####", CultureInfo.InvariantCulture);
         if (!string.IsNullOrWhiteSpace(search)) query["search"] = search;
         query["page"] = Id(page);
-        query["pageSize"] = "25";
+        query["pageSize"] = Id(pageSize);   // 25 for the page; 100 (the API maximum) when the Excel export walks every page
         return GetAsync<PactInstalmentsPageDto>($"{Base}/receivables/instalments?{query}", cancellationToken);
     }
 
