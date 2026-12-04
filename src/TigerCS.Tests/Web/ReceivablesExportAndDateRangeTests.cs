@@ -1,5 +1,6 @@
 extern alias TigerCsWeb;
 
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Text.RegularExpressions;
@@ -251,6 +252,40 @@ public sealed class ReceivablesExportAndDateRangeTests
         Assert.Equal("", grid[1][8]);
         var html = await (await client.GetAsync(Results)).Content.ReadAsStringAsync();
         Assert.DoesNotContain("Due Months", html); Assert.DoesNotContain("Overdue Months", html); Assert.DoesNotContain("Aug 2026 (", html);   // detail rows show plain dates ("05 Aug 2026"), never the month totals
+    }
+
+    [Fact]
+    public void Workbook_ForApartmentTP139C21001_ShowsOct2026AndNov2026InOverdueMonths_AndNothingInDueMonths()
+    {
+        var unit = new Receivables.UnitLine("Customer 139", "+971500000139", "c@example.test", "Tower 139", "TP139-C2-1001", 77593.62m, 0m, 77593.62m,
+            [new(1, "Voucher B", new DateOnly(2026, 11, 15), 70000m, 3028.88m, 66971.12m, "Overdue", 19), new(2, "Voucher A", new DateOnly(2026, 10, 15), 12000m, 1377.50m, 10622.50m, "Overdue", 50)], "unit-139", []);
+        var row = Grid(Workbook.Write([unit]))[1];
+        Assert.Equal("", row[8]);
+        Assert.Equal("Oct 2026 (10,622.50) / Nov 2026 (66,971.12)", row[9]);
+    }
+
+    [Fact]
+    public async Task TheGeneratedXlsx_ForApartmentTP139C21001_HasBothMonthColumns_ReconcilesWithOverdue_AndReadsInstalmentsOnce()
+    {
+        var api = new FakeCollectionsApi();
+        api.Rows.Add(FakeCollectionsApi.Unpaid(new DateOnly(2026, 8, 15), 10622.50m, "V-AUG", "TP139-C2-1001", 139, "Customer 139", "5001"));
+        api.Rows.Add(FakeCollectionsApi.Unpaid(new DateOnly(2026, 9, 15), 66971.12m, "V-SEP", "TP139-C2-1001", 139, "Customer 139", "5001"));
+        using var factory = CollectionsWebHost.Factory(api); using var client = factory.CreateClient();
+        var bytes = await client.GetByteArrayAsync(Export + "&minTotal=");
+        var grid = Grid(bytes);
+        Assert.Equal(["Customer Name", "Mobile", "Email", "Tower", "Apartment", "Due", "Overdue", "Total (AED)", "Due Months", "Overdue Months"], grid[0]);
+        Assert.Equal(3, grid.Count);                                                  // header + ONE row for the apartment + Grand Total
+        var row = grid[1];
+        Assert.Equal("TP139-C2-1001", row[4]);
+        Assert.Equal("0.00", row[5]); Assert.Equal("77593.62", row[6]);
+        Assert.Equal("", row[8]);                                                     // nothing Due: empty
+        Assert.Equal("Aug 2026 (10,622.50) / Sep 2026 (66,971.12)", row[9]);   // the fake API's business date is 2026-10-09, so August and September are Overdue
+        Assert.Equal(10622.50m + 66971.12m, decimal.Parse(row[6], CultureInfo.InvariantCulture));   // the parts reconcile exactly with Overdue
+        var sheet = Entry(bytes, "xl/worksheets/sheet1.xml");
+        Assert.Matches("<c r=\"I2\" t=\"inlineStr\" s=\"6\">", sheet); Assert.Matches("<c r=\"J2\" t=\"inlineStr\" s=\"6\">", sheet);   // wrapped style
+        Assert.Contains("wrapText=\"1\"", Entry(bytes, "xl/styles.xml"));
+        Assert.Matches("<col min=\"9\" max=\"9\" width=\"(5\\d|[6-9]\\d)", sheet); Assert.Matches("<col min=\"10\" max=\"10\" width=\"(5\\d|[6-9]\\d)", sheet);   // wide enough for several months
+        Assert.Single(api.Calls("/receivables/instalments"));                          // the instalments come with the units: no per-unit lookups (no N+1)
     }
 
     // ---------------- Date range ----------------
