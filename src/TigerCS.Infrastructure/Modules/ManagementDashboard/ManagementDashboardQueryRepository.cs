@@ -32,8 +32,6 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         var open = await CountByCompanyAsync(backlog, cancellationToken);
         var closed = await CountByCompanyAsync(closedInRange, cancellationToken);
         var slaBreached = await CountByCompanyAsync(backlog.Where(t => t.SlaState == SlaState.Breached), cancellationToken);
-        var slaMet = await CountByCompanyAsync(created.Where(t => t.SlaState == SlaState.Met), cancellationToken);
-        var slaBreachedInRange = await CountByCompanyAsync(created.Where(t => t.SlaState == SlaState.Breached), cancellationToken);
         var byHuman = await CountByCompanyAsync(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.ClosedByAgent, test), cancellationToken);
         var byAi = await CountByCompanyAsync(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.ClosedByAi, test), cancellationToken);
 
@@ -61,9 +59,24 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             var key = Key(company);
             var rating = ratingByCompany.GetValueOrDefault(key);
             return new ManagementCompanyRow(
-                company, Get(total, key), Get(open, key), Get(closed, key), Get(slaBreached, key), Get(slaMet, key),
-                Get(slaBreachedInRange, key), Get(byHuman, key), Get(byAi, key), rating.Sum, rating.Count);
+                company, Get(total, key), Get(open, key), Get(closed, key), Get(slaBreached, key), 0,
+                0, Get(byHuman, key), Get(byAi, key), rating.Sum, rating.Count);
         }).ToList();
+    }
+
+    public async Task<IReadOnlyDictionary<long, TicketCompany?>> GetTicketCompaniesAsync(
+        IReadOnlyCollection<long> ticketIds, CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<long, TicketCompany?>();
+        foreach (var chunk in ticketIds.Distinct().Chunk(1000))
+        {
+            var ids = chunk;
+            var rows = await dbContext.Tickets.AsNoTracking().Where(t => ids.Contains(t.TicketId))
+                .Select(t => new { t.TicketId, t.Company }).ToListAsync(cancellationToken);
+            foreach (var row in rows) result[row.TicketId] = row.Company;
+        }
+
+        return result;
     }
 
     public async Task<(IReadOnlyList<ManagementTicketRow> Rows, int TotalCount)> GetTicketsAsync(

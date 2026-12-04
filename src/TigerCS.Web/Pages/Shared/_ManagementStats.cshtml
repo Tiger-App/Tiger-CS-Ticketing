@@ -12,7 +12,7 @@
     <div class="mgmt-stat"><dt class="mgmt-stat__label">Open Tickets</dt><dd><a class="mgmt-stat__value" data-stat="open" href="@Model.TicketsHref(key, ManagementMetric.Open)">@N(s.OpenTickets)</a></dd></div>
     <div class="mgmt-stat"><dt class="mgmt-stat__label">Closed Tickets</dt><dd><a class="mgmt-stat__value" data-stat="closed" href="@Model.TicketsHref(key, ManagementMetric.Closed)">@N(s.ClosedTickets)</a></dd></div>
     <div class="mgmt-stat mgmt-stat--critical"><dt class="mgmt-stat__label">SLA Breached</dt><dd><a class="mgmt-stat__value" data-stat="sla-breached" href="@Model.TicketsHref(key, ManagementMetric.SlaBreached)">@N(s.SlaBreachedTickets)</a></dd></div>
-    <div class="mgmt-stat"><dt class="mgmt-stat__label">SLA Compliance</dt><dd><span class="mgmt-stat__value" data-stat="sla-compliance" title="Met ÷ (Met + Breached) of tickets created in the period">@TigerCS.Web.Pages.ManagementDashboard.IndexModel.Percent(s.SlaCompliancePercent)</span></dd></div>
+    <div class="mgmt-stat"><dt class="mgmt-stat__label">SLA Compliance</dt><dd><span class="mgmt-stat__value" data-stat="sla-compliance" title="@($"Met {N(s.SlaMet)} of {N(s.SlaEvaluated)} finalized SLA clock cycles in the period (First Response and Resolution) - the Team Performance report's calculation")">@TigerCS.Web.Pages.ManagementDashboard.IndexModel.Percent(s.SlaCompliancePercent)</span></dd></div>
     <div class="mgmt-stat"><dt class="mgmt-stat__label">Average Review Score</dt>
         <dd>
             @if (s.AverageReviewScore is not null)

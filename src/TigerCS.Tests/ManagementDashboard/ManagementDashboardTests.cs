@@ -24,7 +24,11 @@ public sealed class ManagementDashboardTests : IDisposable
     private ManagementDashboardAppService CreateService(TigerCS.Infrastructure.Persistence.TigerCsDbContext context)
     {
         var time = new DashboardSqliteFixture.FixedTimeProvider(Now);
-        return new ManagementDashboardAppService(new ManagementDashboardQueryRepository(context), _db.CreateService(context), time);
+        return new ManagementDashboardAppService(
+            new ManagementDashboardQueryRepository(context), _db.CreateService(context),
+            new TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService(
+                new TigerCS.Infrastructure.Modules.Reporting.Repositories.TeamPerformanceQueryRepository(context), time),
+            time);
     }
 
     private Ticket Seed(
@@ -338,12 +342,16 @@ public sealed class ManagementDashboardTests : IDisposable
     // ---- figures ----
 
     [Fact]
-    public void SlaCompliance_IsMetOverMetPlusBreached_AndNullWithNoVerdict()
+    public void SlaCompliance_IsTheTeamPerformanceReportsFormula_AndNullWithNoVerdict()
     {
         Assert.Equal(75.0, ManagementDashboardAppService.SlaCompliance(3, 1));
-        Assert.Equal(100.0, ManagementDashboardAppService.SlaCompliance(4, 0));
+        Assert.Equal(66.7, ManagementDashboardAppService.SlaCompliance(2, 1));
         Assert.Equal(0.0, ManagementDashboardAppService.SlaCompliance(0, 2));
         Assert.Null(ManagementDashboardAppService.SlaCompliance(0, 0));
+        // The very method the report uses, so the two can never drift apart.
+        Assert.Equal(
+            (double?)TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService.CompliancePercent(5, 3),
+            ManagementDashboardAppService.SlaCompliance(5, 3));
     }
 
     [Fact]
@@ -390,5 +398,99 @@ public sealed class ManagementDashboardTests : IDisposable
             Assert.Null(c.SlaCompliancePercent);
             Assert.Null(c.AverageReviewScore);
         });
+    }
+}
+
+/// <summary>A broad, deterministic mix of tickets (every status, every closure kind, in and out of the range, every company and none): every number must equal its drill-down, page by page.</summary>
+public sealed class ManagementDashboardReconciliationTests : IDisposable
+{
+    private static readonly DateTime Now = DashboardSqliteFixture.Now;
+    private static readonly string[] Management = [Roles.CsManager];
+    private readonly DashboardSqliteFixture _db = new();
+
+    public void Dispose() => _db.Dispose();
+
+    private void SeedBroadPortfolio()
+    {
+        var random = new Random(20261201);
+        TicketCompany?[] companies = [null, TicketCompany.TigerProperties, TicketCompany.Tasleeh, TicketCompany.Sabeel, TicketCompany.Hermas];
+        TicketStatus[] statuses = [TicketStatus.Open, TicketStatus.InProgress, TicketStatus.PendingCustomer, TicketStatus.PendingThirdParty, TicketStatus.Resolved, TicketStatus.Closed];
+        string?[] closures = [TicketClosureAuditActions.ClosedByAgent, TicketClosureAuditActions.ClosedByAi, null];
+        var departments = new[] { _db.CustomerServiceId, _db.CollectionsId, _db.RegistrationId };
+
+        for (var i = 0; i < 120; i++)
+        {
+            using var context = _db.CreateContext();
+            var status = statuses[random.Next(statuses.Length)];
+            var created = Now.AddDays(-random.Next(0, 60)).AddHours(-random.Next(0, 23));   // about half fall outside the default 30-day range
+            var closedAt = status == TicketStatus.Closed ? Now.AddDays(-random.Next(0, 50)) : (DateTime?)null;
+            var ticket = _db.AddTicket(context, departments[random.Next(departments.Length)], createdAtUtc: created, status: status,
+                slaBreached: random.Next(4) == 0, closedAtUtc: closedAt);
+            if (companies[random.Next(companies.Length)] is { } company)
+            {
+                ticket.SetCompanyIfUnset(company);
+                context.SaveChanges();
+            }
+
+            if (status == TicketStatus.Closed && closures[random.Next(closures.Length)] is { } action)
+            {
+                _db.AddClosureAudit(context, ticket, action, Guid.NewGuid());
+                if (random.Next(2) == 0) _db.AddReview(context, ticket, rating: random.Next(1, 6));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task EveryNumber_EqualsItsDrilldown_ForEveryCompanyAndMetric_AndTheCompaniesPartitionTheOverall()
+    {
+        SeedBroadPortfolio();
+        using var context = _db.CreateContext();
+        var time = new DashboardSqliteFixture.FixedTimeProvider(Now);
+        var service = new ManagementDashboardAppService(
+            new ManagementDashboardQueryRepository(context), _db.CreateService(context),
+            new TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService(
+                new TigerCS.Infrastructure.Modules.Reporting.Repositories.TeamPerformanceQueryRepository(context), time),
+            time);
+        var data = (await service.GetAsync(Management, new ManagementDashboardRequestDto())).Value!;
+
+        var everyone = data.Companies.Append(data.Unclassified).Append(data.Overall).ToList();
+        Assert.True(data.Overall.TotalTickets > 20 && data.Overall.ClosedTickets > 5 && data.Overall.OpenTickets > 5);   // the seed is a real mix, not an empty pass
+
+        foreach (var company in everyone)
+        {
+            foreach (var (metric, expected) in new[]
+            {
+                (ManagementMetric.Total, company.TotalTickets), (ManagementMetric.Open, company.OpenTickets), (ManagementMetric.Closed, company.ClosedTickets),
+                (ManagementMetric.SlaBreached, company.SlaBreachedTickets), (ManagementMetric.ClosedByHuman, company.ClosedByHumanAgent),
+                (ManagementMetric.ClosedByAi, company.ClosedByAiAgent)
+            })
+            {
+                // Walk every page so a count that only matched the first page would still fail.
+                var ids = new List<long>();
+                for (var page = 1; ; page++)
+                {
+                    var listed = (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto(company.CompanyKey, metric.ToString(), Page: page, PageSize: 25))).Value!;
+                    Assert.Equal(expected, listed.TotalCount);
+                    ids.AddRange(listed.Tickets.Select(t => t.TicketId));
+                    if (listed.Tickets.Count < 25) break;
+                }
+
+                Assert.Equal(expected, ids.Count);
+                Assert.Equal(ids.Count, ids.Distinct().Count());   // no ticket listed twice
+            }
+        }
+
+        // The drill-downs of the four companies and Unclassified partition the overall's list for every metric.
+        foreach (var metric in Enum.GetValues<ManagementMetric>())
+        {
+            var all = (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto(null, metric.ToString(), PageSize: 200))).Value!;
+            var partIds = new List<long>();
+            foreach (var company in data.Companies.Append(data.Unclassified))
+            {
+                partIds.AddRange((await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto(company.CompanyKey, metric.ToString(), PageSize: 200))).Value!.Tickets.Select(t => t.TicketId));
+            }
+
+            Assert.Equal(all.Tickets.Select(t => t.TicketId).Order(), partIds.Order());
+        }
     }
 }

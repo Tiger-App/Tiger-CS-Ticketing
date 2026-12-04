@@ -83,7 +83,9 @@ public sealed record ManagementCompanyStatsDto(
     double? SlaCompliancePercent,
     double? AverageReviewScore,
     int ClosedByHumanAgent,
-    int ClosedByAiAgent);
+    int ClosedByAiAgent,
+    int SlaMet = 0,
+    int SlaEvaluated = 0);
 
 /// <summary>
 /// The Management Dashboard. <see cref="Overall"/> is exactly the sum of the four <see cref="Companies"/> and <see cref="Unclassified"/> for every count, so the

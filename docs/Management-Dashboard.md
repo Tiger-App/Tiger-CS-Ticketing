@@ -26,7 +26,7 @@ Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties
 
 ## Figures (same definitions as the operational Dashboard)
 
-Total = created in the UAE date range; Open and SLA Breached = the current active backlog; Closed, Closed by Human/AI and Average Review Score = the closure KPIs over the latest-closure date in the range; SLA Compliance = Met ÷ (Met + Breached) of tickets created in the range. All counts are grouped by `Tickets.Company`, so the four companies plus Unclassified equal All Companies for every count. The overall average review is the weighted mean.
+Total = created in the UAE date range; Open and SLA Breached = the current active backlog; Closed, Closed by Human/AI and Average Review Score = the closure KPIs over the latest-closure date in the range; SLA Compliance is the **Team Performance report's calculation**, not a new one: Met / (Met + breach events) x 100 over the finalized SLA clock cycles (First Response and Resolution) whose event falls in the date range, from the report's own event source (`TeamPerformanceAppService.GetReportedSlaFactsAsync` -> `GetSlaEventsAsync`) and over the employees the report lists (active, never a service identity). Pending clocks are not evaluated. Each fact is grouped by the ticket's company, so the companies plus Unclassified add up to the report's totals row, event for event (tested). Hover the figure to see Met x of y evaluated.
 
 ## Deploying
 

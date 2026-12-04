@@ -124,6 +124,27 @@ public sealed class TeamPerformanceAppService(
                 roleOptions));
     }
 
+    /// <summary>
+    /// The report's own finalized SLA outcomes for a UAE date range, over exactly the employees the report lists (active, never a service identity) and through the
+    /// very same <c>GetSlaEventsAsync</c> the table and its totals row use - one fact per breach event or on-time achievement. The Management Dashboard groups these by
+    /// company, so its SLA Compliance is this report's calculation, event for event.
+    /// </summary>
+    public async Task<IReadOnlyList<TeamPerformanceSlaFact>> GetReportedSlaFactsAsync(
+        DateOnly dateFrom, DateOnly dateTo, CancellationToken cancellationToken = default)
+    {
+        var everyone = await LoadReportedEmployeesAsync(cancellationToken);
+        if (everyone.Count == 0)
+        {
+            return [];
+        }
+
+        var events = await repository.GetSlaEventsAsync(
+            everyone.Select(e => e.EmployeeId).ToList(), RangeStartUtc(dateFrom), RangeEndUtc(dateTo), cancellationToken);
+        return events.Breaches.Select(e => new TeamPerformanceSlaFact(e.TicketId, e.SlaType, true))
+            .Concat(events.Met.Select(e => new TeamPerformanceSlaFact(e.TicketId, e.SlaType, false)))
+            .ToList();
+    }
+
     public async Task<TeamPerformanceRecordsResult> GetRecordsAsync(
         TeamPerformanceRecordsRequestDto request, CancellationToken cancellationToken = default)
     {
@@ -404,3 +425,6 @@ public sealed class TeamPerformanceAppService(
     private static readonly TeamPerformanceMetricsSnapshot EmptyMetrics = new(
         new Dictionary<Guid, int>(), new Dictionary<Guid, int>(), new Dictionary<Guid, int>());
 }
+
+/// <summary>One finalized SLA clock cycle of the Team Performance report: a breach event (<paramref name="Breached"/> true) or an on-time achievement.</summary>
+public sealed record TeamPerformanceSlaFact(long TicketId, SlaDeadlineType SlaType, bool Breached);

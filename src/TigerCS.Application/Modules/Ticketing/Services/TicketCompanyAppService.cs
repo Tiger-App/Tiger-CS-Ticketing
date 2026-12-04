@@ -25,6 +25,14 @@ public sealed class TicketCompanyAppService(
     ITicketingUnitOfWork unitOfWork,
     IAuditEntryWriter auditWriter)
 {
+    /// <summary>
+    /// A Leasing Location applies to a ticket raised in, or now held by, Leasing Customer Services whose company is Unclassified or Sabeel / Hermas. A Tiger Properties or
+    /// Tasleeh ticket, and a ticket that never belonged to Leasing, takes none. One rule for the action and for the page that offers it.
+    /// </summary>
+    public static bool IsLeasingLocationApplicable(Ticket ticket, string? originatingDepartmentCode, string? currentDepartmentCode) =>
+        (TicketCompanyRules.IsLeasingDepartment(originatingDepartmentCode) || TicketCompanyRules.IsLeasingDepartment(currentDepartmentCode))
+        && (ticket.Company is null || TicketCompanyRules.IsLeasingCompany(ticket.Company));
+
     public async Task<TicketMutationResult> SetLeasingLocationAsync(
         Guid callerEmployeeId, IReadOnlyCollection<string> callerRoles, long ticketId, SetLeasingLocationRequestDto request,
         CancellationToken cancellationToken = default)
@@ -62,8 +70,7 @@ public sealed class TicketCompanyAppService(
         var current = ticket.CurrentDepartmentId == ticket.OriginatingDepartmentId
             ? origin
             : await departmentRepository.GetByIdAsync(ticket.CurrentDepartmentId, cancellationToken);
-        var isLeasingTicket = TicketCompanyRules.IsLeasingDepartment(origin?.Code) || TicketCompanyRules.IsLeasingDepartment(current?.Code);
-        if (!isLeasingTicket || (ticket.Company is not null && !TicketCompanyRules.IsLeasingCompany(ticket.Company)))
+        if (!IsLeasingLocationApplicable(ticket, origin?.Code, current?.Code))
         {
             return TicketMutationResult.Failure(TicketMutationOutcome.CompanyNotApplicable);
         }

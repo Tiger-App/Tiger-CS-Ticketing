@@ -156,6 +156,7 @@ public sealed record TicketListResultDto(IReadOnlyList<TicketSummaryDto> Items, 
 /// <param name="QueueingCompanyId">Queue tickets only: the Queueing System's company id, preserved from the creating event.</param>
 /// <param name="Company">The ticket's company (Tiger Properties, Tasleeh, Sabeel, Hermas), or null while Unclassified. Read-only.</param>
 /// <param name="LeasingLocation">Sharjah or Dubai for a Sabeel / Hermas ticket, otherwise null.</param>
+/// <param name="LeasingLocationApplicable">True when the ticket is (or was raised in) Leasing Customer Services and its company is Unclassified or Sabeel / Hermas, so a Leasing Location can be confirmed on it.</param>
 /// <param name="IsDefaultClassification">True when the ticket carries the approved default classification (Customer Services / General / General) - read from the stored category and request type, never inferred from a name. The UI shows "Customer Services / General" and keeps Reclassify available.</param>
 /// <param name="CanCorrectClassification">True when the caller is the CS Agent this ticket is assigned to and it is not closed: they may review and correct its Department, Category and Request Type through the classification action (the owner, SLA, status and history are preserved).</param>
 /// <param name="IsClassified">False while the ticket has no Category yet — an inquiry captured before anyone read the request. The UI shows "Unclassified" and offers the classify action rather than rendering a missing category.</param>
@@ -250,7 +251,8 @@ public sealed record TicketDetailDto(
     string? QueueingTicketTypeId = null,
     string? QueueingCompanyId = null,
     string? Company = null,
-    string? LeasingLocation = null);
+    string? LeasingLocation = null,
+    bool LeasingLocationApplicable = false);
 
 public enum TicketQueryOutcome
 {

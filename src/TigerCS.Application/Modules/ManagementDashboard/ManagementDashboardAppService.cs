@@ -34,11 +34,13 @@ public sealed record ManagementDashboardResult<T>(ManagementDashboardOutcome Out
 /// <remarks>
 /// <b>Metric definitions are the operational Dashboard's, not new ones.</b> Open and SLA Breached are the current backlog (<c>Active</c>, any age); Closed,
 /// Closed by Human / AI and the average review score are the closure KPIs over the latest closure date in the range; Total is the volume created in the range.
-/// SLA Compliance % is Met ÷ (Met + Breached) of the tickets created in the range - tickets still running, paused or without an SLA are not yet a verdict either way.
+/// SLA Compliance % is the Team Performance report's: Met ÷ (Met + Breach events) over the finalized SLA clock cycles (First Response and Resolution) that fall in the range,
+/// through the report's own event source and employee eligibility; pending clocks are not evaluated. Grouped by the ticket's company, so the companies add up to the report's totals row.
 /// </remarks>
 public sealed class ManagementDashboardAppService(
     IManagementDashboardQueryRepository repository,
     DashboardAppService dashboardAppService,
+    TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService teamPerformance,
     TimeProvider timeProvider,
     CustomerNotificationModePolicy? notificationMode = null)
 {
@@ -60,7 +62,19 @@ public sealed class ManagementDashboardAppService(
         var (startUtc, endUtc) = UaeCalendar.DayRangeUtc(from, to);
         var reviewsAreTest = notificationMode?.IsTest == true;
 
-        var rows = await repository.GetCompanyRowsAsync(new ManagementDashboardQuery(startUtc, endUtc, reviewsAreTest), cancellationToken);
+        var rows = (await repository.GetCompanyRowsAsync(new ManagementDashboardQuery(startUtc, endUtc, reviewsAreTest), cancellationToken)).ToList();
+
+        // SLA Compliance is the Team Performance report's own calculation: its finalized SLA outcomes (one per breach event or on-time achievement, over the
+        // employees the report lists), grouped here by the ticket's company.
+        var facts = await teamPerformance.GetReportedSlaFactsAsync(from, to, cancellationToken);
+        var companyOf = await repository.GetTicketCompaniesAsync(facts.Select(f => f.TicketId).Distinct().ToList(), cancellationToken);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var company = rows[i].Company;
+            var own = facts.Where(f => (companyOf.TryGetValue(f.TicketId, out var c) ? c : null) == company).ToList();
+            rows[i] = rows[i] with { SlaMet = own.Count(f => !f.Breached), SlaBreachEvents = own.Count(f => f.Breached) };
+        }
+
         return ManagementDashboardResult<ManagementDashboardDto>.Ok(Assemble(rows, from, to, nowUtc, reviewsAreTest));
     }
 
@@ -155,7 +169,7 @@ public sealed class ManagementDashboardAppService(
                 new ManagementCompanyRow(company, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
                 (a, r) => new ManagementCompanyRow(
                     company, a.Total + r.Total, a.Open + r.Open, a.Closed + r.Closed, a.SlaBreached + r.SlaBreached, a.SlaMet + r.SlaMet,
-                    a.SlaBreachedInRange + r.SlaBreachedInRange, a.ClosedByHuman + r.ClosedByHuman, a.ClosedByAi + r.ClosedByAi,
+                    a.SlaBreachEvents + r.SlaBreachEvents, a.ClosedByHuman + r.ClosedByHuman, a.ClosedByAi + r.ClosedByAi,
                     a.RatingSum + r.RatingSum, a.RatingCount + r.RatingCount));
 
         var companyRows = TicketCompanyRules.All.Select(c => Merge(c)).ToList();
@@ -164,7 +178,7 @@ public sealed class ManagementDashboardAppService(
         var overall = new ManagementCompanyRow(
             null,
             all.Sum(r => r.Total), all.Sum(r => r.Open), all.Sum(r => r.Closed), all.Sum(r => r.SlaBreached), all.Sum(r => r.SlaMet),
-            all.Sum(r => r.SlaBreachedInRange), all.Sum(r => r.ClosedByHuman), all.Sum(r => r.ClosedByAi),
+            all.Sum(r => r.SlaBreachEvents), all.Sum(r => r.ClosedByHuman), all.Sum(r => r.ClosedByAi),
             all.Sum(r => r.RatingSum), all.Sum(r => r.RatingCount));
 
         return new ManagementDashboardDto(
@@ -176,11 +190,11 @@ public sealed class ManagementDashboardAppService(
 
     private static ManagementCompanyStatsDto ToDto(string key, string name, ManagementCompanyRow r) => new(
         key, name, r.Total, r.Open, r.Closed, r.SlaBreached,
-        SlaCompliance(r.SlaMet, r.SlaBreachedInRange),
+        SlaCompliance(r.SlaMet, r.SlaBreachEvents),
         r.RatingCount > 0 ? Math.Round(r.RatingSum / r.RatingCount, 1, MidpointRounding.AwayFromZero) : null,
-        r.ClosedByHuman, r.ClosedByAi);
+        r.ClosedByHuman, r.ClosedByAi, r.SlaMet, r.SlaMet + r.SlaBreachEvents);
 
-    /// <summary>Met ÷ (Met + Breached) × 100, one decimal; null when no ticket has reached a verdict yet.</summary>
-    public static double? SlaCompliance(int met, int breached) =>
-        met + breached <= 0 ? null : Math.Round(met * 100.0 / (met + breached), 1, MidpointRounding.AwayFromZero);
+    /// <summary>The Team Performance report's own formula (<see cref="TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService.CompliancePercent"/>): Met / (Met + breach events) x 100, one decimal; null when nothing was evaluated.</summary>
+    public static double? SlaCompliance(int met, int breachEvents) =>
+        (double?)TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService.CompliancePercent(met, breachEvents);
 }

@@ -1296,7 +1296,7 @@ public sealed class TicketDetailsModel(
         CanSetLeasingLocation = Viewer is not null
             && !string.Equals(Ticket.TicketStatus, nameof(TicketStatus.Closed), StringComparison.Ordinal)
             && !Ticket.IsReadOnlyAccess
-            && (Ticket.Company is null || Ticket.LeasingLocation is not null)
+            && Ticket.LeasingLocationApplicable
             && Viewer.Roles.Any(r => TicketRoleSets.CrossDepartmentSupervisory.Contains(r)
                 || string.Equals(r, TigerCS.Domain.Modules.IdentityAndAccess.Roles.DepartmentHead, StringComparison.Ordinal));
 

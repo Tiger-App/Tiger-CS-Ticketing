@@ -13,7 +13,7 @@ public sealed record ManagementCompanyRow(
     int Closed,
     int SlaBreached,
     int SlaMet,
-    int SlaBreachedInRange,
+    int SlaBreachEvents,
     int ClosedByHuman,
     int ClosedByAi,
     double RatingSum,
@@ -45,6 +45,9 @@ public sealed record ManagementTicketRow(
 public interface IManagementDashboardQueryRepository
 {
     Task<IReadOnlyList<ManagementCompanyRow>> GetCompanyRowsAsync(ManagementDashboardQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>The company of each ticket (null = Unclassified), for grouping the Team Performance report's SLA outcomes by company.</summary>
+    Task<IReadOnlyDictionary<long, TicketCompany?>> GetTicketCompaniesAsync(IReadOnlyCollection<long> ticketIds, CancellationToken cancellationToken = default);
 
     Task<(IReadOnlyList<ManagementTicketRow> Rows, int TotalCount)> GetTicketsAsync(ManagementTicketsQuery query, CancellationToken cancellationToken = default);
 }
