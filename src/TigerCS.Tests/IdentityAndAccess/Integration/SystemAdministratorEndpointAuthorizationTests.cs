@@ -1410,6 +1410,17 @@ public class SystemAdministratorEndpointAuthorizationTests : IClassFixture<Tiger
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Fact]
+    public async Task GetDashboardReviewedTickets_Returns200()
+    {
+        var (client, _) = await CreateAdministratorAsync();
+
+        var response = await client.GetAsync("/api/dashboard/reviewed-tickets?dateFrom=2026-08-01&dateTo=2026-09-01&search=abc&rating=5&page=1&pageSize=5");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<DashboardReviewedTicketsDto>();
+        Assert.Equal((1, 5), (body!.Page, body.PageSize));
+    }
+
     // ---------------------------------------------------------------
     // Notes
     // ---------------------------------------------------------------

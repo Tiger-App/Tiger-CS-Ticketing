@@ -215,7 +215,15 @@
                                     <li class="dash-closure__row" data-closure="@row.Key" data-kpi="@row.Key" title="@row.Hint">
                                         @if (row.Href is not null)
                                         {
-                                            <a class="dash-closure__link" href="@row.Href"><span class="dash-closure__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ClosureIcon(row.Key))</svg></span><strong class="dash-closure__value">@row.Value</strong><span class="dash-closure__label">@row.Label</span></a>
+                                            @if (row.ModalHref is not null)
+                                            {
+                                                @* Opens the Reviewed Tickets modal in place; the href (the ticket queue) is the no-script / new-tab fallback. *@
+                                                <a class="dash-closure__link" href="@row.Href" data-reviewed-modal="@row.ModalHref"><span class="dash-closure__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ClosureIcon(row.Key))</svg></span><strong class="dash-closure__value">@row.Value</strong><span class="dash-closure__label">@row.Label</span></a>
+                                            }
+                                            else
+                                            {
+                                                <a class="dash-closure__link" href="@row.Href"><span class="dash-closure__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ClosureIcon(row.Key))</svg></span><strong class="dash-closure__value">@row.Value</strong><span class="dash-closure__label">@row.Label</span></a>
+                                            }
                                         }
                                         else
                                         {
@@ -229,6 +237,14 @@
                 }
             </div>
         </section>
+        @* The Reviewed count opens its tickets in this dialog (content fetched from the page's Reviewed handler); without script the count is still a link to the ticket queue. *@
+        <div class="reviews-modal" id="reviewedModal" hidden>
+            <div class="reviews-modal__backdrop" data-reviewed-close></div>
+            <div class="reviews-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="reviewedModalTitle" tabindex="-1">
+                <div class="reviews-modal__content" data-reviewed-content aria-live="polite"></div>
+            </div>
+        </div>
+        <script src="~/js/dashboard-reviewed.js" asp-append-version="true"></script>
         }
         </div>
 

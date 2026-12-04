@@ -42,6 +42,49 @@ public static class DashboardLinks
     // dimension filters.
     public static string Reviewed(DashboardAppliedFiltersDto f) => Closure(f, nameof(TicketClosureCategory.Reviewed));
 
+    public const string DashboardPath = "/Dashboard";
+
+    /// <summary>
+    /// The Reviewed Tickets modal's content for the dashboard's current period and filters (the Dashboard page's <c>Reviewed</c> handler). The modal is the
+    /// Reviewed count's primary drill-down; <see cref="Reviewed"/> (the ticket queue) stays as the link's no-script fallback.
+    /// </summary>
+    public static string ReviewedModal(DashboardAppliedFiltersDto f) => ReviewedHandler(f, "Reviewed", null, null, null);
+
+    /// <summary>The Reviewed Tickets list as an .xlsx download: exactly the rows the modal lists for the same search and rating.</summary>
+    public static string ReviewedExport(DashboardAppliedFiltersDto f, string? search, int? rating) => ReviewedHandler(f, "ReviewedExport", search, rating, null);
+
+    /// <summary>One page of the Reviewed Tickets modal under a search and rating filter.</summary>
+    public static string ReviewedPage(DashboardAppliedFiltersDto f, string? search, int? rating, int page) => ReviewedHandler(f, "Reviewed", search, rating, page);
+
+    /// <summary>The dashboard filters as the Reviewed handlers read them - the period always explicit, so the list covers the very days the card counted.</summary>
+    public static IReadOnlyList<(string Name, string Value)> ReviewedFilterFields(DashboardAppliedFiltersDto f)
+    {
+        var fields = new List<(string, string)>
+        {
+            ("dateFrom", f.DateFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            ("dateTo", f.DateTo.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+        };
+        if (f.DepartmentId is int departmentId) fields.Add(("departmentId", departmentId.ToString(CultureInfo.InvariantCulture)));
+        if (f.OwnerEmployeeId is Guid ownerId) fields.Add(("ownerEmployeeId", ownerId.ToString()));
+        if (f.ChannelId is byte channelId) fields.Add(("channelId", channelId.ToString(CultureInfo.InvariantCulture)));
+        if (f.RequestTypeId is int requestTypeId) fields.Add(("requestTypeId", requestTypeId.ToString(CultureInfo.InvariantCulture)));
+        if (!string.IsNullOrWhiteSpace(f.TicketStatus)) fields.Add(("ticketStatus", f.TicketStatus));
+        if (f.PriorityId is byte priorityId) fields.Add(("priorityId", priorityId.ToString(CultureInfo.InvariantCulture)));
+        return fields;
+    }
+
+    private static string ReviewedHandler(DashboardAppliedFiltersDto f, string handler, string? search, int? rating, int? page)
+    {
+        var query = HttpUtility.ParseQueryString(string.Empty);
+        query["handler"] = handler;
+        foreach (var (name, value) in ReviewedFilterFields(f)) query[name] = value;
+        if (!string.IsNullOrWhiteSpace(search)) query["search"] = search.Trim();
+        if (rating is int stars) query["rating"] = stars.ToString(CultureInfo.InvariantCulture);
+        // "page" is the Razor Pages route key (the page's own path), so the pager uses its own name.
+        if (page is int number and > 1) query["pageNumber"] = number.ToString(CultureInfo.InvariantCulture);
+        return $"{DashboardPath}?{query}";
+    }
+
     public static string NotReviewed(DashboardAppliedFiltersDto f) => Closure(f, nameof(TicketClosureCategory.NotReviewed));
 
     public static string ClosedByAi(DashboardAppliedFiltersDto f) => Closure(f, nameof(TicketClosureCategory.ClosedByAi));

@@ -150,6 +150,27 @@ public sealed record DashboardFilterOptionsSnapshot(
     IReadOnlyList<DashboardOptionRow<int>> RequestTypes,
     IReadOnlyList<DashboardOptionRow<byte>> Priorities);
 
+/// <summary>Narrows the Reviewed Tickets list beyond the dashboard's own scope; a <c>Take</c> of 0 returns the counts only.</summary>
+public sealed record DashboardReviewedTicketsFilter(string? Search, int? Rating, int Skip, int Take);
+
+/// <summary>One reviewed ticket with its current-cycle review, resolved in one set-based read.</summary>
+public sealed record DashboardReviewedTicketRow(
+    long TicketId,
+    string TicketNumber,
+    string Subject,
+    string? AssignedAgentName,
+    int Rating,
+    string? Comment,
+    DateTime SubmittedAtUtc,
+    DateTime? RequestedAtUtc,
+    string? CustomerName,
+    int ReopenCycle,
+    bool IsTest);
+
+/// <summary>The Reviewed set of a <see cref="DashboardOverviewQuery"/>: its size and mean score (the dashboard's own figures), how many rows the filter leaves, and the requested page of them.</summary>
+public sealed record DashboardReviewedTicketsSnapshot(
+    int TotalReviewed, double? AverageRating, int MatchingCount, IReadOnlyList<DashboardReviewedTicketRow> Items);
+
 /// <summary>
 /// The Operational Dashboard read model (Dashboard Phase 1) — read-only,
 /// aggregated in the database (never "load every ticket and count in C#"),
@@ -158,6 +179,13 @@ public sealed record DashboardFilterOptionsSnapshot(
 public interface IDashboardQueryRepository
 {
     Task<DashboardOverviewSnapshot> GetOverviewAsync(DashboardOverviewQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The tickets behind the overview's Reviewed count: built from the same scope, filters, closure date range and review kind as
+    /// <see cref="GetOverviewAsync"/>, so <c>TotalReviewed</c> always equals that count.
+    /// </summary>
+    Task<DashboardReviewedTicketsSnapshot> GetReviewedTicketsAsync(
+        DashboardOverviewQuery query, DashboardReviewedTicketsFilter filter, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The filter pickers' options. Departments are the scope's departments

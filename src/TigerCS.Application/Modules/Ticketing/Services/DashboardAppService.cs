@@ -99,56 +99,9 @@ public sealed class DashboardAppService(
         DashboardOverviewRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        var visibleDepartmentIds = await ticketQueryAppService.ResolveTicketViewDepartmentIdsAsync(
-            callerEmployeeId, callerRoles, cancellationToken);
-        var agentScope = ticketQueryAppService.ResolveTicketViewAgentScope(callerEmployeeId, callerRoles);
-
-        // The approver scope needs the caller's actual memberships even for a
-        // cross-department view role: a department-targeted approval is
-        // decided by membership, not by view rights.
-        var memberships = await userDepartmentAssignmentRepository.GetByEmployeeIdAsync(callerEmployeeId, cancellationToken);
-        var approverScope = ApprovalApproverScope.Resolve(
-            callerEmployeeId, callerRoles, memberships.Select(m => m.DepartmentId),
-            TicketApprovalAppService.DepartmentTargetDefaultApproverRoles);
-
-        // A requested department can only narrow the visible scope. Outside
-        // it, the scope collapses to nothing — the filter never widens what
-        // the caller may see, and it never errors in a way that would reveal
-        // whether the department exists.
-        // A restricted CS Agent's scope is "assigned to / handled by me", which a department can only narrow, never define: the department
-        // filter is then applied as a filter (DashboardOverviewQuery.DepartmentId) instead of by collapsing the scope.
-        var scope = agentScope is null ? ResolveScope(visibleDepartmentIds, request.DepartmentId) : visibleDepartmentIds;
-
-        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
-        var today = UaeCalendar.Today(nowUtc);
-        var (dateFrom, dateTo) = ResolvePeriod(request.DateFrom, request.DateTo, today);
-        // The requested dates are UAE calendar days; the SQL predicates compare the UTC column against these UTC instants.
-        var (rangeStartUtc, rangeEndUtc) = UaeCalendar.DayRangeUtc(dateFrom, dateTo);
-        var ticketStatus = ParseStatus(request.TicketStatus);
-
-        var query = new DashboardOverviewQuery(
-            scope,
-            callerEmployeeId,
-            approverScope,
-            request.OwnerEmployeeId,
-            request.ChannelId,
-            request.RequestTypeId,
-            ticketStatus,
-            request.PriorityId,
-            rangeStartUtc,
-            rangeEndUtc,
-            nowUtc,
-            // "Today" is the UAE calendar day: the UTC instant at which it began.
-            UaeCalendar.TodayRangeUtc(nowUtc).StartUtc,
-            AtRiskWindow,
-            RecentLimit,
-            ReviewsAreTest: notificationMode?.IsTest == true,
-            AgentScopeEmployeeId: agentScope,
-            DepartmentId: request.DepartmentId,
-            CreatedOnlyScope: ticketQueryAppService.IsGenesysIntegration(callerEmployeeId, callerRoles),
-            OwnerVisibilityEmployeeId: callerEmployeeId,
-            IncludeGenesysIntake: await ticketQueryAppService.SeesGenesysIntakeAsync(callerEmployeeId, callerRoles, cancellationToken),
-            ClosedAssigneeEmployeeId: ticketQueryAppService.ResolveClosureAssigneeScope(callerEmployeeId, callerRoles));
+        var resolved = await ResolveOverviewQueryAsync(callerEmployeeId, callerRoles, request, cancellationToken);
+        var (query, dateFrom, dateTo, ticketStatus, visibleDepartmentIds, agentScope, scope, nowUtc) = (
+            resolved.Query, resolved.DateFrom, resolved.DateTo, resolved.TicketStatus, resolved.VisibleDepartmentIds, resolved.AgentScope, resolved.Scope, resolved.NowUtc);
 
         var snapshot = await dashboardQueryRepository.GetOverviewAsync(query, cancellationToken);
 
@@ -219,6 +172,124 @@ public sealed class DashboardAppService(
                 // only the filter that stops offering it.
                 TicketStatusTransitions.ActiveStatuses.Select(s => new DashboardFilterOptionDto(s.ToString(), s.ToString())).ToList(),
                 options.Priorities.Select(o => new DashboardFilterOptionDto(o.Id.ToString(), o.Label, o.GroupId, o.IsActive)).ToList()));
+    }
+
+    /// <summary>Everything <see cref="ResolveOverviewQueryAsync"/> works out from the caller and the requested filters.</summary>
+    private sealed record ResolvedOverviewQuery(
+        DashboardOverviewQuery Query, DateOnly DateFrom, DateOnly DateTo, TicketStatus? TicketStatus,
+        IReadOnlyCollection<int>? VisibleDepartmentIds, Guid? AgentScope, IReadOnlyCollection<int>? Scope, DateTime NowUtc);
+
+    /// <summary>
+    /// The one place the caller's authority and the requested filters become a <see cref="DashboardOverviewQuery"/> - used by the overview and by the
+    /// Reviewed Tickets list alike, so both are scoped (role, department, employee / manager data scope, UAE date range, review kind) identically.
+    /// </summary>
+    private async Task<ResolvedOverviewQuery> ResolveOverviewQueryAsync(
+        Guid callerEmployeeId, IReadOnlyCollection<string> callerRoles, DashboardOverviewRequestDto request, CancellationToken cancellationToken)
+    {
+        var visibleDepartmentIds = await ticketQueryAppService.ResolveTicketViewDepartmentIdsAsync(
+            callerEmployeeId, callerRoles, cancellationToken);
+        var agentScope = ticketQueryAppService.ResolveTicketViewAgentScope(callerEmployeeId, callerRoles);
+
+        // The approver scope needs the caller's actual memberships even for a
+        // cross-department view role: a department-targeted approval is
+        // decided by membership, not by view rights.
+        var memberships = await userDepartmentAssignmentRepository.GetByEmployeeIdAsync(callerEmployeeId, cancellationToken);
+        var approverScope = ApprovalApproverScope.Resolve(
+            callerEmployeeId, callerRoles, memberships.Select(m => m.DepartmentId),
+            TicketApprovalAppService.DepartmentTargetDefaultApproverRoles);
+
+        // A requested department can only narrow the visible scope. Outside
+        // it, the scope collapses to nothing — the filter never widens what
+        // the caller may see, and it never errors in a way that would reveal
+        // whether the department exists.
+        // A restricted CS Agent's scope is "assigned to / handled by me", which a department can only narrow, never define: the department
+        // filter is then applied as a filter (DashboardOverviewQuery.DepartmentId) instead of by collapsing the scope.
+        var scope = agentScope is null ? ResolveScope(visibleDepartmentIds, request.DepartmentId) : visibleDepartmentIds;
+
+        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        var today = UaeCalendar.Today(nowUtc);
+        var (dateFrom, dateTo) = ResolvePeriod(request.DateFrom, request.DateTo, today);
+        // The requested dates are UAE calendar days; the SQL predicates compare the UTC column against these UTC instants.
+        var (rangeStartUtc, rangeEndUtc) = UaeCalendar.DayRangeUtc(dateFrom, dateTo);
+        var ticketStatus = ParseStatus(request.TicketStatus);
+
+        var query = new DashboardOverviewQuery(
+            scope,
+            callerEmployeeId,
+            approverScope,
+            request.OwnerEmployeeId,
+            request.ChannelId,
+            request.RequestTypeId,
+            ticketStatus,
+            request.PriorityId,
+            rangeStartUtc,
+            rangeEndUtc,
+            nowUtc,
+            // "Today" is the UAE calendar day: the UTC instant at which it began.
+            UaeCalendar.TodayRangeUtc(nowUtc).StartUtc,
+            AtRiskWindow,
+            RecentLimit,
+            ReviewsAreTest: notificationMode?.IsTest == true,
+            AgentScopeEmployeeId: agentScope,
+            DepartmentId: request.DepartmentId,
+            CreatedOnlyScope: ticketQueryAppService.IsGenesysIntegration(callerEmployeeId, callerRoles),
+            OwnerVisibilityEmployeeId: callerEmployeeId,
+            IncludeGenesysIntake: await ticketQueryAppService.SeesGenesysIntakeAsync(callerEmployeeId, callerRoles, cancellationToken),
+            ClosedAssigneeEmployeeId: ticketQueryAppService.ResolveClosureAssigneeScope(callerEmployeeId, callerRoles));
+
+        return new ResolvedOverviewQuery(query, dateFrom, dateTo, ticketStatus, visibleDepartmentIds, agentScope, scope, nowUtc);
+    }
+
+    /// <summary>
+    /// The tickets behind the dashboard's Reviewed count (<c>GET /api/dashboard/reviewed-tickets</c>), with their reviews. Scoped by
+    /// <see cref="ResolveOverviewQueryAsync"/> exactly like the overview, so <see cref="DashboardReviewedTicketsDto.TotalReviewed"/> is the count the
+    /// dashboard shows; search and rating only narrow the page list. Page size is clamped to 1-100.
+    /// </summary>
+    public async Task<DashboardReviewedTicketsDto> GetReviewedTicketsAsync(
+        Guid callerEmployeeId,
+        IReadOnlyCollection<string> callerRoles,
+        DashboardReviewedTicketsRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var resolved = await ResolveOverviewQueryAsync(callerEmployeeId, callerRoles, request.ToOverviewRequest(), cancellationToken);
+
+        var pageSize = Math.Clamp(request.PageSize, 1, DashboardReviewedTicketsRequestDto.MaxPageSize);
+        var search = request.Search?.Trim();
+        if (search is { Length: > DashboardReviewedTicketsRequestDto.MaxSearchLength })
+        {
+            search = search[..DashboardReviewedTicketsRequestDto.MaxSearchLength];
+        }
+
+        var rating = request.Rating is >= TigerCS.Domain.Modules.CustomerReviews.TicketReview.MinRating and <= TigerCS.Domain.Modules.CustomerReviews.TicketReview.MaxRating
+            ? request.Rating
+            : null;
+        var page = Math.Max(1, request.Page);
+
+        var filter = new DashboardReviewedTicketsFilter(search, rating, (page - 1) * pageSize, pageSize);
+        var snapshot = await dashboardQueryRepository.GetReviewedTicketsAsync(resolved.Query, filter, cancellationToken);
+
+        // A page past the end (a filter narrowed the list since the pager was drawn) falls back to the last page rather than showing nothing.
+        var lastPage = Math.Max(1, (int)Math.Ceiling(snapshot.MatchingCount / (double)pageSize));
+        if (page > lastPage)
+        {
+            page = lastPage;
+            snapshot = await dashboardQueryRepository.GetReviewedTicketsAsync(
+                resolved.Query, filter with { Skip = (page - 1) * pageSize }, cancellationToken);
+        }
+
+        return new DashboardReviewedTicketsDto(
+            new DashboardAppliedFiltersDto(
+                resolved.DateFrom, resolved.DateTo, request.DepartmentId, request.OwnerEmployeeId, request.ChannelId,
+                request.RequestTypeId, resolved.TicketStatus?.ToString(), request.PriorityId),
+            snapshot.TotalReviewed,
+            snapshot.AverageRating is { } average ? Math.Round(average, 1, MidpointRounding.AwayFromZero) : null,
+            snapshot.MatchingCount,
+            page,
+            pageSize,
+            notificationMode?.IsTest == true,
+            snapshot.Items.Select(r => new DashboardReviewedTicketDto(
+                r.TicketId, r.TicketNumber, r.Subject, r.AssignedAgentName, r.Rating, r.Comment, r.SubmittedAtUtc, r.RequestedAtUtc,
+                r.CustomerName, r.ReopenCycle, r.IsTest)).ToList());
     }
 
     /// <summary>

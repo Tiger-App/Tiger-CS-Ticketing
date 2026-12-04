@@ -156,6 +156,7 @@ public class SwaggerDocumentTests(SwaggerDocumentFixture fixture) : IClassFixtur
 
         "GET /api/dashboard",
         "GET /api/dashboard/overview",
+        "GET /api/dashboard/reviewed-tickets",
         "GET /api/dashboard/customers-by-location",
         "GET /api/customers/unknown-breakdown",
         "GET /api/reports/team-performance",

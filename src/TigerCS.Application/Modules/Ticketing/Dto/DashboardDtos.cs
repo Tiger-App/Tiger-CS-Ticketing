@@ -90,6 +90,66 @@ public sealed record DashboardOverviewRequestDto(
     byte? PriorityId = null);
 
 /// <summary>
+/// The Reviewed Tickets list behind the Dashboard's "Reviewed" count (<c>GET /api/dashboard/reviewed-tickets</c>). The first eight values are the
+/// overview's own filters, resolved by the very same code, so the list is built over exactly the tickets the count covers. <c>Search</c> (free text
+/// matched against ticket number, subject, assigned agent and customer name) and <c>Rating</c> (only reviews with that 1-5 score) only narrow the
+/// list further; <c>Page</c> is 1-based and <c>PageSize</c> is 1-100 (default 10).
+/// </summary>
+public sealed record DashboardReviewedTicketsRequestDto(
+    DateOnly? DateFrom = null,
+    DateOnly? DateTo = null,
+    int? DepartmentId = null,
+    Guid? OwnerEmployeeId = null,
+    byte? ChannelId = null,
+    int? RequestTypeId = null,
+    string? TicketStatus = null,
+    byte? PriorityId = null,
+    string? Search = null,
+    int? Rating = null,
+    int Page = 1,
+    int PageSize = DashboardReviewedTicketsRequestDto.DefaultPageSize)
+{
+    public const int DefaultPageSize = 10;
+    public const int MaxPageSize = 100;
+    public const int MaxSearchLength = 100;
+
+    /// <summary>The dashboard filters alone — what the overview (and so the Reviewed count) is computed from.</summary>
+    public DashboardOverviewRequestDto ToOverviewRequest() =>
+        new(DateFrom, DateTo, DepartmentId, OwnerEmployeeId, ChannelId, RequestTypeId, TicketStatus, PriorityId);
+}
+
+/// <summary>
+/// One reviewed ticket. <c>AssignedAgentName</c> is the ticket's owner, or - closure clears the owner - its last assignee; <c>RequestedAtUtc</c> is when
+/// the review link was issued, when known; <c>CustomerName</c> is the reviewer, the customer who submitted the review.
+/// </summary>
+public sealed record DashboardReviewedTicketDto(
+    long TicketId,
+    string TicketNumber,
+    string Subject,
+    string? AssignedAgentName,
+    int Rating,
+    string? Comment,
+    DateTime SubmittedAtUtc,
+    DateTime? RequestedAtUtc,
+    string? CustomerName,
+    int ReopenCycle,
+    bool IsTest);
+
+/// <summary>
+/// The Reviewed Tickets modal's data. <c>TotalReviewed</c> and <c>AverageRating</c> are the dashboard's own Reviewed count and average score (never
+/// narrowed by search or rating); <c>MatchingCount</c> is the number of rows the search / rating filters leave, which is what the pager pages over.
+/// </summary>
+public sealed record DashboardReviewedTicketsDto(
+    DashboardAppliedFiltersDto Filters,
+    int TotalReviewed,
+    double? AverageRating,
+    int MatchingCount,
+    int Page,
+    int PageSize,
+    bool ReviewsAreTestMode,
+    IReadOnlyList<DashboardReviewedTicketDto> Items);
+
+/// <summary>
 /// The Operational Dashboard (<c>GET /api/dashboard/overview</c>): KPI
 /// cards, the six operational breakdowns and the Recent/Critical list,
 /// every number computed server-side over the caller's own visible

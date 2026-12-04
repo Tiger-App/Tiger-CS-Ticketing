@@ -3762,3 +3762,65 @@ details[open] > summary .act-chevron { transform: rotate(180deg); }
 .er-secret { display: block; width: 100%; font-family: Consolas, "Courier New", monospace; font-size: 13px; padding: 6px 8px; }
 .er-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .er-actions form { display: inline; }
+
+/* ---------- Dashboard > Reviewed Tickets modal ----------
+   A wide, compact dialog over a dimmed page; content is the server-rendered fragment dashboard-reviewed.js fetches. Same tokens, table, pager,
+   buttons and review stars as the rest of the system - nothing here restyles the dashboard itself. No inline styles (CSP). */
+html.reviews-modal-open { overflow: hidden; scrollbar-gutter: stable; }
+.reviews-modal[hidden] { display: none; }
+.reviews-modal { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.reviews-modal__backdrop { position: absolute; inset: 0; background: rgba(16, 26, 44, 0.58); animation: action-modal-fade .15s ease-out; }
+.reviews-modal__dialog {
+  position: relative; display: flex; flex-direction: column; width: min(1080px, 100%); max-height: calc(100dvh - 32px); overflow: hidden;
+  border: 1px solid rgba(16, 26, 44, 0.10); border-radius: 16px; background: var(--color-surface); box-shadow: 0 24px 60px rgba(15, 20, 30, 0.34);
+  animation: action-modal-pop .16s ease-out;
+}
+.reviews-modal__dialog:focus { outline: none; }
+.reviews-modal__content { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.reviews-modal__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--color-border); position: sticky; top: 0; background: var(--color-surface); z-index: 1; }
+.reviews-modal__title { margin: 0; font-size: 16px; font-weight: 700; color: var(--color-text); }
+.reviews-modal__body { padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 12px; }
+.reviews-modal__body[hidden] { display: none; }
+.reviews-modal__loading { margin: 0; color: var(--color-text-secondary); font-size: var(--text-sm); }
+.reviews-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.reviews-summary__item { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-bg); min-width: 0; }
+.reviews-summary__item strong { font-size: 18px; font-weight: 700; color: var(--color-text); line-height: 1.25; }
+.reviews-summary__item--period strong { font-size: 14px; line-height: 1.6; }
+.reviews-summary__item span { font-size: 12px; color: var(--color-text-secondary); }
+.reviews-summary__item .review-stars { font-size: 15px; }
+.reviews-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.reviews-toolbar__search { flex: 1 1 260px; min-width: 0; height: 32px; }
+.reviews-toolbar__rating { flex: 0 0 130px; height: 32px; }
+.reviews-toolbar__export { margin-left: auto; }
+.reviews-toolbar__export svg { width: 14px; height: 14px; }
+.reviews-table-wrap { border: 1px solid var(--tbl-line); border-radius: 10px; }
+.reviews-table { table-layout: fixed; min-width: 880px; }
+/* Fixed widths for the short columns; the Subject takes the rest and truncates (full text in its title). */
+.reviews-table th:nth-child(1) { width: 190px; }
+.reviews-table th:nth-child(3) { width: 160px; }
+.reviews-table th:nth-child(4) { width: 110px; }
+.reviews-table th:nth-child(5) { width: 150px; }
+.reviews-table th:nth-child(6) { width: 112px; }
+.reviews-table td { vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reviews-table td.reviews-table__subject { padding-right: var(--space-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reviews-table td.reviews-table__action { text-align: right; overflow: visible; }
+.reviews-table .btn-sm { white-space: nowrap; }
+.reviews-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--color-text-secondary); }
+.reviews-detail__back { align-self: flex-start; }
+.reviews-detail__score { display: flex; align-items: center; gap: 10px; }
+.reviews-detail__score strong { font-size: 18px; }
+.reviews-detail__stars { font-size: 22px; }
+.reviews-detail__facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+.reviews-detail__facts div { min-width: 0; }
+.reviews-detail__facts dt { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 2px; }
+.reviews-detail__facts dd { margin: 0; font-size: var(--text-sm); color: var(--color-text); overflow-wrap: anywhere; }
+.reviews-detail__comment { padding: 12px 14px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-bg); }
+.reviews-detail__comment h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+.reviews-detail__comment p { margin: 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .reviews-modal { padding: 0; align-items: flex-end; }
+  .reviews-modal__dialog { width: 100%; max-height: 92dvh; border-radius: 16px 16px 0 0; }
+  .reviews-summary, .reviews-detail__facts { grid-template-columns: 1fr; }
+  .reviews-toolbar__export { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .reviews-modal__backdrop, .reviews-modal__dialog { animation: none; } }

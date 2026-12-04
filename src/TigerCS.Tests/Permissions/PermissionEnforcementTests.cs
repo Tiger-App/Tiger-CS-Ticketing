@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using TigerCS.Api.Controllers;
 using TigerCS.Application.Modules.Administration.Dto;
 using TigerCS.Application.Modules.IdentityAndAccess.Dto;
+using TigerCS.Application.Modules.Ticketing.Dto;
 using TigerCS.Domain.Modules.IdentityAndAccess;
 using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
 using TigerCS.Infrastructure.Modules.IdentityAndAccess.Authorization;
@@ -75,6 +76,48 @@ public class PermissionEnforcementTests : IClassFixture<TigerCsApiFactory>
 
         Assert.Equal(HttpStatusCode.Forbidden, (await denied.GetAsync("/api/dashboard")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await other.GetAsync("/api/dashboard")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_reviewed_tickets_list_is_refused_to_anonymous_callers_and_to_a_dashboard_denial()
+    {
+        const string url = "/api/dashboard/reviewed-tickets";
+        var (denied, deniedId) = await SignInAsync(Roles.CsManager);
+        var (other, _) = await SignInAsync(Roles.CsManager);
+        await SetOverrideDirectlyAsync(deniedId, P.DashboardView, PermissionEffect.Deny);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await denied.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await other.GetAsync(url)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_reviewed_tickets_total_equals_the_dashboard_reviewed_count_for_every_role_and_range()
+    {
+        foreach (var role in new[] { Roles.CsManager, Roles.CsAgent, Roles.DepartmentEmployee })
+        {
+            var (client, _) = await SignInAsync(role);
+            foreach (var query in new[] { "", "?dateFrom=2020-01-01&dateTo=2030-01-01", "?dateFrom=2026-09-10&dateTo=2026-09-10" })
+            {
+                var overview = await client.GetFromJsonAsync<DashboardOverviewDto>("/api/dashboard/overview" + query);
+                var reviewed = await client.GetFromJsonAsync<DashboardReviewedTicketsDto>("/api/dashboard/reviewed-tickets" + query);
+
+                Assert.Equal(overview!.Kpis.ReviewedTickets, reviewed!.TotalReviewed);
+                Assert.Equal(overview.Filters, reviewed.Filters);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_reviewed_tickets_query_is_sanitised_not_trusted()
+    {
+        var (client, _) = await SignInAsync(Roles.CsManager);
+
+        var body = await client.GetFromJsonAsync<DashboardReviewedTicketsDto>(
+            "/api/dashboard/reviewed-tickets?pageSize=100000&page=-4&rating=99&search=" + new string('x', 5000));
+
+        Assert.Equal((1, DashboardReviewedTicketsRequestDto.MaxPageSize), (body!.Page, body.PageSize));
+        Assert.Empty(body.Items);
     }
 
     [Fact]

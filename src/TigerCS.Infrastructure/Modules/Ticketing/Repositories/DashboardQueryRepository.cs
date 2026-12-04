@@ -31,56 +31,7 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
     public async Task<DashboardOverviewSnapshot> GetOverviewAsync(
         DashboardOverviewQuery query, CancellationToken cancellationToken = default)
     {
-        // The dimension filters apply to everything; the date range only to
-        // the volume breakdowns; "active" only to the backlog side.
-        var scoped = dbContext.Tickets.AsNoTracking().VisibleTo(dbContext, query.ScopeDepartmentIds, query.AgentScopeEmployeeId, createdOnly: query.CreatedOnlyScope, ownerEmployeeId: query.OwnerVisibilityEmployeeId,
-            inactivityReopenCutoffUtc: TicketQueryFilters.InactivityReopenCutoff(reopenPolicy, clock), includeGenesysIntake: query.IncludeGenesysIntake);
-
-        var closureBase = scoped;
-        if (query.DepartmentId is { } departmentFilterId)
-        {
-            scoped = scoped.Where(t => t.CurrentDepartmentId == departmentFilterId);
-            closureBase = closureBase.Where(t => t.CurrentDepartmentId == departmentFilterId);
-        }
-
-        // The closure KPIs take the same filters except status and owner: closure clears the current owner, so they judge "assigned to" by the
-        // closed ticket's last assignee (AssignedToIncludingClosed), and an employee-scoped caller is narrowed to their own tickets.
-        if (query.ClosedAssigneeEmployeeId is { } closedAssignee)
-        {
-            closureBase = closureBase.AssignedToIncludingClosed(dbContext, closedAssignee);
-        }
-
-        if (query.OwnerEmployeeId is { } ownerEmployeeId)
-        {
-            closureBase = closureBase.AssignedToIncludingClosed(dbContext, ownerEmployeeId);
-            scoped = scoped.Where(t => t.CurrentOwnerEmployeeId == ownerEmployeeId);
-        }
-
-        if (query.ChannelId is { } channelId)
-        {
-            scoped = scoped.WithOriginatingChannel(dbContext, channelId);
-            closureBase = closureBase.WithOriginatingChannel(dbContext, channelId);
-        }
-
-        if (query.RequestTypeId is { } requestTypeId)
-        {
-            scoped = scoped.Where(t => t.RequestTypeId == requestTypeId);
-            closureBase = closureBase.Where(t => t.RequestTypeId == requestTypeId);
-        }
-
-        if (query.PriorityId is { } priorityId)
-        {
-            scoped = scoped.Where(t => t.PriorityId == priorityId);
-            closureBase = closureBase.Where(t => t.PriorityId == priorityId);
-        }
-
-        // The four closure KPIs always represent Closed tickets, so they take
-        // every filter except the status one (closureBase, built above).
-
-        if (query.TicketStatus is { } ticketStatus)
-        {
-            scoped = scoped.Where(t => t.TicketStatus == ticketStatus);
-        }
+        var (scoped, closureBase) = BuildScopes(query);
 
         var backlog = scoped.Active();
         var volume = scoped.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc);
@@ -256,6 +207,146 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
                 .ToList(),
             recentTickets,
             closure);
+    }
+
+    public async Task<DashboardReviewedTicketsSnapshot> GetReviewedTicketsAsync(
+        DashboardOverviewQuery query, DashboardReviewedTicketsFilter filter, CancellationToken cancellationToken = default)
+    {
+        var (_, closureBase) = BuildScopes(query);
+        var testReviews = query.ReviewsAreTest;
+
+        // Exactly the overview's Reviewed set: Closed, latest closure inside the range, a submitted review of the current cycle and kind.
+        var reviewedTickets = closureBase
+            .LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc)
+            .InClosureCategory(dbContext, TicketClosureCategory.Reviewed, testReviews);
+
+        // One review per ticket / cycle / kind (unique index), so this join neither drops nor multiplies a ticket of the set above.
+        var rows = reviewedTickets
+            .Join(dbContext.TicketReviews, t => t.TicketId, r => r.TicketId, (t, r) => new { Ticket = t, Review = r })
+            .Where(x => x.Review.ReopenCycle == x.Ticket.ReopenCount && x.Review.IsTest == testReviews)
+            .Select(x => new
+            {
+                x.Ticket.TicketId,
+                x.Ticket.TicketNumber,
+                Subject = x.Ticket.RequestSummary,
+                CustomerName = x.Ticket.CrmBuyerCustomerName,
+                x.Review.Rating,
+                x.Review.Comment,
+                x.Review.SubmittedAtUtc,
+                x.Review.ReopenCycle,
+                x.Review.IsTest,
+                x.Review.TicketReviewInvitationId,
+                // Closure clears the owner, so a closed ticket is attributed to its last assignee (as the closure KPIs' agent filter does).
+                AgentId = x.Ticket.CurrentOwnerEmployeeId
+                    ?? dbContext.TicketAssignments.Where(a => a.TicketId == x.Ticket.TicketId).OrderByDescending(a => a.TicketAssignmentId)
+                        .Select(a => (Guid?)a.AssignedEmployeeId).FirstOrDefault()
+            })
+            .Select(x => new
+            {
+                x.TicketId, x.TicketNumber, x.Subject, x.CustomerName, x.Rating, x.Comment, x.SubmittedAtUtc, x.ReopenCycle, x.IsTest, x.TicketReviewInvitationId,
+                AgentName = dbContext.Employees.Where(e => (Guid?)e.EmployeeId == x.AgentId).Select(e => e.DisplayName).FirstOrDefault()
+            });
+
+        var totalReviewed = await rows.CountAsync(cancellationToken);
+        var average = totalReviewed == 0 ? (double?)null : await rows.AverageAsync(x => (double)x.Rating, cancellationToken);
+
+        var narrowed = rows;
+        if (filter.Rating is { } rating)
+        {
+            narrowed = narrowed.Where(x => x.Rating == rating);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var term = filter.Search.Trim();
+            narrowed = narrowed.Where(x => x.TicketNumber.Contains(term) || x.Subject.Contains(term)
+                || (x.AgentName != null && x.AgentName.Contains(term)) || (x.CustomerName != null && x.CustomerName.Contains(term)));
+        }
+
+        var matching = filter.Rating is null && string.IsNullOrWhiteSpace(filter.Search) ? totalReviewed : await narrowed.CountAsync(cancellationToken);
+        if (filter.Take <= 0 || matching == 0)
+        {
+            return new DashboardReviewedTicketsSnapshot(totalReviewed, average, matching, []);
+        }
+
+        var page = await narrowed
+            .OrderByDescending(x => x.SubmittedAtUtc).ThenByDescending(x => x.TicketId)
+            .Skip(Math.Max(0, filter.Skip)).Take(filter.Take)
+            .ToListAsync(cancellationToken);
+
+        // When each page row's review link was issued: one set-based lookup for the page, never one per row.
+        var invitationIds = page.Select(x => x.TicketReviewInvitationId).ToList();
+        var requestedAt = await dbContext.TicketReviewInvitations.AsNoTracking()
+            .Where(i => invitationIds.Contains(i.TicketReviewInvitationId))
+            .ToDictionaryAsync(i => i.TicketReviewInvitationId, i => i.CreatedAtUtc, cancellationToken);
+
+        return new DashboardReviewedTicketsSnapshot(
+            totalReviewed, average, matching,
+            page.Select(x => new DashboardReviewedTicketRow(
+                x.TicketId, x.TicketNumber, x.Subject, x.AgentName, x.Rating, x.Comment, x.SubmittedAtUtc,
+                requestedAt.TryGetValue(x.TicketReviewInvitationId, out var asked) ? asked : null,
+                x.CustomerName, x.ReopenCycle, x.IsTest)).ToList());
+    }
+
+    /// <summary>
+    /// The ticket scopes every dashboard number is built from: <c>Scoped</c> (visibility, department / agent / channel / request type / priority / status
+    /// filters - the current-state KPIs and volume breakdowns) and <c>ClosureBase</c> (the same except the status filter, with the closed-assignee rule -
+    /// the four closure KPIs). One definition, so the Reviewed Tickets list is built over exactly the tickets the Reviewed count is.
+    /// </summary>
+    private (IQueryable<Ticket> Scoped, IQueryable<Ticket> ClosureBase) BuildScopes(DashboardOverviewQuery query)
+    {
+        // The dimension filters apply to everything; the date range only to
+        // the volume breakdowns; "active" only to the backlog side.
+        var scoped = dbContext.Tickets.AsNoTracking().VisibleTo(dbContext, query.ScopeDepartmentIds, query.AgentScopeEmployeeId, createdOnly: query.CreatedOnlyScope, ownerEmployeeId: query.OwnerVisibilityEmployeeId,
+            inactivityReopenCutoffUtc: TicketQueryFilters.InactivityReopenCutoff(reopenPolicy, clock), includeGenesysIntake: query.IncludeGenesysIntake);
+
+        var closureBase = scoped;
+        if (query.DepartmentId is { } departmentFilterId)
+        {
+            scoped = scoped.Where(t => t.CurrentDepartmentId == departmentFilterId);
+            closureBase = closureBase.Where(t => t.CurrentDepartmentId == departmentFilterId);
+        }
+
+        // The closure KPIs take the same filters except status and owner: closure clears the current owner, so they judge "assigned to" by the
+        // closed ticket's last assignee (AssignedToIncludingClosed), and an employee-scoped caller is narrowed to their own tickets.
+        if (query.ClosedAssigneeEmployeeId is { } closedAssignee)
+        {
+            closureBase = closureBase.AssignedToIncludingClosed(dbContext, closedAssignee);
+        }
+
+        if (query.OwnerEmployeeId is { } ownerEmployeeId)
+        {
+            closureBase = closureBase.AssignedToIncludingClosed(dbContext, ownerEmployeeId);
+            scoped = scoped.Where(t => t.CurrentOwnerEmployeeId == ownerEmployeeId);
+        }
+
+        if (query.ChannelId is { } channelId)
+        {
+            scoped = scoped.WithOriginatingChannel(dbContext, channelId);
+            closureBase = closureBase.WithOriginatingChannel(dbContext, channelId);
+        }
+
+        if (query.RequestTypeId is { } requestTypeId)
+        {
+            scoped = scoped.Where(t => t.RequestTypeId == requestTypeId);
+            closureBase = closureBase.Where(t => t.RequestTypeId == requestTypeId);
+        }
+
+        if (query.PriorityId is { } priorityId)
+        {
+            scoped = scoped.Where(t => t.PriorityId == priorityId);
+            closureBase = closureBase.Where(t => t.PriorityId == priorityId);
+        }
+
+        // The four closure KPIs always represent Closed tickets, so they take
+        // every filter except the status one (closureBase, built above).
+
+        if (query.TicketStatus is { } ticketStatus)
+        {
+            scoped = scoped.Where(t => t.TicketStatus == ticketStatus);
+        }
+
+        return (scoped, closureBase);
     }
 
     public async Task<DashboardFilterOptionsSnapshot> GetFilterOptionsAsync(
