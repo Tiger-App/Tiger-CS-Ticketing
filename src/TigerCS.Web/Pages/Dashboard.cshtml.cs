@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using TigerCS.Application.Modules.Ticketing.Dto;
 using TigerCS.Web.Models;
@@ -10,8 +11,8 @@ namespace TigerCS.Web.Pages;
 /// <summary>One KPI card on the Dashboard. <see cref="Href"/> is the drill-down into the existing ticket queue; emphasis keys map to the fixed palette (critical for breach, gold for attention).</summary>
 public sealed record KpiCard(string Label, int Value, string? Emphasis = null, string? Href = null, string? Hint = null, string? Detail = null);
 
-/// <summary>One line of the Closed in Selected Period section: <see cref="Href"/> is the drill-down into the ticket list (null for the average score, which is a figure, not a list).</summary>
-public sealed record ClosureRow(string Label, string Value, string Key, string? Href = null, string? Hint = null, double? Rating = null)
+/// <summary>One line of the Closed in Selected Period section: <see cref="Href"/> is the drill-down into the ticket list (null for the average score, which is a figure, not a list). <see cref="ModalHref"/>, when set, is a modal that script opens in place of following <see cref="Href"/>.</summary>
+public sealed record ClosureRow(string Label, string Value, string Key, string? Href = null, string? Hint = null, double? Rating = null, string? ModalHref = null)
 {
     /// <summary>The number of stars the rating is shown on — the review's own 1-5 scale.</summary>
     public const int StarCount = 5;
@@ -117,6 +118,50 @@ public sealed record DashboardBarCard(string Title, string Subtitle, IReadOnlyLi
 }
 
 /// <summary>
+/// The Reviewed Tickets modal: the Api's page of reviewed tickets (null when the read failed - <see cref="Outcome"/> then says why) with the search and
+/// rating the viewer chose. Every link in it (pages, export, the form's hidden fields) carries the dashboard's applied filters, so a page, the export and
+/// the Reviewed count on the dashboard are all one period and one scope.
+/// </summary>
+public sealed record ReviewedModalModel(DashboardReviewedTicketsDto? Data, ApiOutcome Outcome, string? Search, int? Rating)
+{
+    /// <summary>Rows beyond this are not exported in one go (50 pages of 100): a narrower period or filter is asked for instead.</summary>
+    public const int ExportMaxRows = 5000;
+
+    public bool HasFilter => !string.IsNullOrWhiteSpace(Search) || Rating is not null;
+
+    public int TotalPages => Data is null ? 1 : Math.Max(1, (int)Math.Ceiling(Data.MatchingCount / (double)Data.PageSize));
+
+    public string PageUrl(int page) => DashboardLinks.ReviewedPage(Data!.Filters, Search, Rating, page);
+
+    public string ExportUrl => DashboardLinks.ReviewedExport(Data!.Filters, Search, Rating);
+
+    /// <summary>"Aug 12 – Sep 10, 2026" - the closure period the count covers.</summary>
+    public string PeriodText => Data is null ? string.Empty : $"{Data.Filters.DateFrom:MMM d} – {Data.Filters.DateTo:MMM d, yyyy}";
+
+    /// <summary>"Showing 1–10 of 42".</summary>
+    public string RangeText => Data is null || Data.MatchingCount == 0
+        ? "No records"
+        : $"Showing {(Data.Page - 1) * Data.PageSize + 1}–{Math.Min(Data.Page * Data.PageSize, Data.MatchingCount)} of {Data.MatchingCount:N0}";
+
+    /// <summary>The message a failed read shows in place of the list.</summary>
+    public string ErrorText => Outcome switch
+    {
+        ApiOutcome.Forbidden => "You do not have permission to view reviewed tickets.",
+        ApiOutcome.Unauthorized => "Your session has expired. Sign in again.",
+        _ => "The reviewed tickets could not be loaded right now. Try again in a moment."
+    };
+
+    public static int StatusCodeFor(ApiOutcome outcome) => outcome switch
+    {
+        ApiOutcome.Success => StatusCodes.Status200OK,
+        ApiOutcome.Forbidden => StatusCodes.Status403Forbidden,
+        ApiOutcome.Unauthorized => StatusCodes.Status401Unauthorized,
+        ApiOutcome.ValidationError => StatusCodes.Status400BadRequest,
+        _ => StatusCodes.Status502BadGateway
+    };
+}
+
+/// <summary>
 /// The Operational Dashboard (Dashboard Phase 1): the customer search
 /// quick action, a filter bar over the existing master data, six KPI
 /// cards, six operational breakdown cards and the Recent/Critical list.
@@ -207,6 +252,67 @@ public sealed class DashboardModel(DashboardApiClient dashboardApiClient) : Page
     }
 
     /// <summary>
+    /// The Reviewed Tickets modal's content (<c>?handler=Reviewed</c>): an HTML fragment fetched by script, never a page. The Api scopes it exactly like
+    /// the overview behind the Reviewed count; a refusal or failure renders the same fragment with an error and the matching status code.
+    /// </summary>
+    public async Task<IActionResult> OnGetReviewedAsync(
+        DateOnly? dateFrom, DateOnly? dateTo, int? departmentId, Guid? ownerEmployeeId, byte? channelId, int? requestTypeId, string? ticketStatus, byte? priorityId,
+        string? search, int? rating, int pageNumber = 1, CancellationToken cancellationToken = default)
+    {
+        search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        var result = await dashboardApiClient.GetReviewedTicketsAsync(
+            new DashboardReviewedTicketsRequestDto(
+                dateFrom, dateTo, departmentId, ownerEmployeeId, channelId, requestTypeId, ticketStatus, priorityId,
+                search, rating, Math.Max(1, pageNumber), DashboardReviewedTicketsRequestDto.DefaultPageSize),
+            cancellationToken);
+
+        Response.Headers.CacheControl = "no-store";
+        Response.StatusCode = ReviewedModalModel.StatusCodeFor(result.IsSuccess ? ApiOutcome.Success : result.Outcome);
+        return Partial("_DashboardReviewedModal", new ReviewedModalModel(result.IsSuccess ? result.Value : null, result.Outcome, search, rating));
+    }
+
+    /// <summary>
+    /// The Reviewed Tickets as an Excel workbook (<c>?handler=ReviewedExport</c>): every row the modal's search / rating filter leaves - not just the visible
+    /// page - read through the same Api endpoint and permissions, up to <see cref="ReviewedModalModel.ExportMaxRows"/>.
+    /// </summary>
+    public async Task<IActionResult> OnGetReviewedExportAsync(
+        DateOnly? dateFrom, DateOnly? dateTo, int? departmentId, Guid? ownerEmployeeId, byte? channelId, int? requestTypeId, string? ticketStatus, byte? priorityId,
+        string? search, int? rating, CancellationToken cancellationToken = default)
+    {
+        var rows = new List<DashboardReviewedTicketDto>();
+        var seen = new HashSet<long>();
+        for (var page = 1; ; page++)
+        {
+            var result = await dashboardApiClient.GetReviewedTicketsAsync(
+                new DashboardReviewedTicketsRequestDto(
+                    dateFrom, dateTo, departmentId, ownerEmployeeId, channelId, requestTypeId, ticketStatus, priorityId,
+                    search, rating, page, DashboardReviewedTicketsRequestDto.MaxPageSize),
+                cancellationToken);
+            if (!result.IsSuccess || result.Value is not { } data)
+            {
+                return ExportProblem(ReviewedModalModel.StatusCodeFor(result.Outcome), new ReviewedModalModel(null, result.Outcome, search, rating).ErrorText + " The export could not be created.");
+            }
+
+            if (data.MatchingCount > ReviewedModalModel.ExportMaxRows)
+            {
+                return ExportProblem(StatusCodes.Status413PayloadTooLarge, "Too many reviewed tickets to export at once. Narrow the period or the filters and try again.");
+            }
+
+            // A ticket that moved between pages while exporting is listed once.
+            rows.AddRange(data.Items.Where(item => seen.Add(item.TicketId)));
+            if (data.Items.Count == 0 || rows.Count >= data.MatchingCount)
+            {
+                break;
+            }
+        }
+
+        Response.Headers.CacheControl = "no-store";
+        return File(ReviewedTicketsWorkbook.Write(rows), ReviewedTicketsWorkbook.ContentType, ReviewedTicketsWorkbook.FileName(DateTime.UtcNow));
+    }
+
+    private ContentResult ExportProblem(int status, string message) => new() { StatusCode = status, Content = message, ContentType = "text/plain; charset=utf-8" };
+
+    /// <summary>
     /// The Customers by Location card from the Api's numbers — nothing is recomputed here. Both counts link to the Customers directory
     /// (<see cref="DashboardLinks.CustomersByLocation"/>) unless the viewer cannot open it (<paramref name="canOpenCustomers"/> false), in
     /// which case they are plain figures rather than links that would only lead to a refusal.
@@ -269,7 +375,7 @@ public sealed class DashboardModel(DashboardApiClient dashboardApiClient) : Page
             [
                 new ClosureGroup("Ticket Reviews",
                 [
-                    new ClosureRow("Reviewed", k.ReviewedTickets.ToString(CultureInfo.InvariantCulture), "reviewed", DashboardLinks.Reviewed(f), "Closed tickets with a customer review submitted" + kind),
+                    new ClosureRow("Reviewed", k.ReviewedTickets.ToString(CultureInfo.InvariantCulture), "reviewed", DashboardLinks.Reviewed(f), "Closed tickets with a customer review submitted" + kind, ModalHref: DashboardLinks.ReviewedModal(f)),
                     new ClosureRow("Not Reviewed", k.NotReviewedTickets.ToString(CultureInfo.InvariantCulture), "notreviewed", DashboardLinks.NotReviewed(f), "Closed tickets without a customer review" + kind),
                     new ClosureRow("Average Review Score", score, "score", null, "Mean review score of the Reviewed tickets" + kind, k.AverageReviewRating)
                 ]),

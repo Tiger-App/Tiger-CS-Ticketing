@@ -96,7 +96,7 @@ public static class ReceivablesWorkbook
     private static string Round(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero).ToString("0.00", CultureInfo.InvariantCulture);
 
     /// <summary>XML-escapes a cell and drops the characters XML 1.0 cannot carry (control characters, lone surrogates), so a stray character in a customer name can never corrupt the workbook.</summary>
-    private static string Escape(string value)
+    internal static string Escape(string value)
     {
         var text = new StringBuilder(value.Length);
         for (var i = 0; i < value.Length; i++)
@@ -109,7 +109,7 @@ public static class ReceivablesWorkbook
         return text.ToString();
     }
 
-    private static void Add(ZipArchive zip, string path, string content)
+    internal static void Add(ZipArchive zip, string path, string content)
     {
         var entry = zip.CreateEntry(path, CompressionLevel.Optimal);
         using var stream = entry.Open();

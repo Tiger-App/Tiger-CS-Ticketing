@@ -68,6 +68,27 @@ public class DashboardController(DashboardAppService dashboardAppService) : Cont
         return Ok(result);
     }
 
+    /// <summary>The tickets behind the dashboard's Reviewed count, with their customer reviews: searchable, filterable by star rating and paged.</summary>
+    /// <remarks>
+    /// Scoped exactly like <c>/overview</c> - same role / department / employee-or-manager data scope, same UAE closure date range, same
+    /// review kind - so <c>totalReviewed</c> is the Reviewed count the dashboard shows. <c>search</c> (ticket number, subject, agent, customer)
+    /// and <c>rating</c> (1-5) only narrow the rows (<c>matchingCount</c>), never the totals. <c>pageSize</c> is clamped to 1-100.
+    /// </remarks>
+    /// <response code="200">The Reviewed totals and the requested page of reviewed tickets.</response>
+    [HttpGet("reviewed-tickets")]
+    [ProducesResponseType<DashboardReviewedTicketsDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetReviewedTickets([FromQuery] DashboardReviewedTicketsRequestDto request, CancellationToken cancellationToken)
+    {
+        var employeeId = GetEmployeeId();
+        if (employeeId is null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await dashboardAppService.GetReviewedTicketsAsync(employeeId.Value, GetRoles(), request, cancellationToken);
+        return Ok(result);
+    }
+
     /// <summary>Customers by Location: distinct customers within the UAE / outside the UAE / unknown, by phone country code, for the dashboard's range and filters.</summary>
     /// <remarks>
     /// Counted by the Customers directory's own query over the caller's own customer visibility, so the figures equal the list each count opens

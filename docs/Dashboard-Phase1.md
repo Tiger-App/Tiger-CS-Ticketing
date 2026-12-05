@@ -93,6 +93,29 @@ priority filters and the date range do.
   that are **neither** AI nor agent — AI is never inferred from them — so
   Closed by AI + Closed by Agent can be less than the closed total.
 
+### Reviewed Tickets modal
+
+The **Reviewed** count opens a wide modal listing exactly the tickets it counted (a plain click; a ctrl/cmd-click or a browser without script still follows
+the link to the ticket queue's `closureCategory=Reviewed` list).
+
+- **Same set, by construction.** `GET /api/dashboard/reviewed-tickets` resolves the caller's authority and the dashboard filters with the very code the
+  overview uses (`DashboardAppService.ResolveOverviewQueryAsync`) and builds its rows from the same scope, closure date range (UAE day, latest closure)
+  and review kind (`DashboardQueryRepository.BuildScopes` + `LatestClosureBetween` + `InClosureCategory(Reviewed)`). `totalReviewed` and
+  `averageRating` in the response are therefore the dashboard's own Reviewed count and average score; search and rating narrow only the rows
+  (`matchingCount`), never those totals. The count, the queue drill-down and the modal are asserted equal in `DashboardReviewedTicketsTests`.
+- **Authorization.** The endpoint sits on the dashboard controller (`DashboardView` permission, authenticated staff). An employee sees only tickets assigned
+  to them, a manager their department scope, a restricted CS Agent their own; a department / agent filter can only narrow. No role or scope logic exists in the
+  modal. The ticket number links to `/Tickets/{id}`, which applies the ticket's own visibility check.
+- **Columns.** Ticket Number (link), Subject (`RequestSummary`), Assigned Agent (the owner, or - closure clears it - the last assignee), Review Score
+  (1-5 stars), Review Date (UAE time), View Review. *View Review* shows the full review of the ticket's current cycle: score, the customer's comment,
+  the reviewer (the customer - reviews are customer-submitted, there is no staff reviewer), the review cycle, when the review was requested and when it
+  was submitted, and a Test-review badge in UAT.
+- **Search / filters / paging.** Search matches ticket number, subject, assigned agent and customer; the rating filter is 1-5; 10 rows a page.
+- **Export to Excel.** `?handler=ReviewedExport` on the dashboard page reads every matching row through the same endpoint (up to 5,000; beyond that a
+  narrower filter is requested) and writes a real `.xlsx` (Ticket Number, Subject, Assigned Agent, Customer, Review Score, Review Date (UAE), Review
+  Comment). Comments are text cells, never formulas.
+- **No schema change.** It reads the existing `TicketReviews`, `TicketReviewInvitations`, `TicketAssignments` and `Employees` tables.
+
 ## Open Backlog Ageing
 
 Age = evaluation instant − `CreatedAtUtc`, active tickets only:

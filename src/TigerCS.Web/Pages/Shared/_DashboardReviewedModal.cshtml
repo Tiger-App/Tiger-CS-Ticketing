@@ -1,0 +1,163 @@
+@model TigerCS.Web.Pages.ReviewedModalModel
+@using System.Globalization
+@using TigerCS.Web.Models
+@{
+    var data = Model.Data;
+    string Stars(int rating) => TicketDisplay.StarsFor(rating);
+}
+@* The Reviewed Tickets modal's content: a fragment script fetches into the dashboard's dialog (see dashboard-reviewed.js). No inline script or style (CSP). *@
+<div class="reviews-modal__head">
+    <h2 class="reviews-modal__title" id="reviewedModalTitle">Reviewed Tickets</h2>
+    <button type="button" class="action-modal__close" data-reviewed-close aria-label="Close">@TicketIcons.Svg("close")</button>
+</div>
+@if (data is null)
+{
+    <div class="reviews-modal__body">
+        <div class="error-state" role="alert" data-reviewed-error><p>@Model.ErrorText</p></div>
+    </div>
+}
+else
+{
+    <div class="reviews-modal__body" data-reviewed-list>
+        <div class="reviews-summary" aria-label="Review summary">
+            <div class="reviews-summary__item" data-reviewed-total>
+                <strong>@data.TotalReviewed.ToString("N0", CultureInfo.InvariantCulture)</strong>
+                <span>Reviewed tickets</span>
+            </div>
+            <div class="reviews-summary__item" data-reviewed-average>
+                @if (data.AverageRating is { } average)
+                {
+                    <strong><span class="review-stars" aria-hidden="true">@Stars((int)Math.Round(average, MidpointRounding.AwayFromZero))</span> @average.ToString("0.0", CultureInfo.InvariantCulture) / @TigerCS.Domain.Modules.CustomerReviews.TicketReview.MaxRating</strong>
+                }
+                else
+                {
+                    <strong>—</strong>
+                }
+                <span>Average review score</span>
+            </div>
+            <div class="reviews-summary__item reviews-summary__item--period">
+                <strong>@Model.PeriodText</strong>
+                <span>Tickets closed in period@(data.ReviewsAreTestMode ? " · test-mode reviews" : "")</span>
+            </div>
+        </div>
+
+        <form class="reviews-toolbar" method="get" action="@DashboardLinks.DashboardPath" data-reviewed-form role="search" aria-label="Filter reviewed tickets">
+            <input type="hidden" name="handler" value="Reviewed" />
+            @foreach (var (name, value) in DashboardLinks.ReviewedFilterFields(data.Filters))
+            {
+                <input type="hidden" name="@name" value="@value" />
+            }
+            <label class="visually-hidden" for="reviewedSearch">Search reviewed tickets</label>
+            <input class="field-input reviews-toolbar__search" id="reviewedSearch" name="search" type="search" maxlength="100" value="@Model.Search" placeholder="Search ticket, subject, agent or customer" autocomplete="off" />
+            <label class="visually-hidden" for="reviewedRating">Filter by rating</label>
+            <select class="field-select reviews-toolbar__rating" id="reviewedRating" name="rating">
+                <option value="">All ratings</option>
+                @for (var stars = TigerCS.Domain.Modules.CustomerReviews.TicketReview.MaxRating; stars >= TigerCS.Domain.Modules.CustomerReviews.TicketReview.MinRating; stars--)
+                {
+                    <option value="@stars" selected="@(Model.Rating == stars)">@stars @(stars == 1 ? "star" : "stars")</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-sm">Apply</button>
+            @if (Model.HasFilter)
+            {
+                <a class="btn btn-sm btn-ghost" href="@DashboardLinks.ReviewedPage(data.Filters, null, null, 1)" data-reviewed-nav>Clear</a>
+            }
+            <a class="btn btn-sm reviews-toolbar__export" href="@Model.ExportUrl" data-reviewed-export>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                Export to Excel
+            </a>
+        </form>
+
+        @if (data.Items.Count == 0)
+        {
+            <div class="empty-state" data-reviewed-empty>
+                <p class="empty-state__title">@(Model.HasFilter ? "No reviewed tickets match your search." : "No reviewed tickets in this period.")</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-scroll reviews-table-wrap">
+                <table class="data-table data-table--compact reviews-table" data-reviewed-table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Ticket</th>
+                            <th scope="col">Subject</th>
+                            <th scope="col">Assigned Agent</th>
+                            <th scope="col">Review Score</th>
+                            <th scope="col">Review Date (UAE)</th>
+                            <th scope="col"><span class="visually-hidden">Action</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in data.Items)
+                        {
+                            <tr data-review-row="@item.TicketId">
+                                <td><a class="ticket-id-link" href="/Tickets/@item.TicketId">@item.TicketNumber</a></td>
+                                <td class="reviews-table__subject" title="@item.Subject">@item.Subject</td>
+                                <td>@(string.IsNullOrWhiteSpace(item.AssignedAgentName) ? "—" : item.AssignedAgentName)</td>
+                                <td><span class="review-stars" role="img" aria-label="@item.Rating out of 5 stars">@Stars(item.Rating)</span></td>
+                                <td class="text-secondary text-mono">@TicketDisplay.ToUae(item.SubmittedAtUtc).ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture)</td>
+                                <td class="reviews-table__action"><button type="button" class="btn btn-sm" data-review-view="@item.TicketId">View Review</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="reviews-pager">
+                <span class="pager-range" data-reviewed-range>@Model.RangeText@if (Model.TotalPages > 1) {<span class="pager-page"> · Page @data.Page of @Model.TotalPages</span>}</span>
+                @if (Model.TotalPages > 1)
+                {
+                    <nav class="pagination" aria-label="Pagination">
+                        @if (data.Page > 1) { <a href="@Model.PageUrl(data.Page - 1)" data-reviewed-nav rel="prev" aria-label="Previous page">‹</a> } else { <span class="is-disabled" aria-hidden="true">‹</span> }
+                        @foreach (var number in PageNumbers(data.Page, Model.TotalPages))
+                        {
+                            if (number == 0) { <span aria-hidden="true">…</span> }
+                            else if (number == data.Page) { <span class="is-active" aria-current="page">@number</span> }
+                            else { <a href="@Model.PageUrl(number)" data-reviewed-nav>@number</a> }
+                        }
+                        @if (data.Page < Model.TotalPages) { <a href="@Model.PageUrl(data.Page + 1)" data-reviewed-nav rel="next" aria-label="Next page">›</a> } else { <span class="is-disabled" aria-hidden="true">›</span> }
+                    </nav>
+                }
+            </div>
+        }
+    </div>
+
+    @* One detail panel per row on this page: View Review swaps the list for it (no second request), Back returns to the list as it was. *@
+    @foreach (var item in data.Items)
+    {
+        <section class="reviews-modal__body reviews-detail" data-review-detail="@item.TicketId" hidden aria-label="Review of @item.TicketNumber">
+            <button type="button" class="btn btn-sm btn-ghost reviews-detail__back" data-review-back>‹ Back to reviewed tickets</button>
+            <div class="reviews-detail__score">
+                <span class="review-stars reviews-detail__stars" role="img" aria-label="@item.Rating out of 5 stars">@Stars(item.Rating)</span>
+                <strong>@item.Rating / @TigerCS.Domain.Modules.CustomerReviews.TicketReview.MaxRating</strong>
+                @if (item.IsTest) { <span class="badge badge-warning" title="Submitted through a Test-mode link; excluded from production statistics.">Test review</span> }
+            </div>
+            <dl class="reviews-detail__facts">
+                <div><dt>Ticket</dt><dd><a class="ticket-id-link" href="/Tickets/@item.TicketId">@item.TicketNumber</a></dd></div>
+                <div><dt>Subject</dt><dd>@item.Subject</dd></div>
+                <div><dt>Reviewed by (customer)</dt><dd>@(string.IsNullOrWhiteSpace(item.CustomerName) ? "Not recorded" : item.CustomerName)</dd></div>
+                <div><dt>Assigned agent</dt><dd>@(string.IsNullOrWhiteSpace(item.AssignedAgentName) ? "—" : item.AssignedAgentName)</dd></div>
+                <div><dt>Review cycle</dt><dd>@TicketDisplay.ReviewCycleLabel(item.ReopenCycle)</dd></div>
+                @if (item.RequestedAtUtc is { } requested) { <div><dt>Review requested</dt><dd>@TicketDisplay.UaeTime(requested)</dd></div> }
+                <div><dt>Review date</dt><dd>@TicketDisplay.UaeTime(item.SubmittedAtUtc)</dd></div>
+            </dl>
+            <div class="reviews-detail__comment">
+                <h3>Comments</h3>
+                @if (string.IsNullOrWhiteSpace(item.Comment)) { <p class="text-secondary">The customer left no comment.</p> }
+                else { <p>@item.Comment</p> }
+            </div>
+        </section>
+    }
+}
+@functions {
+    /// <summary>The pager's numbers: first, last and the neighbours of the current page; 0 marks a gap ("…").</summary>
+    private static IEnumerable<int> PageNumbers(int current, int total)
+    {
+        var shown = Enumerable.Range(1, total).Where(n => n == 1 || n == total || Math.Abs(n - current) <= 1).ToList();
+        for (var i = 0; i < shown.Count; i++)
+        {
+            if (i > 0 && shown[i] - shown[i - 1] > 1) yield return 0;
+            yield return shown[i];
+        }
+    }
+}

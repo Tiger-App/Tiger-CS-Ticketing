@@ -674,6 +674,10 @@ public sealed class FakeDashboardQueryRepository : IDashboardQueryRepository
         Task.FromResult(new DashboardOverviewSnapshot(0, 0, 0, 0, 0, 0, 0, [], [], [], [], [],
             Enum.GetValues<BacklogAgeBucket>().Select(b => new DashboardCountRow<BacklogAgeBucket>(b, b.ToString(), 0)).ToList(), []));
 
+    public Task<DashboardReviewedTicketsSnapshot> GetReviewedTicketsAsync(
+        DashboardOverviewQuery query, DashboardReviewedTicketsFilter filter, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new DashboardReviewedTicketsSnapshot(0, null, 0, []));
+
     public Task<DashboardFilterOptionsSnapshot> GetFilterOptionsAsync(
         IReadOnlyCollection<int>? scopeDepartmentIds, IReadOnlyCollection<int>? agentDepartmentIds,
         IReadOnlyCollection<int>? requestTypeDepartmentIds, CancellationToken cancellationToken = default) =>
