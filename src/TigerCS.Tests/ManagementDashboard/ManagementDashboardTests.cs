@@ -236,7 +236,7 @@ public sealed class ManagementDashboardTests : IDisposable
                         context.SaveChanges();
                     }
 
-                    var group = ManagementGroupRules.Of(company, origin.Key == "LCS", current.Key == "LCS");
+                    var group = ManagementGroupRules.Of(current.Key);
                     var key = group is { } g ? (int)g : 0;
                     expected[key] = expected.GetValueOrDefault(key) + 1;
                 }

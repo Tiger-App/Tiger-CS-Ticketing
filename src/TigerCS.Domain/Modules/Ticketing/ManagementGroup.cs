@@ -13,37 +13,32 @@ public enum ManagementGroup : byte
 }
 
 /// <summary>
-/// The single source of the Management Dashboard grouping (the SQL in the query repositories mirrors it, and a test proves they agree):
+/// The single source of the Management Dashboard grouping, by the ticket's <b>current department only</b> - never <c>Tickets.Company</c> or the Leasing Location, so
+/// historical and new tickets group identically and nothing is persisted or backfilled (the SQL in <c>ManagementGrouping</c> mirrors it, and a test proves they agree):
 /// <list type="bullet">
-/// <item><description><b>Leasing (Sabeel &amp; Hermas)</b>: every Leasing Customer Services (<c>LCS</c>) ticket - one that originated in LCS, one currently in LCS that has no company,
-/// or one whose saved company is Sabeel or Hermas - whatever its saved company or Leasing Location (a missing location, a historical ticket, a "Pending Location" ticket).</description></item>
-/// <item><description><b>Tiger Properties</b>: the other tickets saved as Tiger Properties (Customer Services and Collections).</description></item>
-/// <item><description><b>Tasleeh</b>: the other tickets saved as Tasleeh (Facilities Management).</description></item>
-/// <item><description>Anything else (a department with no company) has no group: <c>null</c>, shown as Unclassified. An LCS ticket is never in it.</description></item>
+/// <item><description><b>Tiger Properties</b>: <c>CS</c> and <c>COL</c>.</description></item>
+/// <item><description><b>Tasleeh</b>: <c>FM</c>.</description></item>
+/// <item><description><b>Leasing (Sabeel &amp; Hermas)</b>: <c>LCS</c>.</description></item>
+/// <item><description>Any other department has no group: <c>null</c>, shown as Unclassified.</description></item>
 /// </list>
-/// A department transfer still never moves a ticket between companies: a Customer Services ticket later transferred to LCS stays Tiger Properties.
 /// </summary>
 public static class ManagementGroupRules
 {
     public static readonly IReadOnlyList<ManagementGroup> All = [ManagementGroup.TigerProperties, ManagementGroup.Tasleeh, ManagementGroup.Leasing];
 
-    /// <param name="company">The persisted company, or null.</param>
-    /// <param name="originatedInLeasing">The ticket's originating department is Leasing Customer Services.</param>
-    /// <param name="currentlyInLeasing">The ticket's current department is Leasing Customer Services.</param>
-    public static ManagementGroup? Of(TicketCompany? company, bool originatedInLeasing, bool currentlyInLeasing)
-    {
-        if (TicketCompanyRules.IsLeasingCompany(company) || originatedInLeasing || (company is null && currentlyInLeasing))
-        {
-            return ManagementGroup.Leasing;
-        }
+    public static readonly IReadOnlyList<string> TigerPropertiesDepartmentCodes = ["CS", "COL"];
+    public static readonly IReadOnlyList<string> TasleehDepartmentCodes = ["FM"];
+    public static readonly IReadOnlyList<string> LeasingDepartmentCodes = ["LCS"];
 
-        return company switch
+    /// <param name="currentDepartmentCode">The code of the ticket's current department.</param>
+    public static ManagementGroup? Of(string? currentDepartmentCode) =>
+        currentDepartmentCode?.Trim().ToUpperInvariant() switch
         {
-            TicketCompany.TigerProperties => ManagementGroup.TigerProperties,
-            TicketCompany.Tasleeh => ManagementGroup.Tasleeh,
+            "CS" or "COL" => ManagementGroup.TigerProperties,
+            "FM" => ManagementGroup.Tasleeh,
+            "LCS" => ManagementGroup.Leasing,
             _ => null
         };
-    }
 
     public static string DisplayName(ManagementGroup group) => group switch
     {
