@@ -76,8 +76,8 @@ public sealed class ManagementDashboardTests : IDisposable
         Seed(TicketCompany.Sabeel, departmentId: Lcs);
         Seed(TicketCompany.Hermas, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent, departmentId: Lcs);
         Seed(null, departmentId: Lcs);
-        Seed(null);
-        Seed(null, TicketStatus.InProgress);
+        Seed(null, departmentId: _db.RegistrationId);
+        Seed(null, TicketStatus.InProgress, departmentId: _db.RegistrationId);
     }
 
     // ---- company assignment and reconciliation ----
@@ -192,6 +192,40 @@ public sealed class ManagementDashboardTests : IDisposable
     }
 
     [Fact]
+    public async Task TicketsWithNoSavedCompany_AreResolvedByTheirDepartment_AndOnlyTrulyUnresolvedOnesStayUnclassified()
+    {
+        int fm;
+        using (var context = _db.CreateContext())
+        {
+            var facilities = new Department("Facilities Management", "FM");
+            context.Departments.Add(facilities);
+            context.SaveChanges();
+            fm = facilities.DepartmentId;
+        }
+
+        Seed(null);                                                  // created in CS by a build that did not save a company -> Tiger Properties
+        Seed(null, departmentId: _db.CollectionsId);                 // COL -> Tiger Properties
+        Seed(null, departmentId: fm);                                // FM -> Tasleeh
+        Seed(null, departmentId: Lcs);                               // LCS -> Leasing
+        var routed = Seed(null, departmentId: _db.RegistrationId);   // began in a department with no company ...
+        using (var context = _db.CreateContext())
+        {
+            context.Tickets.Single(t => t.TicketId == routed.TicketId).TransferToDepartment(fm);   // ... and was then routed to FM -> Tasleeh
+            context.SaveChanges();
+        }
+
+        Seed(null, departmentId: _db.RegistrationId);                // never reached a company department -> the only Unclassified one
+
+        var data = await GetAsync();
+
+        Assert.Equal(2, data.Companies.Single(c => c.CompanyKey == "TigerProperties").TotalTickets);
+        Assert.Equal(2, data.Companies.Single(c => c.CompanyKey == "Tasleeh").TotalTickets);
+        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "Leasing").TotalTickets);
+        Assert.Equal(1, data.Unclassified.TotalTickets);
+        Assert.Equal(6, data.Overall.TotalTickets);
+    }
+
+    [Fact]
     public async Task LeasingLocationAndCompanyAreLeftAsStored_TheGroupingNeverWritesThem()
     {
         var ticket = Seed(null, departmentId: Lcs);
@@ -218,7 +252,20 @@ public sealed class ManagementDashboardTests : IDisposable
     [Fact]
     public async Task TheSqlGrouping_AgreesWithTheDomainRule_ForEveryCompanyAndDepartmentCombination()
     {
-        var departments = new Dictionary<string, int> { ["CS"] = _db.CustomerServiceId, ["LCS"] = Lcs, ["REG"] = _db.RegistrationId };
+        int fm;
+        using (var context = _db.CreateContext())
+        {
+            var facilities = new Department("Facilities Management", "FM");
+            context.Departments.Add(facilities);
+            context.SaveChanges();
+            fm = facilities.DepartmentId;
+        }
+
+        // REG stands for any department that decides no company (the Call Center, Registration, ...).
+        var departments = new Dictionary<string, int>
+        {
+            ["CS"] = _db.CustomerServiceId, ["COL"] = _db.CollectionsId, ["FM"] = fm, ["LCS"] = Lcs, ["REG"] = _db.RegistrationId
+        };
         TicketCompany?[] companies = [null, TicketCompany.TigerProperties, TicketCompany.Tasleeh, TicketCompany.Sabeel, TicketCompany.Hermas];
         var leasing = _db.EnsureLeasingDepartment();
         var expected = new Dictionary<int, int>();   // group value, 0 = Unclassified
@@ -236,7 +283,7 @@ public sealed class ManagementDashboardTests : IDisposable
                         context.SaveChanges();
                     }
 
-                    var group = ManagementGroupRules.Of(company, origin.Key == "LCS", current.Key == "LCS");
+                    var group = ManagementGroupRules.Of(company, origin.Key, current.Key);
                     var key = group is { } g ? (int)g : 0;
                     expected[key] = expected.GetValueOrDefault(key) + 1;
                 }
@@ -245,7 +292,7 @@ public sealed class ManagementDashboardTests : IDisposable
 
         var data = await GetAsync();
 
-        Assert.Equal(45, data.Overall.TotalTickets);
+        Assert.Equal(125, data.Overall.TotalTickets);
         foreach (var group in ManagementGroupRules.All)
         {
             Assert.Equal(expected.GetValueOrDefault((int)group), data.Companies.Single(c => c.CompanyKey == group.ToString()).TotalTickets);
