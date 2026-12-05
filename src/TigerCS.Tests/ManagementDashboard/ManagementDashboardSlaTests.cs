@@ -38,7 +38,15 @@ public sealed class ManagementDashboardSlaTests : IDisposable
     {
         using var context = _db.CreateContext();
         var created = createdAt ?? new DateTime(2026, 9, 1, 8, 0, 0, DateTimeKind.Utc);
-        var ticket = _db.AddTicket(context, _db.CustomerServiceId, createdAtUtc: created, owner: holder);
+        // The dashboard groups by current department, so each company's ticket lives in its own department.
+        var department = company switch
+        {
+            TicketCompany.Tasleeh => _db.EnsureFacilitiesDepartment(),
+            TicketCompany.Sabeel or TicketCompany.Hermas => _db.EnsureLeasingDepartment(),
+            null => _db.RegistrationId,
+            _ => _db.CustomerServiceId
+        };
+        var ticket = _db.AddTicket(context, department, createdAtUtc: created, owner: holder);
         if (company is { } c) ticket.SetCompanyIfUnset(c);
         if (holder is { } h)
         {

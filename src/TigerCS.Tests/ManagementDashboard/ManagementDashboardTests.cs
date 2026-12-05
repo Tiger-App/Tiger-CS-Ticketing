@@ -62,6 +62,7 @@ public sealed class ManagementDashboardTests : IDisposable
     }
 
     private int Lcs => _db.EnsureLeasingDepartment();
+    private int Fm => _db.EnsureFacilitiesDepartment();
 
     private void SeedMixedPortfolio()
     {
@@ -70,14 +71,14 @@ public sealed class ManagementDashboardTests : IDisposable
         Seed(TicketCompany.TigerProperties);
         Seed(TicketCompany.TigerProperties, breached: true);
         Seed(TicketCompany.TigerProperties, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent);
-        Seed(TicketCompany.Tasleeh);
-        Seed(TicketCompany.Tasleeh, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAi);
+        Seed(TicketCompany.Tasleeh, departmentId: Fm);
+        Seed(TicketCompany.Tasleeh, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAi, departmentId: Fm);
         Seed(TicketCompany.Sabeel, departmentId: Lcs);
         Seed(TicketCompany.Sabeel, departmentId: Lcs);
         Seed(TicketCompany.Hermas, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent, departmentId: Lcs);
         Seed(null, departmentId: Lcs);
-        Seed(null);
-        Seed(null, TicketStatus.InProgress);
+        Seed(null, departmentId: _db.RegistrationId);
+        Seed(null, TicketStatus.InProgress, departmentId: _db.RegistrationId);
     }
 
     // ---- company assignment and reconciliation ----
@@ -281,7 +282,7 @@ public sealed class ManagementDashboardTests : IDisposable
     }
 
     [Fact]
-    public async Task ATransferNeverMovesATicketBetweenCompanies()
+    public async Task ATransferMovesATicketToTheGroupOfItsCurrentDepartment()
     {
         var ticket = Seed(TicketCompany.Hermas, departmentId: Lcs);
         using (var context = _db.CreateContext())
@@ -293,8 +294,9 @@ public sealed class ManagementDashboardTests : IDisposable
 
         var data = await GetAsync();
 
-        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "Leasing").TotalTickets);
-        Assert.Equal(0, data.Companies.Single(c => c.CompanyKey == "TigerProperties").TotalTickets);
+        // Grouping follows the current department (Collections), never the saved company.
+        Assert.Equal(0, data.Companies.Single(c => c.CompanyKey == "Leasing").TotalTickets);
+        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "TigerProperties").TotalTickets);
     }
 
     // ---- date range (UAE time) ----
