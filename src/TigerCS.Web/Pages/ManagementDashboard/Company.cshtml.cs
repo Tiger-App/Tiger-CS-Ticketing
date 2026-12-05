@@ -39,7 +39,7 @@ public sealed class CompanyModel(ManagementDashboardApiClient client) : PageMode
         }
 
         CompanyKey = ManagementCompanyKeys.Of(parsed);
-        CompanyName = parsed is { } known ? TicketCompanyRules.DisplayName(known) : TicketCompanyRules.UnclassifiedLabel;
+        CompanyName = parsed is { } known ? ManagementGroupRules.DisplayName(known) : TicketCompanyRules.UnclassifiedLabel;
 
         var result = await client.GetCompanyAsync(CompanyKey, dateFrom, dateTo, cancellationToken);
         Outcome = result.Outcome;

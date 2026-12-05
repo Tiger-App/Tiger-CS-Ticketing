@@ -31,19 +31,18 @@ public static class ManagementIcons
     public static readonly string Download = P("M12 4v11M7 11l5 5 5-5M5 20h14");
     public static readonly string Tag = P("M20 13l-7 7-9-9V4h7l9 9Z") + P("M8.5 8.5h.01");
 
-    /// <summary>The accent tone (an existing <c>tone-*</c> class) and monogram of each company; the semantic tones stay reserved for status.</summary>
+    /// <summary>The accent tone (an existing <c>tone-*</c> class) and monogram of each group; the semantic tones stay reserved for status.</summary>
     public static (string Tone, string Mark) Company(string key) => key switch
     {
         "TigerProperties" => ("tone-brand", "TP"),
         "Tasleeh" => ("tone-progress", "T"),
-        "Sabeel" => ("tone-secondary", "S"),
-        "Hermas" => ("tone-purple", "H"),
+        "Leasing" => ("tone-secondary", "L"),
         _ => ("tone-neutral", "?")
     };
 }
 
 /// <summary>
-/// The Management Dashboard: an overall summary and four compact company summaries over one UAE date range. Every figure comes from the Api, which has already
+/// The Management Dashboard: an overall summary and three compact group summaries (Tiger Properties, Tasleeh, Leasing - Sabeel and Hermas are not reported separately) over one UAE date range. Every figure comes from the Api, which has already
 /// refused any caller outside CS Manager / General Manager / Chairman-CEO / System Administrator; this page only lays it out. The existing operational
 /// Dashboard is untouched.
 /// </summary>

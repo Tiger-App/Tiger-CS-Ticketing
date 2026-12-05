@@ -22,7 +22,7 @@ using P = TigerCS.Domain.Modules.IdentityAndAccess.Permissions.Permissions;
 
 namespace TigerCS.Tests.Web;
 
-/// <summary>The Management Dashboard in the real Web host: navigation, page gates (including a permission grant never opening it), the rendered 2 x 2 layout and the Excel export.</summary>
+/// <summary>The Management Dashboard in the real Web host: navigation, page gates (including a permission grant never opening it), the rendered three-card layout and the Excel export.</summary>
 public sealed class ManagementDashboardPageTests : IDisposable
 {
     private static readonly Guid ViewerId = Guid.NewGuid();
@@ -90,8 +90,8 @@ public sealed class ManagementDashboardPageTests : IDisposable
 
         foreach (var path in new[]
         {
-            "/ManagementDashboard", "/ManagementDashboard/Tickets?company=Sabeel&metric=Open",
-            "/ManagementDashboard/Company/Sabeel", "/ManagementDashboard?handler=Export"
+            "/ManagementDashboard", "/ManagementDashboard/Tickets?company=Leasing&metric=Open",
+            "/ManagementDashboard/Company/Leasing", "/ManagementDashboard?handler=Export"
         })
         {
             Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(path, role)).StatusCode);
@@ -99,14 +99,14 @@ public sealed class ManagementDashboardPageTests : IDisposable
     }
 
     [Fact]
-    public async Task TheDashboard_ShowsTheOverallSummary_AndFourCompanyCards_WithTheRequiredFigures()
+    public async Task TheDashboard_ShowsTheOverallSummary_AndThreeGroupCards_WithTheRequiredFigures()
     {
         var response = await GetAsync("/ManagementDashboard", Roles.CsManager);
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("data-mgmt=\"overall\"", html, StringComparison.Ordinal);
-        foreach (var key in new[] { "TigerProperties", "Tasleeh", "Sabeel", "Hermas" })
+        foreach (var key in new[] { "TigerProperties", "Tasleeh", "Leasing" })
         {
             Assert.Contains($"data-company=\"{key}\"", html, StringComparison.Ordinal);
             Assert.Contains($"/ManagementDashboard/Company/{key}", html, StringComparison.Ordinal);
@@ -121,12 +121,16 @@ public sealed class ManagementDashboardPageTests : IDisposable
             Assert.Contains(label, html, StringComparison.Ordinal);
         }
 
-        // Four company cards, each with its own figures; the stars render for a company that has reviews.
-        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "class=\"mgmt-co ").Count);
+        // Three group cards, each with its own figures; the stars render for a group that has reviews. No Sabeel, Hermas or Pending Location card.
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(html, "class=\"mgmt-co ").Count);
+        Assert.Contains("Leasing (Sabeel &amp; Hermas)", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-company=\"Sabeel\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-company=\"Hermas\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pending Location", html, StringComparison.Ordinal);
         Assert.Contains("dash-stars", html, StringComparison.Ordinal);
         Assert.Contains("data-mgmt=\"unclassified\"", html, StringComparison.Ordinal);
         // The numbers are drill-down links carrying the company, the figure and the UAE range.
-        Assert.Contains("/ManagementDashboard/Tickets?company=Sabeel&amp;metric=Open&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10", html, StringComparison.Ordinal);
+        Assert.Contains("/ManagementDashboard/Tickets?company=Leasing&amp;metric=Open&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10", html, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -184,25 +188,25 @@ public sealed class ManagementDashboardPageTests : IDisposable
     [Fact]
     public async Task TheDrilldownPage_ListsTheTicketsTheApiReturned()
     {
-        var response = await GetAsync("/ManagementDashboard/Tickets?company=Sabeel&metric=Open&dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager);
+        var response = await GetAsync("/ManagementDashboard/Tickets?company=Leasing&metric=Open&dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager);
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("TG-LCS-20260910-0001", html, StringComparison.Ordinal);
-        Assert.Contains("Sabeel", html, StringComparison.Ordinal);
+        Assert.Contains("Leasing (Sabeel &amp; Hermas)", html, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task TheCompanyDashboard_RendersTheExistingBreakdownComponents_WithoutOperationalDashboardLinks()
     {
-        var response = await GetAsync("/ManagementDashboard/Company/Sabeel?dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager);
+        var response = await GetAsync("/ManagementDashboard/Company/Leasing?dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager);
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("Sabeel", html, StringComparison.Ordinal);
+        Assert.Contains("Leasing (Sabeel &amp; Hermas)", html, StringComparison.Ordinal);
         Assert.Contains("Volume by Department", html, StringComparison.Ordinal);
         Assert.Contains("Open Backlog Ageing", html, StringComparison.Ordinal);
-        Assert.Contains("/ManagementDashboard/Tickets?company=Sabeel&amp;metric=Open", html, StringComparison.Ordinal);
+        Assert.Contains("/ManagementDashboard/Tickets?company=Leasing&amp;metric=Open", html, StringComparison.Ordinal);
         // The breakdown rows are figures here: none links to the operational queue, whose lists are not narrowed to this company.
         Assert.DoesNotContain("href=\"/Tickets?", html, StringComparison.Ordinal);
     }
@@ -237,10 +241,10 @@ public sealed class ManagementDashboardPageTests : IDisposable
 
         private static ManagementDashboardDto Summary()
         {
-            ManagementCompanyRow Row(TicketCompany? c, int total, double ratingSum, int ratingCount) =>
+            ManagementCompanyRow Row(ManagementGroup? c, int total, double ratingSum, int ratingCount) =>
                 new(c, total, total - 1, 1, 1, 3, 1, 1, 0, ratingSum, ratingCount);
             return ManagementDashboardAppService.Assemble(
-                [Row(TicketCompany.TigerProperties, 30, 0, 0), Row(TicketCompany.Tasleeh, 20, 0, 0), Row(TicketCompany.Sabeel, 10, 9, 2), Row(TicketCompany.Hermas, 5, 0, 0), Row(null, 4, 0, 0)],
+                [Row(ManagementGroup.TigerProperties, 30, 0, 0), Row(ManagementGroup.Tasleeh, 20, 0, 0), Row(ManagementGroup.Leasing, 15, 9, 2), Row(null, 4, 0, 0)],
                 new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), new DateTime(2026, 9, 10, 8, 0, 0, DateTimeKind.Utc), reviewsAreTest: false);
         }
 
@@ -259,7 +263,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
                 return Task.FromResult(Ok(Summary()));
             }
 
-            if (path == "api/management-dashboard/companies/Sabeel")
+            if (path == "api/management-dashboard/companies/Leasing")
             {
                 return Task.FromResult(Ok(new DashboardOverviewDto(
                     new DashboardAppliedFiltersDto(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), null, null, null, null, null, null),
@@ -278,8 +282,8 @@ public sealed class ManagementDashboardPageTests : IDisposable
             if (path == "api/management-dashboard/tickets")
             {
                 return Task.FromResult(Ok(new ManagementTicketsDto(
-                    "Sabeel", "Open", new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), 1, 50, 1,
-                    [new ManagementTicketRowDto(1, "TG-LCS-20260910-0001", "Sabeel", "Leasing Customer Services", "Open", "Running", 3, "Viewing request", new DateTime(2026, 9, 9, 8, 0, 0, DateTimeKind.Utc))])));
+                    "Leasing", "Open", new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), 1, 50, 1,
+                    [new ManagementTicketRowDto(1, "TG-LCS-20260910-0001", "Leasing", "Leasing Customer Services", "Open", "Running", 3, "Viewing request", new DateTime(2026, 9, 9, 8, 0, 0, DateTimeKind.Utc))])));
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));

@@ -14,7 +14,7 @@
             <h1 class="page-title">@(string.IsNullOrEmpty(Model.CompanyName) ? "Company" : Model.CompanyName)</h1>
             @if (Model.Overview is not null)
             {
-                <p class="page-subtitle">Company dashboard · @Model.PeriodLabel (UAE time). The same figures as the operational Dashboard, for this company only.</p>
+                <p class="page-subtitle">Company dashboard · @Model.PeriodLabel (UAE time). The same figures as the operational Dashboard, for this group only.</p>
             }
         </div>
         <div class="page-header__actions">

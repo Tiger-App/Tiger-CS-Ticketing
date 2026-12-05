@@ -3912,8 +3912,8 @@ a.mgmt-stat__value:hover, a.mgmt-stat__value:focus-visible { color: var(--color-
 .mgmt-sla-bar::-moz-progress-bar { background: var(--color-success); }
 .mgmt-sla-bar--na { background: var(--color-neutral-tint); }
 
-/* Company cards: 2 x 2. */
-.mgmt-company-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
+/* Group cards: three across (Tiger Properties, Tasleeh, Leasing). */
+.mgmt-company-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
 .mgmt-co {
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 10px 14px 12px;
   background: var(--color-surface); border: 1px solid var(--color-border); border-top: 3px solid var(--tone, var(--color-border-strong));

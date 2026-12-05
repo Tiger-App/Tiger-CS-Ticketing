@@ -53,7 +53,7 @@
                         {
                             <tr>
                                 <td><a href="/Tickets/@t.TicketId">@t.TicketNumber</a></td>
-                                <td>@(t.Company == "TigerProperties" ? "Tiger Properties" : t.Company)</td>
+                                <td>@TicketsModel.GroupLabel(t.Company)</td>
                                 <td>@(t.DepartmentName ?? "—")</td>
                                 <td>@TicketDisplay.TicketStatusLabel(t.TicketStatus)</td>
                                 <td>@t.SlaState</td>

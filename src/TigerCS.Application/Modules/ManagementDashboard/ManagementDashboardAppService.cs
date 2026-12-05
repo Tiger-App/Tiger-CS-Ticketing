@@ -32,6 +32,9 @@ public sealed record ManagementDashboardResult<T>(ManagementDashboardOutcome Out
 /// Every entry point re-checks the caller's role here, so the API policy, this service and the Web gate can never disagree.
 /// </summary>
 /// <remarks>
+/// The cards are the three <see cref="ManagementGroup"/>s - Tiger Properties (CS, COL), Tasleeh (FM) and Leasing (every LCS ticket, Sabeel and Hermas together) - because the two
+/// Leasing companies cannot yet be separated reliably. The grouping is derived at read time from data already stored, so it needs no migration.
+/// <para/>
 /// <b>Metric definitions are the operational Dashboard's, not new ones.</b> Open and SLA Breached are the current backlog (<c>Active</c>, any age); Closed,
 /// Closed by Human / AI and the average review score are the closure KPIs over the latest closure date in the range; Total is the volume created in the range.
 /// SLA Compliance % is the Team Performance report's: Met ÷ (Met + Breach events) over the finalized SLA clock cycles (First Response and Resolution) that fall in the range,
@@ -67,11 +70,11 @@ public sealed class ManagementDashboardAppService(
         // SLA Compliance is the Team Performance report's own calculation: its finalized SLA outcomes (one per breach event or on-time achievement, over the
         // employees the report lists), grouped here by the ticket's company.
         var facts = await teamPerformance.GetReportedSlaFactsAsync(from, to, cancellationToken);
-        var companyOf = await repository.GetTicketCompaniesAsync(facts.Select(f => f.TicketId).Distinct().ToList(), cancellationToken);
+        var groupOf = await repository.GetTicketGroupsAsync(facts.Select(f => f.TicketId).Distinct().ToList(), cancellationToken);
         for (var i = 0; i < rows.Count; i++)
         {
             var company = rows[i].Company;
-            var own = facts.Where(f => (companyOf.TryGetValue(f.TicketId, out var c) ? c : null) == company).ToList();
+            var own = facts.Where(f => (groupOf.TryGetValue(f.TicketId, out var g) ? g : null) == company).ToList();
             rows[i] = rows[i] with { SlaMet = own.Count(f => !f.Breached), SlaBreachEvents = own.Count(f => f.Breached) };
         }
 
@@ -144,7 +147,7 @@ public sealed class ManagementDashboardAppService(
     }
 
     /// <summary>Null / "All" = no filter; "Unclassified" = the tickets with no company; otherwise a real company. Anything else is invalid.</summary>
-    public static bool TryParseCompanyFilter(string? key, out bool filtered, out TicketCompany? company)
+    public static bool TryParseCompanyFilter(string? key, out bool filtered, out ManagementGroup? company)
     {
         company = null;
         filtered = false;
@@ -164,7 +167,7 @@ public sealed class ManagementDashboardAppService(
     public static ManagementDashboardDto Assemble(
         IReadOnlyList<ManagementCompanyRow> rows, DateOnly from, DateOnly to, DateTime generatedAtUtc, bool reviewsAreTest)
     {
-        ManagementCompanyRow Merge(TicketCompany? company) =>
+        ManagementCompanyRow Merge(ManagementGroup? company) =>
             rows.Where(r => r.Company == company).Aggregate(
                 new ManagementCompanyRow(company, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
                 (a, r) => new ManagementCompanyRow(
@@ -172,7 +175,7 @@ public sealed class ManagementDashboardAppService(
                     a.SlaBreachEvents + r.SlaBreachEvents, a.ClosedByHuman + r.ClosedByHuman, a.ClosedByAi + r.ClosedByAi,
                     a.RatingSum + r.RatingSum, a.RatingCount + r.RatingCount));
 
-        var companyRows = TicketCompanyRules.All.Select(c => Merge(c)).ToList();
+        var companyRows = ManagementGroupRules.All.Select(c => Merge(c)).ToList();
         var unclassifiedRow = Merge(null);
         var all = companyRows.Append(unclassifiedRow).ToList();
         var overall = new ManagementCompanyRow(
@@ -184,7 +187,7 @@ public sealed class ManagementDashboardAppService(
         return new ManagementDashboardDto(
             from, to, generatedAtUtc, reviewsAreTest,
             ToDto(ManagementCompanyKeys.All, "All Companies", overall),
-            companyRows.Select(r => ToDto(ManagementCompanyKeys.Of(r.Company), TicketCompanyRules.DisplayName(r.Company!.Value), r)).ToList(),
+            companyRows.Select(r => ToDto(ManagementCompanyKeys.Of(r.Company), ManagementGroupRules.DisplayName(r.Company!.Value), r)).ToList(),
             ToDto(ManagementCompanyKeys.Unclassified, TicketCompanyRules.UnclassifiedLabel, unclassifiedRow));
     }
 

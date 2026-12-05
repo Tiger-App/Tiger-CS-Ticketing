@@ -1,13 +1,28 @@
 # Management Dashboard and ticket company
 
-A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Collections Campaigns are untouched) summarising tickets by group company.
+A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Collections Campaigns are untouched) summarising tickets by three reporting groups: **Tiger Properties**, **Tasleeh** and **Leasing (Sabeel & Hermas)**.
 
 ## Who can use it
 
 CS Manager, General Manager, Chairman/CEO and System Administrator (the existing role names; System Administrator through the ADR-0024 override). Role-only: a per-user permission grant (for example `Reports.View`) never opens it.
 Enforced on the API (`ManagementDashboard` policy on `api/management-dashboard/*`), again inside `ManagementDashboardAppService`, and on the Web (`/ManagementDashboard` folder policy). The navigation item is hidden from everyone else. The Excel export and the ticket drill-downs read through the same authorized API calls.
 
-## Company classification
+## Reporting groups (what the dashboard shows)
+
+Sabeel and Hermas cannot yet be separated reliably, so the dashboard has **three** cards and no Sabeel, Hermas or Pending Location card:
+
+| Group (key) | Tickets |
+|---|---|
+| Tiger Properties (`TigerProperties`) | CS and COL tickets (saved company Tiger Properties) |
+| Tasleeh (`Tasleeh`) | FM tickets (saved company Tasleeh) |
+| Leasing (Sabeel & Hermas) (`Leasing`) | **every LCS ticket**, historical and new |
+| Unclassified (`Unclassified`) | a department with no group only - **never an LCS ticket** |
+
+A ticket is Leasing when its saved company is Sabeel or Hermas, **or** it originated in Leasing Customer Services (`LCS`), **or** it has no company and currently sits in LCS - whatever its saved company or Leasing Location (a missing location, a historical ticket, a "pending location" ticket). Otherwise Tiger Properties / Tasleeh follow the saved company. A department transfer still never moves a ticket between companies (a CS ticket later transferred to LCS stays Tiger Properties).
+
+The grouping is **derived at read time** (`ManagementGroupRules`, mirrored in SQL by `ManagementGrouping.InGroup`): nothing new is stored, **no migration**, and `Tickets.Company` / the Leasing Location are untouched for a future Sabeel / Hermas split. No historical Leasing ticket needs to be classified by hand. The same grouping drives every KPI, the overall row, SLA Compliance, the company detail (`/ManagementDashboard/Company/Leasing`), the drill-downs (`company=Leasing`) and the Excel export (rows: the three groups, Unclassified, All Companies), so All Companies = the three groups + Unclassified for every figure. `Sabeel` / `Hermas` are no longer valid company keys (422 / not found).
+
+## Company classification (persisted data, unchanged)
 
 Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties, 2 Tasleeh, 3 Sabeel, 4 Hermas, NULL Unclassified). Rules live in `TicketCompanyRules`; no CRM project, property or residence data is used.
 
@@ -30,16 +45,16 @@ UI only: no calculation, classification, authorization, filter, export or drill-
 
 * Compact header: title, period, From / To / Apply (Clear) and Export Excel on one row.
 * An overall KPI strip splits **Selected period** (Tickets Received, Tickets Closed, SLA Compliance with a bar, Average Review Score, and the Human / AI closure split) from **Current backlog** (Open Tickets, SLA Breached - not limited to the period).
-* Four company cards in a 2 x 2 grid (one accent each: gold, teal, indigo, purple - never a status colour): Received / Closed | Open / SLA Breached, an SLA Compliance bar, gold horizontal stars with the score out of 5, and one row of Closed by Human Agent / AI Agent (count and share). **View Details** opens the company dashboard.
+* Three group cards side by side (one accent each: gold, teal, indigo - never a status colour; originally four cards in a 2 x 2 grid, since reduced to three): Received / Closed | Open / SLA Breached, an SLA Compliance bar, gold horizontal stars with the score out of 5, and one row of Closed by Human Agent / AI Agent (count and share). **View Details** opens the company dashboard.
 * **N/A** (never 0% or 0.0) when no SLA was evaluated or no review is eligible. SLA Breached is green at 0 and red above 0.
 * Closed can exceed Received because Closed counts every ticket closed in the period, including ones received earlier; an info marker appears on Closed when that happens and the legend explains it.
-* Unclassified is a compact warning with its count, its share of tickets received and a Review tickets action (a calm green line at 0).
+* Unclassified (a department with no group; never Leasing) is a compact warning with its count, its share of tickets received and a Review tickets action (a calm green line at 0).
 * The stars were stacked vertically because their styles lived only under `.dashboard-workspace`; they are now styled for the Management pages.
 * Screenshots: `docs/images/management-dashboard-redesign/`. It fits 1920x1080 and 1440x900 without scrolling.
 
 ## Figures (same definitions as the operational Dashboard)
 
-Total = created in the UAE date range; Open and SLA Breached = the current active backlog; Closed, Closed by Human/AI and Average Review Score = the closure KPIs over the latest-closure date in the range; SLA Compliance is the **Team Performance report's calculation**, not a new one: Met / (Met + breach events) x 100 over the finalized SLA clock cycles (First Response and Resolution) whose event falls in the date range, from the report's own event source (`TeamPerformanceAppService.GetReportedSlaFactsAsync` -> `GetSlaEventsAsync`) and over the employees the report lists (active, never a service identity). Pending clocks are not evaluated. Each fact is grouped by the ticket's company, so the companies plus Unclassified add up to the report's totals row, event for event (tested). Hover the figure to see Met x of y evaluated.
+Total = created in the UAE date range; Open and SLA Breached = the current active backlog; Closed, Closed by Human/AI and Average Review Score = the closure KPIs over the latest-closure date in the range; SLA Compliance is the **Team Performance report's calculation**, not a new one: Met / (Met + breach events) x 100 over the finalized SLA clock cycles (First Response and Resolution) whose event falls in the date range, from the report's own event source (`TeamPerformanceAppService.GetReportedSlaFactsAsync` -> `GetSlaEventsAsync`) and over the employees the report lists (active, never a service identity). Pending clocks are not evaluated. Each fact is grouped by the ticket's reporting group, so the groups plus Unclassified add up to the report's totals row, event for event (tested). Hover the figure to see Met x of y evaluated.
 
 ## Deploying
 

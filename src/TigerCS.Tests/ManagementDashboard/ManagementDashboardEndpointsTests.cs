@@ -19,9 +19,9 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
     [
         "/api/management-dashboard",
         "/api/management-dashboard?dateFrom=2026-08-01&dateTo=2026-09-01",
-        "/api/management-dashboard/tickets?company=Sabeel&metric=Open",
+        "/api/management-dashboard/tickets?company=Leasing&metric=Open",
         "/api/management-dashboard/tickets?company=Unclassified&metric=Total",
-        "/api/management-dashboard/companies/Hermas",
+        "/api/management-dashboard/companies/Leasing",
         "/api/management-dashboard/companies/TigerProperties"
     ];
 
@@ -49,7 +49,7 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
         }
 
         var summary = await client.GetFromJsonAsync<ManagementDashboardDto>("/api/management-dashboard");
-        Assert.Equal(["TigerProperties", "Tasleeh", "Sabeel", "Hermas"], summary!.Companies.Select(c => c.CompanyKey));
+        Assert.Equal(["TigerProperties", "Tasleeh", "Leasing"], summary!.Companies.Select(c => c.CompanyKey));
         var parts = summary.Companies.Append(summary.Unclassified).ToList();
         Assert.Equal(summary.Overall.TotalTickets, parts.Sum(p => p.TotalTickets));
     }
@@ -76,7 +76,7 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
         var anonymous = factory.CreateClient();
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/management-dashboard")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/management-dashboard/tickets?company=Sabeel")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/management-dashboard/tickets?company=Leasing")).StatusCode);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
         var manager = await ClientForAsync(Roles.CsManager);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/tickets?company=Contoso")).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/tickets?company=Sabeel&metric=Nope")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/tickets?company=Leasing&metric=Nope")).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/companies/All")).StatusCode);
     }
 

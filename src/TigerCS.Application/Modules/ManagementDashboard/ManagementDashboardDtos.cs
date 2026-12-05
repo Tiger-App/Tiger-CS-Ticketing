@@ -18,27 +18,30 @@ public static class ManagementDashboardAccess
         roles is not null && roles.Any(r => AllowedRoles.Contains(r, StringComparer.Ordinal));
 }
 
-/// <summary>The stable keys used on the wire and in URLs for a company ("All" = no filter, "Unclassified" = no company).</summary>
+/// <summary>
+/// The stable keys used on the wire and in URLs for a Management Dashboard group: <c>TigerProperties</c>, <c>Tasleeh</c>, <c>Leasing</c> (every LCS ticket, Sabeel and
+/// Hermas together), "Unclassified" (a department with no group - never an LCS ticket) and "All" = no filter. Sabeel / Hermas are not keys: they are not reported separately.
+/// </summary>
 public static class ManagementCompanyKeys
 {
     public const string All = "All";
     public const string Unclassified = "Unclassified";
 
-    public static string Of(TicketCompany? company) => company?.ToString() ?? Unclassified;
+    public static string Of(ManagementGroup? group) => group?.ToString() ?? Unclassified;
 
-    /// <summary>Parses a company key. Returns false for anything that is not a real company or "Unclassified" (null / "All" are the caller's "no filter").</summary>
-    public static bool TryParse(string? key, out TicketCompany? company)
+    /// <summary>Parses a group key. Returns false for anything that is not a real group or "Unclassified" (null / "All" are the caller's "no filter").</summary>
+    public static bool TryParse(string? key, out ManagementGroup? group)
     {
-        company = null;
+        group = null;
         if (string.Equals(key?.Trim(), Unclassified, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
         if (!string.IsNullOrWhiteSpace(key) && !char.IsDigit(key.Trim()[0])
-            && Enum.TryParse<TicketCompany>(key.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
+            && Enum.TryParse<ManagementGroup>(key.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
         {
-            company = parsed;
+            group = parsed;
             return true;
         }
 
@@ -88,8 +91,8 @@ public sealed record ManagementCompanyStatsDto(
     int SlaEvaluated = 0);
 
 /// <summary>
-/// The Management Dashboard. <see cref="Overall"/> is exactly the sum of the four <see cref="Companies"/> and <see cref="Unclassified"/> for every count, so the
-/// page reconciles by construction; <see cref="Unclassified"/> holds the tickets with no company (Leasing without a confirmed location, departments with no company).
+/// The Management Dashboard. <see cref="Overall"/> is exactly the sum of the three <see cref="Companies"/> (Tiger Properties, Tasleeh, Leasing) and <see cref="Unclassified"/>
+/// for every count, so the page reconciles by construction; <see cref="Unclassified"/> holds only tickets of a department with no group - never a Leasing (LCS) ticket.
 /// </summary>
 public sealed record ManagementDashboardDto(
     DateOnly DateFrom,

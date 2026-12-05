@@ -149,8 +149,10 @@ public sealed class ManagementDashboardSlaTests : IDisposable
         var byKey = dashboard.Companies.ToDictionary(c => c.CompanyKey);
 
         Assert.Equal((0, 1, 0.0), (byKey["TigerProperties"].SlaMet, byKey["TigerProperties"].SlaEvaluated, byKey["TigerProperties"].SlaCompliancePercent));
-        Assert.Equal((1, 1, 100.0), (byKey["Sabeel"].SlaMet, byKey["Sabeel"].SlaEvaluated, byKey["Sabeel"].SlaCompliancePercent));
-        Assert.Equal((1, 2, 50.0), (byKey["Hermas"].SlaMet, byKey["Hermas"].SlaEvaluated, byKey["Hermas"].SlaCompliancePercent));
+        // Sabeel (1 of 1) and Hermas (1 of 2) are one Leasing group: 2 met of 3 evaluated.
+        Assert.Equal((2, 3, 66.7), (byKey["Leasing"].SlaMet, byKey["Leasing"].SlaEvaluated, byKey["Leasing"].SlaCompliancePercent));
+        Assert.DoesNotContain("Sabeel", byKey.Keys);
+        Assert.DoesNotContain("Hermas", byKey.Keys);
         // Nothing the report would count for Tasleeh (its only breach had no holder), so there is no verdict - not a zero.
         Assert.Equal((0, 0, (double?)null), (byKey["Tasleeh"].SlaMet, byKey["Tasleeh"].SlaEvaluated, byKey["Tasleeh"].SlaCompliancePercent));
         Assert.Equal((1, 1, 100.0), (dashboard.Unclassified.SlaMet, dashboard.Unclassified.SlaEvaluated, dashboard.Unclassified.SlaCompliancePercent));
@@ -163,7 +165,7 @@ public sealed class ManagementDashboardSlaTests : IDisposable
 
         var (dashboard, _) = Both();
 
-        // 3 met of 5 evaluated = 60.0; an average of the companies' percentages (0, 100, 50, 100) would be 62.5.
+        // 3 met of 5 evaluated = 60.0; an average of the groups' percentages (0, 66.7, 100) would be 55.6.
         Assert.Equal(3, dashboard.Overall.SlaMet);
         Assert.Equal(5, dashboard.Overall.SlaEvaluated);
         Assert.Equal(60.0, dashboard.Overall.SlaCompliancePercent);
