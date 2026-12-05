@@ -1,0 +1,14 @@
+@using System.Globalization
+@model (double? Rating, string Id)
+@* Five gold stars in a row (partial star for a fractional score) and the score out of 5; N/A, never 0.0, when there is no eligible review. *@
+@if (Model.Rating is { } rating)
+{
+    <span class="mgmt-rating" data-stat="review" data-rating="@rating.ToString("0.0", CultureInfo.InvariantCulture)">
+        @await Html.PartialAsync("_ManagementStars", (Model.Rating, Model.Id))
+        <span class="mgmt-rating__score">@TigerCS.Web.Pages.ManagementDashboard.IndexModel.Score(rating)<span class="mgmt-rating__max"> / 5</span></span>
+    </span>
+}
+else
+{
+    <span class="mgmt-na" data-stat="review" title="No customer review was recorded for tickets closed in this period.">N/A</span>
+}

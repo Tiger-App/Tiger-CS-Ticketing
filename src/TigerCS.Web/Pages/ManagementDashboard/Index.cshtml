@@ -11,22 +11,36 @@
     var data = Model.Data;
 }
 
-<div class="page mgmt-page">
-    <div class="page-header">
-        <div>
+<div class="page mgmt-page mgmt-exec">
+    @* ---- Compact header: title and period on the left; From / To / Apply and Export Excel on the right. ---- *@
+    <header class="mgmt-head">
+        <div class="mgmt-head__title">
             <h1 class="page-title">Management Dashboard</h1>
             @if (data is not null)
             {
-                <p class="page-subtitle">Tickets by company · @Model.PeriodLabel (UAE time). Open and SLA Breached are the current backlog; Closed and the review figures follow the closure date. Click a number to see its tickets.</p>
+                <p class="mgmt-head__period">@Model.PeriodLabel · UAE time</p>
             }
         </div>
-        <div class="page-header__actions">
-            @if (data is not null)
-            {
-                <a class="btn" id="mgmt-export" href="@Model.ExportHref">Export Excel</a>
-            }
-        </div>
-    </div>
+        @if (data is not null)
+        {
+            <form class="mgmt-filters" method="get" action="/ManagementDashboard" aria-label="Management Dashboard filters">
+                <div class="mgmt-filters__field">
+                    <label class="field-label" for="dateFrom">From</label>
+                    <input class="field-input" type="date" id="dateFrom" name="dateFrom" value="@DateValue(Model.DateFrom ?? data.DateFrom)" />
+                </div>
+                <div class="mgmt-filters__field">
+                    <label class="field-label" for="dateTo">To</label>
+                    <input class="field-input" type="date" id="dateTo" name="dateTo" value="@DateValue(Model.DateTo ?? data.DateTo)" />
+                </div>
+                <button type="submit" class="btn btn-gold btn-sm">Apply</button>
+                @if (Model.HasFilters)
+                {
+                    <a class="btn btn-sm" href="/ManagementDashboard">Clear</a>
+                }
+                <a class="btn btn-sm mgmt-export" id="mgmt-export" href="@Model.ExportHref"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Download)</svg>Export Excel</a>
+            </form>
+        }
+    </header>
 
     @if (data is null)
     {
@@ -42,57 +56,41 @@
     }
     else
     {
-        <form class="filter-bar dash-filters" method="get" action="/ManagementDashboard" aria-label="Management Dashboard filters">
-            <div class="field-group">
-                <label class="field-label" for="dateFrom">From</label>
-                <input class="field-input" type="date" id="dateFrom" name="dateFrom" value="@DateValue(Model.DateFrom ?? data.DateFrom)" />
-            </div>
-            <div class="field-group">
-                <label class="field-label" for="dateTo">To</label>
-                <input class="field-input" type="date" id="dateTo" name="dateTo" value="@DateValue(Model.DateTo ?? data.DateTo)" />
-            </div>
-            <div class="filter-bar__actions">
-                <button type="submit" class="btn btn-gold btn-sm">Apply</button>
-                @if (Model.HasFilters)
-                {
-                    <a class="btn btn-sm" href="/ManagementDashboard">Clear</a>
-                }
-            </div>
-        </form>
-
         @* ---- Overall: every company together. ---- *@
-        <section class="mgmt-overall panel" aria-label="Overall summary" data-mgmt="overall">
-            <div class="mgmt-overall__head">
-                <h2 class="mgmt-overall__title">All Companies</h2>
-                <span class="mgmt-overall__note">@(data.Unclassified.TotalTickets > 0 ? $"Includes {data.Unclassified.TotalTickets.ToString("N0", CultureInfo.InvariantCulture)} not yet assigned to a company" : "Every ticket is assigned to a company")</span>
-            </div>
-            @await Html.PartialAsync("_ManagementStats", new ManagementStatsView(data.Overall, "all", null, Model.TicketsHref))
+        <section class="mgmt-kpis" aria-label="Overall summary" data-mgmt="overall">
+            @await Html.PartialAsync("_ManagementKpiStrip", new ManagementStatsView(data.Overall, "all", null, Model.TicketsHref))
         </section>
 
         @* ---- The four companies, 2 x 2. ---- *@
         <section class="mgmt-company-grid" aria-label="Company summaries">
             @foreach (var company in data.Companies)
             {
-                <article class="mgmt-card panel tone-@company.CompanyKey.ToLowerInvariant()" data-company="@company.CompanyKey" aria-labelledby="mgmt-@company.CompanyKey">
-                    <div class="mgmt-card__head">
-                        <h2 class="mgmt-card__title" id="mgmt-@company.CompanyKey">@company.CompanyName</h2>
-                    </div>
-                    @await Html.PartialAsync("_ManagementStats", new ManagementStatsView(company, company.CompanyKey, company.CompanyKey, Model.TicketsHref))
-                    <div class="mgmt-card__foot">
-                        <a class="btn btn-sm" href="@Model.CompanyHref(company.CompanyKey)">View Company Dashboard</a>
-                    </div>
-                </article>
+                @await Html.PartialAsync("_ManagementCompanyCard", new ManagementStatsView(company, company.CompanyKey, company.CompanyKey, Model.TicketsHref, Model.CompanyHref(company.CompanyKey)))
             }
         </section>
 
-        @* ---- Reconciliation: companies + Unclassified = All Companies. ---- *@
-        <section class="mgmt-unclassified panel" aria-label="Unclassified tickets" data-mgmt="unclassified">
-            <p>
-                <strong>Unclassified:</strong>
-                <a href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">@data.Unclassified.TotalTickets.ToString("N0", CultureInfo.InvariantCulture) tickets</a>
-                have no company yet (a Leasing ticket waiting for its Leasing Location, or a department with no company). They are counted in All Companies and never assigned to a company by guess.
-                <a href="@Model.CompanyHref(ManagementCompanyKeys.Unclassified)">View Unclassified</a>
-            </p>
+        @* ---- Reconciliation: companies + Unclassified = All Companies. A compact, actionable warning while any ticket has no company. ---- *@
+        var unclassified = data.Unclassified.TotalTickets;
+        <section class="mgmt-unclassified @(unclassified > 0 ? "mgmt-unclassified--warn tone-warning" : "mgmt-unclassified--clear tone-success")" aria-label="Unclassified tickets" data-mgmt="unclassified">
+            <span class="mgmt-unclassified__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(unclassified > 0 ? ManagementIcons.Breached : ManagementIcons.Closed)</svg></span>
+            @if (unclassified > 0)
+            {
+                <p class="mgmt-unclassified__text">
+                    <strong><a data-stat="unclassified" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">@IndexModel.Count(unclassified) Unclassified</a> · @IndexModel.Percent(Model.UnclassifiedShare) of received</strong>
+                    <span>have no company yet (a Leasing ticket without its Leasing Location, or a department with none). Counted in All Companies, never assigned by guess.</span>
+                </p>
+                <a class="btn btn-sm mgmt-unclassified__action" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">Review tickets</a>
+                <a class="mgmt-co__details" href="@Model.CompanyHref(ManagementCompanyKeys.Unclassified)">View Details <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Arrow)</svg></a>
+            }
+            else
+            {
+                <p class="mgmt-unclassified__text"><strong data-stat="unclassified">0 Unclassified</strong><span>Every ticket received in the period is assigned to a company.</span></p>
+            }
         </section>
+
+        <p class="mgmt-legend">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Info)</svg>
+            <span><strong>Received</strong> and <strong>Closed</strong> follow the selected period; <strong>Open</strong> and <strong>SLA Breached</strong> are the current backlog. <strong>Closed can exceed Received</strong>: it also counts tickets received before the period. <strong>N/A</strong>: no SLA or review eligible in the period.</span>
+        </p>
     }
 </div>

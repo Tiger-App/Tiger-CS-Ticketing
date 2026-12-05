@@ -1,0 +1,12 @@
+@using System.Globalization
+@model TigerCS.Application.Modules.ManagementDashboard.ManagementCompanyStatsDto
+@* A compact SLA Compliance bar: the share of finalized SLA clock cycles that were met (green) and the rest late (red) - the SLA report's own colours and <progress>
+   element (no inline style: the Content-Security-Policy forbids it). Grey and empty when nothing was evaluated. *@
+@if (Model.SlaCompliancePercent is { } percent)
+{
+    <progress class="mgmt-sla-bar" max="100" value="@percent.ToString("0.##", CultureInfo.InvariantCulture)" aria-label="SLA Compliance @TigerCS.Web.Pages.ManagementDashboard.IndexModel.Percent(percent)">@TigerCS.Web.Pages.ManagementDashboard.IndexModel.Percent(percent)</progress>
+}
+else
+{
+    <span class="mgmt-sla-bar mgmt-sla-bar--na" role="img" aria-label="SLA Compliance not available: no SLA was evaluated in this period"></span>
+}

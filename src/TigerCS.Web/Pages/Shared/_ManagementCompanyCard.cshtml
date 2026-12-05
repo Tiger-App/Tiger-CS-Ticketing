@@ -1,0 +1,65 @@
+@using System.Globalization
+@using TigerCS.Application.Modules.ManagementDashboard
+@using TigerCS.Web.Pages.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.ManagementStatsView
+@{
+    var s = Model.Stats;
+    var key = Model.CompanyKey ?? ManagementCompanyKeys.All;
+    var (accent, mark) = ManagementIcons.Company(key);
+    var breachTone = IndexModel.BreachTone(s.SlaBreachedTickets);
+    var slaText = s.SlaCompliancePercent is null
+        ? "No SLA was evaluated in this period."
+        : $"Met {IndexModel.Count(s.SlaMet)} of {IndexModel.Count(s.SlaEvaluated)} evaluated SLA clock cycles. " + IndexModel.SlaHint;
+}
+<article class="mgmt-co @accent" data-company="@s.CompanyKey" aria-labelledby="mgmt-@s.CompanyKey">
+    <header class="mgmt-co__head">
+        <span class="mgmt-co__mark" aria-hidden="true">@mark</span>
+        <h2 class="mgmt-co__title" id="mgmt-@s.CompanyKey">@s.CompanyName</h2>
+        <a class="mgmt-co__details" href="@Model.DetailsHref" aria-label="View Details of @s.CompanyName">View Details <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Arrow)</svg></a>
+    </header>
+
+    <div class="mgmt-co__figures">
+        <div class="mgmt-co__group mgmt-co__group--period" role="group" aria-label="Selected period">
+            <p class="mgmt-co__caption">Selected period</p>
+            <div class="mgmt-co__pair">
+                <div class="mgmt-fig tone-info">
+                    <a class="mgmt-fig__value" data-stat="total" href="@Model.TicketsHref(key, ManagementMetric.Total)">@IndexModel.Count(s.TotalTickets)</a>
+                    <span class="mgmt-fig__label">Received</span>
+                </div>
+                <div class="mgmt-fig tone-success">
+                    <a class="mgmt-fig__value" data-stat="closed" href="@Model.TicketsHref(key, ManagementMetric.Closed)">@IndexModel.Count(s.ClosedTickets)</a>
+                    <span class="mgmt-fig__label">Closed @if (IndexModel.ClosedExceedsReceived(s)) { <span class="mgmt-info" tabindex="0" role="img" aria-label="@IndexModel.ClosedExceedsReceivedHint" title="@IndexModel.ClosedExceedsReceivedHint" data-closed-exceeds="true"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Info)</svg></span> }</span>
+                </div>
+            </div>
+        </div>
+        <div class="mgmt-co__group mgmt-co__group--backlog" role="group" aria-label="Current backlog">
+            <p class="mgmt-co__caption">Current backlog</p>
+            <div class="mgmt-co__pair">
+                <div class="mgmt-fig tone-progress">
+                    <a class="mgmt-fig__value" data-stat="open" href="@Model.TicketsHref(key, ManagementMetric.Open)">@IndexModel.Count(s.OpenTickets)</a>
+                    <span class="mgmt-fig__label">Open</span>
+                </div>
+                <div class="mgmt-fig tone-@breachTone" data-breach-tone="@breachTone">
+                    <a class="mgmt-fig__value" data-stat="sla-breached" href="@Model.TicketsHref(key, ManagementMetric.SlaBreached)">@IndexModel.Count(s.SlaBreachedTickets)</a>
+                    <span class="mgmt-fig__label">SLA Breached</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mgmt-co__quality">
+        <div class="mgmt-sla" title="@slaText">
+            <div class="mgmt-sla__top">
+                <span class="mgmt-sla__label">SLA Compliance <span class="mgmt-sla__meta">@(s.SlaCompliancePercent is null ? "· none evaluated" : $"· {IndexModel.Count(s.SlaMet)} of {IndexModel.Count(s.SlaEvaluated)} met")</span></span>
+                <span class="mgmt-sla__value @(s.SlaCompliancePercent is null ? "mgmt-na" : "")" data-stat="sla-compliance">@IndexModel.Percent(s.SlaCompliancePercent)</span>
+            </div>
+            @await Html.PartialAsync("_ManagementSlaBar", s)
+        </div>
+        <div class="mgmt-score">
+            <div class="mgmt-sla__top"><span class="mgmt-sla__label">Average Review Score</span></div>
+            @await Html.PartialAsync("_ManagementRating", (s.AverageReviewScore, "mgmt-" + Model.IdPrefix))
+        </div>
+    </div>
+
+    @await Html.PartialAsync("_ManagementClosureRow", Model)
+</article>

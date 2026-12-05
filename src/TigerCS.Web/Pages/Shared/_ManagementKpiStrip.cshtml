@@ -1,0 +1,60 @@
+@using System.Globalization
+@using TigerCS.Application.Modules.ManagementDashboard
+@using TigerCS.Web.Pages.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.ManagementStatsView
+@{
+    var s = Model.Stats;
+    var key = Model.CompanyKey ?? ManagementCompanyKeys.All;
+    var breachTone = IndexModel.BreachTone(s.SlaBreachedTickets);
+    var slaText = s.SlaCompliancePercent is null
+        ? "No SLA was evaluated in this period."
+        : $"Met {IndexModel.Count(s.SlaMet)} of {IndexModel.Count(s.SlaEvaluated)} evaluated SLA clock cycles. " + IndexModel.SlaHint;
+}
+@* The all-companies KPI strip: selected-period figures on the left, the current backlog on the right. *@
+<div class="mgmt-kpis__group mgmt-kpis__group--period" role="group" aria-label="All companies, selected period">
+    <div class="mgmt-kpis__head">
+        <p class="mgmt-kpis__label">All companies · Selected period</p>
+        @await Html.PartialAsync("_ManagementClosureRow", Model)
+    </div>
+    <div class="mgmt-kpis__cards mgmt-kpis__cards--four">
+        <div class="kpi-card kpi-card--icon tone-info">
+            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.Received)</svg></span>
+            <span class="kpi-card__body"><a class="mgmt-kpi__value" data-stat="total" href="@Model.TicketsHref(key, ManagementMetric.Total)">@IndexModel.Count(s.TotalTickets)</a><span>Tickets Received</span></span>
+        </div>
+        <div class="kpi-card kpi-card--icon tone-success">
+            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.Closed)</svg></span>
+            <span class="kpi-card__body">
+                <a class="mgmt-kpi__value" data-stat="closed" href="@Model.TicketsHref(key, ManagementMetric.Closed)">@IndexModel.Count(s.ClosedTickets)</a>
+                <span>Tickets Closed @if (IndexModel.ClosedExceedsReceived(s)) { <span class="mgmt-info" tabindex="0" role="img" aria-label="@IndexModel.ClosedExceedsReceivedHint" title="@IndexModel.ClosedExceedsReceivedHint" data-closed-exceeds="true"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Info)</svg></span> }</span>
+            </span>
+        </div>
+        <div class="kpi-card kpi-card--icon tone-info @(s.SlaCompliancePercent is null ? "tone-neutral" : "")" title="@slaText">
+            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.SlaCompliance)</svg></span>
+            <span class="kpi-card__body">
+                <span class="mgmt-kpi__value @(s.SlaCompliancePercent is null ? "mgmt-kpi__value--na" : "")" data-stat="sla-compliance">@IndexModel.Percent(s.SlaCompliancePercent)</span>
+                <span>SLA Compliance</span>
+                @await Html.PartialAsync("_ManagementSlaBar", s)
+            </span>
+        </div>
+        <div class="kpi-card kpi-card--icon tone-brand">
+            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.Star)</svg></span>
+            <span class="kpi-card__body">
+                @await Html.PartialAsync("_ManagementRating", (s.AverageReviewScore, "mgmt-" + Model.IdPrefix))
+                <span>Average Review Score</span>
+            </span>
+        </div>
+    </div>
+</div>
+<div class="mgmt-kpis__group mgmt-kpis__group--backlog" role="group" aria-label="All companies, current backlog">
+    <p class="mgmt-kpis__label">All companies · Current backlog <span class="mgmt-kpis__label-note">not limited to the period</span></p>
+    <div class="mgmt-kpis__cards mgmt-kpis__cards--two">
+        <div class="kpi-card kpi-card--icon tone-progress">
+            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.Open)</svg></span>
+            <span class="kpi-card__body"><a class="mgmt-kpi__value" data-stat="open" href="@Model.TicketsHref(key, ManagementMetric.Open)">@IndexModel.Count(s.OpenTickets)</a><span>Open Tickets</span></span>
+        </div>
+        <div class="kpi-card kpi-card--icon tone-@breachTone" data-breach-tone="@breachTone">
+            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(s.SlaBreachedTickets > 0 ? ManagementIcons.Breached : ManagementIcons.BreachedNone)</svg></span>
+            <span class="kpi-card__body"><a class="mgmt-kpi__value" data-stat="sla-breached" href="@Model.TicketsHref(key, ManagementMetric.SlaBreached)">@IndexModel.Count(s.SlaBreachedTickets)</a><span>SLA Breached</span></span>
+        </div>
+    </div>
+</div>
