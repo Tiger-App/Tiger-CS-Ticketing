@@ -128,7 +128,7 @@ public class Ticket
         return true;
     }
     /// <summary>
-    /// The group company (Tiger Properties, Tasleeh, Sabeel, Hermas) - <b>null while the ticket is Unclassified</b> (a Leasing ticket whose location is not
+    /// The group company (Tiger Properties, Tasleeh, Sabeel, Hirmas) - <b>null while the ticket is Unclassified</b> (a Leasing ticket whose location is not
     /// confirmed yet, a ticket from a department with no company, or a historical Leasing ticket). Decided by <see cref="TicketCompanyRules"/> from the
     /// department the ticket is created in (and, for Leasing, the confirmed Leasing Location) and persisted here, so reporting never has to re-derive it.
     /// A department transfer never touches it: the ticket keeps the company it was given.

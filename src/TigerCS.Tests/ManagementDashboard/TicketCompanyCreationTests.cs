@@ -83,8 +83,8 @@ public class TicketCompanyCreationTests
 
     [Theory]
     [InlineData("Sharjah", "Sabeel")]
-    [InlineData("Dubai", "Hermas")]
-    public async Task ManualTicket_ForLeasing_GetsSabeelOrHermas_AndPersistsIt(string location, string company)
+    [InlineData("Dubai", "Hirmas")]
+    public async Task ManualTicket_ForLeasing_GetsSabeelOrHirmas_AndPersistsIt(string location, string company)
     {
         var (f, categoryId, intake, agent) = await ArrangeAsync("LCS");
 
@@ -93,7 +93,7 @@ public class TicketCompanyCreationTests
         Assert.Equal(TicketCreationOutcome.Success, result.Outcome);
         Assert.Equal(company, result.Response!.Company);
         Assert.Equal(location, result.Response.LeasingLocation);
-        Assert.Equal(Enum.Parse<TicketCompany>(company), Assert.Single(f.Tickets.All).Company);
+        Assert.Equal(location == "Sharjah" ? TicketCompany.Sabeel : TicketCompany.Hermas, Assert.Single(f.Tickets.All).Company);
     }
 
     [Theory]

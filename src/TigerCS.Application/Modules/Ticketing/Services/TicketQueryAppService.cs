@@ -315,7 +315,7 @@ public sealed class TicketQueryAppService(
             }
         }
 
-        // Whether a Leasing Location applies to this ticket (it is, or was raised in, Leasing Customer Services, and its company is Unclassified or Sabeel/Hermas): the
+        // Whether a Leasing Location applies to this ticket (it is, or was raised in, Leasing Customer Services, and its company is Unclassified or Sabeel/Hirmas): the
         // same rule "Set Leasing Location" enforces, so the page offers the action exactly where the API would accept it.
         if (departmentRepository is not null && ticket.TicketStatus != TicketStatus.Closed)
         {

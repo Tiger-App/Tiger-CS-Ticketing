@@ -24,7 +24,7 @@ public enum LeasingLocation : byte
 /// <list type="bullet">
 /// <item><description>Customer Services (<c>CS</c>) and Collections (<c>COL</c>) → Tiger Properties.</description></item>
 /// <item><description>Facilities Management (<c>FM</c>, the Maintenance business) → Tasleeh.</description></item>
-/// <item><description>Leasing Customer Services (<c>LCS</c>): Sharjah → Sabeel, Dubai → Hermas, by the Leasing Location chosen on the ticket.</description></item>
+/// <item><description>Leasing Customer Services (<c>LCS</c>): Sharjah → Sabeel, Dubai → Hirmas, by the Leasing Location chosen on the ticket.</description></item>
 /// <item><description>Any other department has no company: the ticket stays Unclassified rather than being given a wrong one.</description></item>
 /// </list>
 /// </summary>
@@ -79,7 +79,7 @@ public static class TicketCompanyRules
         TicketCompany.TigerProperties => "Tiger Properties",
         TicketCompany.Tasleeh => "Tasleeh",
         TicketCompany.Sabeel => "Sabeel",
-        TicketCompany.Hermas => "Hermas",
+        TicketCompany.Hermas => "Hirmas",
         _ => company.ToString()
     };
 

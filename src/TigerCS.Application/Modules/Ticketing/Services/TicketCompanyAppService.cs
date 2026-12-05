@@ -16,7 +16,7 @@ namespace TigerCS.Application.Modules.Ticketing.Services;
 /// <remarks>
 /// Authorized: the cross-department supervisory roles (CS Supervisor, CS Manager, General Manager; System Administrator through the central override) and a
 /// Department Head of the ticket's current department. Only a ticket that is, or was raised in, Leasing Customer Services takes a location, and only an
-/// Unclassified or Sabeel / Hermas ticket (a Tiger Properties or Tasleeh company is never rewritten here).
+/// Unclassified or Sabeel / Hirmas ticket (a Tiger Properties or Tasleeh company is never rewritten here).
 /// </remarks>
 public sealed class TicketCompanyAppService(
     ITicketRepository ticketRepository,
@@ -26,7 +26,7 @@ public sealed class TicketCompanyAppService(
     IAuditEntryWriter auditWriter)
 {
     /// <summary>
-    /// A Leasing Location applies to a ticket raised in, or now held by, Leasing Customer Services whose company is Unclassified or Sabeel / Hermas. A Tiger Properties or
+    /// A Leasing Location applies to a ticket raised in, or now held by, Leasing Customer Services whose company is Unclassified or Sabeel / Hirmas. A Tiger Properties or
     /// Tasleeh ticket, and a ticket that never belonged to Leasing, takes none. One rule for the action and for the page that offers it.
     /// </summary>
     public static bool IsLeasingLocationApplicable(Ticket ticket, string? originatingDepartmentCode, string? currentDepartmentCode) =>
@@ -65,7 +65,7 @@ public sealed class TicketCompanyAppService(
             return TicketMutationResult.Failure(TicketMutationOutcome.TicketClosed);
         }
 
-        // Only a Leasing ticket: raised in, or currently held by, Leasing Customer Services; and only an Unclassified or Sabeel/Hermas company.
+        // Only a Leasing ticket: raised in, or currently held by, Leasing Customer Services; and only an Unclassified or Sabeel/Hirmas company.
         var origin = await departmentRepository.GetByIdAsync(ticket.OriginatingDepartmentId, cancellationToken);
         var current = ticket.CurrentDepartmentId == ticket.OriginatingDepartmentId
             ? origin

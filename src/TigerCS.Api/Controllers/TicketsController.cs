@@ -434,7 +434,7 @@ public class TicketsController(
         return ToActionResult(result);
     }
 
-    /// <summary>Confirm a Leasing ticket's location (Sharjah / Dubai), which decides its company (Sabeel / Hermas).</summary>
+    /// <summary>Confirm a Leasing ticket's location (Sharjah / Dubai), which decides its company (Sabeel / Hirmas).</summary>
     /// <remarks>
     /// For a Leasing Customer Services ticket that arrived without a location (automated intake) or a historical one that is still Unclassified. The company is
     /// derived and read-only; this is the one way to set it by hand. CS Supervisor, CS Manager, General Manager, System Administrator, or the Department Head
@@ -1461,7 +1461,7 @@ public class TicketsController(
         TicketMutationOutcome.CompanyNotApplicable => Problem(
             type: "https://tigercs.internal/problems/company-not-applicable",
             title: "Leasing Location does not apply",
-            detail: "Only Leasing Customer Services tickets (without a company, or with Sabeel / Hermas) take a Leasing Location.",
+            detail: "Only Leasing Customer Services tickets (without a company, or with Sabeel / Hirmas) take a Leasing Location.",
             statusCode: StatusCodes.Status422UnprocessableEntity),
 
         TicketMutationOutcome.DefaultClassificationNotConfigured => Problem(

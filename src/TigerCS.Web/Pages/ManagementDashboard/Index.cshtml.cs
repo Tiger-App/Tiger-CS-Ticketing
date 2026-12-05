@@ -42,7 +42,7 @@ public static class ManagementIcons
 }
 
 /// <summary>
-/// The Management Dashboard: an overall summary and three compact group summaries (Tiger Properties, Tasleeh, Leasing - Sabeel and Hermas are not reported separately) over one UAE date range. Every figure comes from the Api, which has already
+/// The Management Dashboard: an overall summary and three compact group summaries (Tiger Properties, Tasleeh, Leasing - Sabeel and Hirmas are not reported separately) over one UAE date range. Every figure comes from the Api, which has already
 /// refused any caller outside CS Manager / General Manager / Chairman-CEO / System Administrator; this page only lays it out. The existing operational
 /// Dashboard is untouched.
 /// </summary>

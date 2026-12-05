@@ -61,7 +61,7 @@
             @await Html.PartialAsync("_ManagementKpiStrip", new ManagementStatsView(data.Overall, "all", null, Model.TicketsHref))
         </section>
 
-        @* ---- The three groups: Tiger Properties, Tasleeh, Leasing (Sabeel & Hermas). ---- *@
+        @* ---- The three groups: Tiger Properties, Tasleeh, Leasing (Sabeel & Hirmas). ---- *@
         <section class="mgmt-company-grid" aria-label="Company group summaries">
             @foreach (var company in data.Companies)
             {
@@ -77,7 +77,7 @@
             {
                 <p class="mgmt-unclassified__text">
                     <strong><a data-stat="unclassified" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">@IndexModel.Count(unclassified) Unclassified</a> · @IndexModel.Percent(Model.UnclassifiedShare) of received</strong>
-                    <span>belong to a department with no company group. Counted in All Companies, never assigned by guess. Leasing (LCS) tickets are never listed here.</span>
+                    <span>have a missing or unknown department, so no company group. Counted in All Companies, never assigned by guess. Leasing (LCS) tickets are never listed here.</span>
                 </p>
                 <a class="btn btn-sm mgmt-unclassified__action" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">Review tickets</a>
                 <a class="mgmt-co__details" href="@Model.CompanyHref(ManagementCompanyKeys.Unclassified)">View Details <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Arrow)</svg></a>

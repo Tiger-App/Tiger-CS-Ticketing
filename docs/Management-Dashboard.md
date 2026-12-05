@@ -1,6 +1,6 @@
 # Management Dashboard and ticket company
 
-A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Collections Campaigns are untouched) summarising tickets by three reporting groups: **Tiger Properties**, **Tasleeh** and **Leasing (Sabeel & Hermas)**.
+A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Collections Campaigns are untouched) summarising tickets by three reporting groups: **Tiger Properties**, **Tasleeh** and **Leasing (Sabeel & Hirmas)**.
 
 ## Who can use it
 
@@ -9,34 +9,34 @@ Enforced on the API (`ManagementDashboard` policy on `api/management-dashboard/*
 
 ## Reporting groups (what the dashboard shows)
 
-Sabeel and Hermas cannot yet be separated reliably, so the dashboard has **three** cards and no Sabeel, Hermas or Pending Location card:
+Sabeel and Hirmas cannot yet be separated reliably, so the dashboard has **three** cards and no Sabeel, Hirmas or Pending Location card:
 
 | Group (key) | Tickets |
 |---|---|
-| Tiger Properties (`TigerProperties`) | CS and COL tickets (saved company Tiger Properties) |
-| Tasleeh (`Tasleeh`) | FM tickets (saved company Tasleeh) |
-| Leasing (Sabeel & Hermas) (`Leasing`) | **every LCS ticket**, historical and new |
-| Unclassified (`Unclassified`) | a department with no group only - **never an LCS ticket** |
+| Tiger Properties (`TigerProperties`) | CS, COL, REG, HO, CC and ACC tickets |
+| Tasleeh (`Tasleeh`) | FM tickets |
+| Leasing (Sabeel & Hirmas) (`Leasing`) | **every LCS ticket**, historical and new |
+| Unclassified (`Unclassified`) | a ticket with a missing or unknown department only - all eight existing departments are covered, and **never an LCS ticket** |
 
-Grouping uses the ticket's **current department only** (`CS` + `COL` → Tiger Properties, `FM` → Tasleeh, `LCS` → Leasing). `Tickets.Company` and the Leasing Location are **not** consulted, so historical and new tickets group identically, and a transferred ticket follows its current department. Any other department is Unclassified.
+Grouping uses the ticket's **current department only** (`CS`, `COL`, `REG`, `HO`, `CC`, `ACC` → Tiger Properties; `FM` → Tasleeh; `LCS` → Leasing (Sabeel & Hirmas)). `Tickets.Company` and the Leasing Location are **not** consulted, so historical and new tickets group identically, and a transferred ticket follows its current department. Only a missing or unknown department is Unclassified.
 
-The grouping is **derived at read time** (`ManagementGroupRules`, mirrored in SQL by `ManagementGrouping.InGroup`): nothing new is stored, **no migration**, and `Tickets.Company` / the Leasing Location are untouched. No historical ticket needs to be classified by hand. The same grouping drives every KPI, the overall row, SLA Compliance, the company detail (`/ManagementDashboard/Company/Leasing`), the drill-downs (`company=Leasing`) and the Excel export (rows: the three groups, Unclassified, All Companies), so All Companies = the three groups + Unclassified for every figure. `Sabeel` / `Hermas` are no longer valid company keys (422 / not found).
+The grouping is **derived at read time** (`ManagementGroupRules`, mirrored in SQL by `ManagementGrouping.InGroup`): nothing new is stored, **no migration**, and `Tickets.Company` / the Leasing Location are untouched. No historical ticket needs to be classified by hand. The same grouping drives every KPI, the overall row, SLA Compliance, the company detail (`/ManagementDashboard/Company/Leasing`), the drill-downs (`company=Leasing`) and the Excel export (rows: the three groups, Unclassified, All Companies), so All Companies = the three groups + Unclassified for every figure. `Sabeel` / `Hirmas` are no longer valid company keys (422 / not found).
 
 ## Company classification (persisted data, unchanged)
 
-Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties, 2 Tasleeh, 3 Sabeel, 4 Hermas, NULL Unclassified). Rules live in `TicketCompanyRules`; no CRM project, property or residence data is used.
+Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties, 2 Tasleeh, 3 Sabeel, 4 Hirmas, NULL Unclassified). Rules live in `TicketCompanyRules`; no CRM project, property or residence data is used.
 
 | Department (code) | Company |
 |---|---|
 | Customer Service (`CS`), Collections (`COL`) | Tiger Properties |
 | Facilities Management (`FM`) | Tasleeh |
-| Leasing Customer Services (`LCS`) | Leasing Location **Sharjah → Sabeel**, **Dubai → Hermas** |
+| Leasing Customer Services (`LCS`) | Leasing Location **Sharjah → Sabeel**, **Dubai → Hirmas** |
 | any other department | Unclassified (never guessed) |
 
 * **Creation** (manual wizard, `POST /api/tickets`, Genesys, Queueing): `CreateTicketRequestDto.LeasingLocation`. Mandatory for people and the API when the ticket is for Leasing (422 `leasing-location-required` / `-invalid`), rejected for other departments. Automated intake may omit it: the ticket is created without a company; an automated Leasing ticket with no usable location also takes the default (General) classification so it waits in the reclassification flow.
 * **The wizard** shows the Leasing Location select only for Leasing Customer Services (required, server re-validated) and a read-only Company field. Ticket Details shows the company read-only.
 * **Classification** (`POST /api/tickets/{id}/classification`, optional `leasingLocation`): a ticket with no company gets the company of the department it ends up in; one that ends in Leasing needs the location. A company already assigned is never changed.
-* **Manual option** (`POST /api/tickets/{id}/leasing-location`): CS Supervisor, CS Manager, General Manager, System Administrator, or a Department Head of the ticket's department. Sets Unclassified/Sabeel/Hermas only (never Tiger Properties or Tasleeh); audited as `SetLeasingLocation`.
+* **Manual option** (`POST /api/tickets/{id}/leasing-location`): CS Supervisor, CS Manager, General Manager, System Administrator, or a Department Head of the ticket's department. Sets Unclassified/Sabeel/Hirmas only (never Tiger Properties or Tasleeh); audited as `SetLeasingLocation`.
 * **Transfers** never touch `Company`. **Historical tickets**: the migration backfills by *originating* department code (CS/COL → 1, FM → 2); Leasing and every other department stay NULL.
 
 ## Layout (executive redesign)

@@ -66,7 +66,7 @@ public class ManagementDashboardController(ManagementDashboardAppService service
         _ => Problem(
             type: "https://tigercs.internal/problems/management-dashboard-invalid-request",
             title: "Invalid Management Dashboard request",
-            detail: "The company must be TigerProperties, Tasleeh, Leasing (Sabeel and Hermas are reported together as Leasing) or Unclassified, and the metric one of Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi.",
+            detail: "The company must be TigerProperties, Tasleeh, Leasing (Sabeel and Hirmas are reported together as Leasing) or Unclassified, and the metric one of Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi.",
             statusCode: StatusCodes.Status422UnprocessableEntity)
     };
 

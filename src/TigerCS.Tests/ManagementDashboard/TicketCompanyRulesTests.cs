@@ -29,7 +29,7 @@ public class TicketCompanyRulesTests
     [InlineData("sharjah", TicketCompany.Sabeel)]
     [InlineData(" Dubai ", TicketCompany.Hermas)]
     [InlineData("DUBAI", TicketCompany.Hermas)]
-    public void Leasing_LocationDecidesSabeelOrHermas(string location, TicketCompany expected)
+    public void Leasing_LocationDecidesSabeelOrHirmas(string location, TicketCompany expected)
     {
         var (decision, company) = DecideForCreation("LCS", location, automatedIntake: false);
         Assert.Equal(CreationDecision.Assigned, decision);

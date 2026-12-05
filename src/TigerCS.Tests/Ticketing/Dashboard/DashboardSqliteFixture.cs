@@ -82,6 +82,29 @@ public sealed class DashboardSqliteFixture : IDisposable
         return LeasingId;
     }
 
+    /// <summary>A department whose code the Management Dashboard does not know (<c>ZZ</c>), created on first use - the only kind of ticket that is Unclassified. 0 until <see cref="EnsureUnknownDepartment"/> runs.</summary>
+    public int UnknownId { get; private set; }
+    private int _unknownCategoryId;
+
+    public int EnsureUnknownDepartment()
+    {
+        if (UnknownId != 0)
+        {
+            return UnknownId;
+        }
+
+        using var context = CreateContext();
+        var unknown = new Department("Unmapped Department", "ZZ");
+        context.Departments.Add(unknown);
+        context.SaveChanges();
+        var category = new Category("Other", unknown.DepartmentId);
+        context.Categories.Add(category);
+        context.SaveChanges();
+        UnknownId = unknown.DepartmentId;
+        _unknownCategoryId = category.CategoryId;
+        return UnknownId;
+    }
+
     /// <summary>The Facilities Management (<c>FM</c>) department, created on first use. 0 until <see cref="EnsureFacilitiesDepartment"/> runs.</summary>
     public int FacilitiesId { get; private set; }
     private int _facilitiesCategoryId;
@@ -359,6 +382,7 @@ public sealed class DashboardSqliteFixture : IDisposable
             : departmentId == CollectionsId ? CollectionsCategoryId
             : departmentId == LeasingId && LeasingId != 0 ? _leasingCategoryId
             : departmentId == FacilitiesId && FacilitiesId != 0 ? _facilitiesCategoryId
+            : departmentId == UnknownId && UnknownId != 0 ? _unknownCategoryId
             : RegistrationCategoryId;
 
         var ticketNumber = $"TG-TST-20260910-{sequence:D5}";

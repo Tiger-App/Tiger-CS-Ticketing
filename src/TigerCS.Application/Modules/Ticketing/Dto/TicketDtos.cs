@@ -68,7 +68,7 @@ namespace TigerCS.Application.Modules.Ticketing.Dto;
 /// <param name="AssignToDepartmentQueue">Optional. A CS Agent creating a ticket by hand is made its owner when they are eligible (an active member of the ticket's department) and no assignment rule or setting already decided; <c>true</c> is the agent explicitly choosing the Department Queue instead, and is respected. Ignored for every other caller and for Genesys-created tickets.</param>
 /// <param name="SkipDefaultClassification">Set only by the Genesys ingestion when it is about to classify the new ticket with a validated request type itself: the ticket is then created without the Customer Services / General fallback. Every other caller leaves it null - a ticket with no valid classification is created as Customer Services / General.</param>
 /// <param name="ExternalOrigin">Set only by an integration that owns the ticket's lifecycle (the Queueing System): created unassigned, with the source and external ids recorded, and with no customer acknowledgement. Every other caller leaves it null.</param>
-/// <param name="LeasingLocation">"Sharjah" or "Dubai". <b>Mandatory</b> for a Leasing Customer Services ticket created by a person or the API (422 otherwise); it decides the company (Sharjah → Sabeel, Dubai → Hermas). Rejected for any other department. Automated intake (Genesys / integrations) may omit it: the ticket is created without a company and an authorized person confirms it later.</param>
+/// <param name="LeasingLocation">"Sharjah" or "Dubai". <b>Mandatory</b> for a Leasing Customer Services ticket created by a person or the API (422 otherwise); it decides the company (Sharjah → Sabeel, Dubai → Hirmas). Rejected for any other department. Automated intake (Genesys / integrations) may omit it: the ticket is created without a company and an authorized person confirms it later.</param>
 /// <param name="GenesysContext">Optional (Workflow/Automation phase 2): the Genesys-provided interaction context, persisted verbatim for traceability. Absent for Face-to-Face and every other locally-created interaction.</param>
 public sealed record CreateTicketRequestDto(
     long IntakeRecordId,
@@ -139,7 +139,7 @@ public sealed record ExternalTicketOriginDto(string Source, string ExternalTicke
 /// <param name="ExternalUnitId">The source's own identifier for the selected unit (for PACT, its unitID) — an external identifier only.</param>
 /// <param name="ExternalCustomerName">Ticket-time display snapshot of the verified external customer's name, or null when the source held none.</param>
 /// <param name="ExternalCustomerEmail">Ticket-time display snapshot of the verified external customer's email, or null when the source held none.</param>
-/// <param name="Company">The ticket's company (Tiger Properties, Tasleeh, Sabeel, Hermas), or null while it is Unclassified. Read-only: it is derived, never chosen by an agent.</param>
+/// <param name="Company">The ticket's company (Tiger Properties, Tasleeh, Sabeel, Hirmas), or null while it is Unclassified. Read-only: it is derived, never chosen by an agent.</param>
 /// <param name="LeasingLocation">Sharjah or Dubai for a Leasing company ticket, otherwise null.</param>
 public sealed record TicketResponseDto(
     long TicketId,

@@ -37,10 +37,10 @@ public class ManagementDashboardWebTests
         var xml = Sheet(Workbook.Write(data));
 
         foreach (var header in Workbook.Headers) Assert.Contains(header, xml);
-        foreach (var name in new[] { "Tiger Properties", "Tasleeh", "Leasing (Sabeel &amp; Hermas)", "Unclassified", "All Companies" }) Assert.Contains(name, xml);
-        // Sabeel and Hermas are never exported as rows of their own.
+        foreach (var name in new[] { "Tiger Properties", "Tasleeh", "Leasing (Sabeel &amp; Hirmas)", "Unclassified", "All Companies" }) Assert.Contains(name, xml);
+        // Sabeel and Hirmas are never exported as rows of their own.
         Assert.DoesNotContain(">Sabeel<", xml);
-        Assert.DoesNotContain(">Hermas<", xml);
+        Assert.DoesNotContain(">Hirmas<", xml);
         Assert.Equal(5, Workbook.Rows(data).Count);
         Assert.Contains("2026-09-01 to 2026-09-10", xml);
         Assert.Equal(20, data.Overall.TotalTickets);
