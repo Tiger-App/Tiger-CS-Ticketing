@@ -42,6 +42,9 @@ public static class PolicyNames
     /// <summary>Read access to reports: CS Manager, General Manager, Chairman/CEO.</summary>
     public const string ReportsRead = "ReportsRead";
 
+    /// <summary>The Management Dashboard: CS Manager, General Manager, Chairman/CEO (and System Administrator through the central override). Role-only.</summary>
+    public const string ManagementDashboard = "ManagementDashboard";
+
     /// <summary>System Administrator only.</summary>
     public const string SystemAdministrator = "SystemAdministrator";
 

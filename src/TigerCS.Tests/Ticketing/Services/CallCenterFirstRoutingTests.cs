@@ -108,7 +108,9 @@ public class CallCenterFirstRoutingTests
                 creator,
                 new CreateTicketRequestDto(
                     intake.IntakeRecordId, null, null, category.CategoryId, (byte)PriorityLevel.High, "AC not cooling",
-                    GenesysContext: genesys, AssignToDepartmentQueue: queue),
+                    GenesysContext: genesys, AssignToDepartmentQueue: queue,
+                    // Leasing Customer Services tickets need a Leasing Location (it decides the company); the routing under test is the same either way.
+                    LeasingLocation: string.Equals(categoryDepartment.Code, "LCS", StringComparison.OrdinalIgnoreCase) ? "Sharjah" : null),
                 callerRoles: roles ?? [Roles.CsAgent]);
         }
     }

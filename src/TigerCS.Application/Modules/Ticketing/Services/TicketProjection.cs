@@ -45,6 +45,8 @@ public static class TicketProjection
             ticket.ExternalCustomerId,
             ticket.ExternalUnitId,
             ticket.ExternalCustomerName,
-            ticket.ExternalCustomerEmail);
+            ticket.ExternalCustomerEmail,
+            ticket.Company is { } company ? TicketCompanyRules.DisplayName(company) : null,
+            TicketCompanyRules.ToLeasingLocation(ticket.Company)?.ToString());
     }
 }

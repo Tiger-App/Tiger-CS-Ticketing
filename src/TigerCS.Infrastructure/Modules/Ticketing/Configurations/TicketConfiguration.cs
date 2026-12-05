@@ -106,6 +106,10 @@ public class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         builder.Property(t => t.OriginalAgentWorkflowEnabled).IsRequired().HasDefaultValue(false);
         builder.Ignore(t => t.ActiveOriginalHumanAgentId);
 
+        // The group company (TicketCompany, stored as its tinyint value): null = Unclassified. Assigned by TicketCompanyRules at creation / classification, never by a transfer.
+        builder.Property(t => t.Company);
+        builder.HasIndex(t => t.Company, "IX_Tickets_Company");
+
         builder.HasOne<Department>()
             .WithMany()
             .HasForeignKey(t => t.OriginatingDepartmentId)

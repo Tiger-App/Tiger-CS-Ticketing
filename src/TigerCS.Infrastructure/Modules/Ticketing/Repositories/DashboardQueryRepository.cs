@@ -37,6 +37,14 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
             inactivityReopenCutoffUtc: TicketQueryFilters.InactivityReopenCutoff(reopenPolicy, clock), includeGenesysIntake: query.IncludeGenesysIntake);
 
         var closureBase = scoped;
+        if (query.CompanyFilter is { } companyFilter)
+        {
+            // Management Dashboard company detail only; null for the operational Dashboard, so its queries are unchanged.
+            var company = companyFilter.Company;
+            scoped = scoped.Where(t => t.Company == company);
+            closureBase = closureBase.Where(t => t.Company == company);
+        }
+
         if (query.DepartmentId is { } departmentFilterId)
         {
             scoped = scoped.Where(t => t.CurrentDepartmentId == departmentFilterId);

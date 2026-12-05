@@ -154,6 +154,9 @@ public sealed record TicketListResultDto(IReadOnlyList<TicketSummaryDto> Items, 
 /// <param name="QueueingServiceName">Queue tickets only: the Queueing System's own service name, exactly as it sent it. Null when the creating event carried none (the ticket type id is shown instead). The ticket's TigerCS request type is only an internal classification.</param>
 /// <param name="QueueingTicketTypeId">Queue tickets only: the Queueing System's ticket type id, preserved from the creating event.</param>
 /// <param name="QueueingCompanyId">Queue tickets only: the Queueing System's company id, preserved from the creating event.</param>
+/// <param name="Company">The ticket's company (Tiger Properties, Tasleeh, Sabeel, Hermas), or null while Unclassified. Read-only.</param>
+/// <param name="LeasingLocation">Sharjah or Dubai for a Sabeel / Hermas ticket, otherwise null.</param>
+/// <param name="LeasingLocationApplicable">True when the ticket is (or was raised in) Leasing Customer Services and its company is Unclassified or Sabeel / Hermas, so a Leasing Location can be confirmed on it.</param>
 /// <param name="IsDefaultClassification">True when the ticket carries the approved default classification (Customer Services / General / General) - read from the stored category and request type, never inferred from a name. The UI shows "Customer Services / General" and keeps Reclassify available.</param>
 /// <param name="CanCorrectClassification">True when the caller is the CS Agent this ticket is assigned to and it is not closed: they may review and correct its Department, Category and Request Type through the classification action (the owner, SLA, status and history are preserved).</param>
 /// <param name="IsClassified">False while the ticket has no Category yet — an inquiry captured before anyone read the request. The UI shows "Unclassified" and offers the classify action rather than rendering a missing category.</param>
@@ -246,7 +249,10 @@ public sealed record TicketDetailDto(
     string? IntegrationSource = null,
     string? QueueingServiceName = null,
     string? QueueingTicketTypeId = null,
-    string? QueueingCompanyId = null);
+    string? QueueingCompanyId = null,
+    string? Company = null,
+    string? LeasingLocation = null,
+    bool LeasingLocationApplicable = false);
 
 public enum TicketQueryOutcome
 {
@@ -405,6 +411,15 @@ public enum TicketMutationOutcome
 
     /// <summary>Classification: the selected priority does not exist.</summary>
     PriorityNotFound,
+
+    /// <summary>The ticket has no company and is a Leasing Customer Services ticket: a Leasing Location (Sharjah or Dubai) is mandatory to classify it.</summary>
+    LeasingLocationRequired,
+
+    /// <summary>The Leasing Location is not Sharjah or Dubai.</summary>
+    LeasingLocationInvalid,
+
+    /// <summary>Set Leasing Location: the ticket is not a Leasing ticket, or its company is not a Leasing company, so the location does not apply.</summary>
+    CompanyNotApplicable,
 
     /// <summary>Take Ownership: somebody already owns the ticket (another agent may have just taken it). Never taken over - 409.</summary>
     TicketAlreadyOwned,

@@ -54,6 +54,7 @@ namespace TigerCS.Application.Modules.Ticketing.Abstractions;
 /// <param name="CreatedOnlyScope">The Genesys integration account: with <paramref name="AgentScopeEmployeeId"/>, only tickets that employee created.</param>
 /// <param name="IncludeGenesysIntake">An eligible Call Center CS Agent: also include the unassigned Genesys-originated tickets of the CS intake / classification queue (<c>TicketQueryFilters.GenesysIntake</c>).</param>
 /// <param name="ClosedAssigneeEmployeeId">Server-resolved from the authenticated caller, never client-supplied: when set (an employee, not a manager), the four closure KPIs count only Closed tickets assigned to this employee (current owner, or the last assignee of a Closed ticket).</param>
+/// <param name="CompanyFilter">Set only by the Management Dashboard's company detail: narrows every count to one company (or to the Unclassified tickets). Null for the operational Dashboard, which is unaffected.</param>
 /// <param name="OwnerVisibilityEmployeeId">The caller: a department-scoped viewer additionally sees every ticket currently assigned to them, whatever department it is in now. Never client-supplied.</param>
 public sealed record DashboardOverviewQuery(
     IReadOnlyCollection<int>? ScopeDepartmentIds,
@@ -76,7 +77,11 @@ public sealed record DashboardOverviewQuery(
     bool CreatedOnlyScope = false,
     Guid? OwnerVisibilityEmployeeId = null,
     bool IncludeGenesysIntake = false,
-    Guid? ClosedAssigneeEmployeeId = null);
+    Guid? ClosedAssigneeEmployeeId = null,
+    ManagementCompanyFilter? CompanyFilter = null);
+
+/// <summary>Narrows a dashboard read to one company, or - when <see cref="Company"/> is null - to the tickets that have no company (Unclassified).</summary>
+public sealed record ManagementCompanyFilter(TicketCompany? Company);
 
 /// <summary>One aggregated row: a dimension value (null key = the value is not recorded on the ticket, e.g. no originating channel, no request type, Unclassified priority) with its display label and count. <paramref name="Code"/> is the stable master-data code where the dimension has one (channels), so the UI can pick a glyph without comparing names.</summary>
 public sealed record DashboardCountRow<TKey>(TKey? Key, string Label, int Count, string? Code = null) where TKey : struct;

@@ -234,6 +234,21 @@ public sealed class TicketCreationAppService(
         var priority = routing.Priority;
         var department = routing.Department!;
 
+        // Company (Management Dashboard): decided here from the department the ticket is created in and, for Leasing Customer Services, the mandatory
+        // Leasing Location - validated server-side whatever the caller (UI, API, Genesys). Automated intake (Genesys / integrations) may not know the
+        // location yet: the ticket is then created WITHOUT a company and waits, Unclassified, until an authorized person confirms it.
+        var automatedIntake = request.GenesysContext is not null || request.ExternalOrigin is not null;
+        var (companyDecision, company) = TicketCompanyRules.DecideForCreation(department.Code, request.LeasingLocation, automatedIntake);
+        switch (companyDecision)
+        {
+            case TicketCompanyRules.CreationDecision.LocationRequired:
+                return TicketCreationResult.Failure(TicketCreationOutcome.LeasingLocationRequired);
+            case TicketCompanyRules.CreationDecision.LocationInvalid:
+                return TicketCreationResult.Failure(TicketCreationOutcome.LeasingLocationInvalid);
+            case TicketCompanyRules.CreationDecision.LocationNotApplicable:
+                return TicketCreationResult.Failure(TicketCreationOutcome.LeasingLocationNotApplicable);
+        }
+
         // Workflow/Automation phase 2 - optional request-type classification.
         // When supplied it must be an active request type of the department
         // the ticket routes to (request types are never offered across
@@ -363,6 +378,11 @@ public sealed class TicketCreationAppService(
             {
                 ticket.ClassifyRequestType(requestType.RequestTypeId);
                 ticket.PinWorkflowVersion(workflowVersion.WorkflowTemplateId);
+            }
+
+            if (company is { } assignedCompany)
+            {
+                ticket.SetCompanyIfUnset(assignedCompany);
             }
 
             ticket.RecordCreator(callerEmployeeId);
@@ -715,6 +735,7 @@ public sealed class TicketCreationAppService(
         }
 
         string? reason = null;
+        int? leasingDepartmentId = null;
         if (request.CategoryId is not { } categoryId)
         {
             reason = request.RequestTypeId is null
@@ -744,6 +765,15 @@ public sealed class TicketCreationAppService(
                 {
                     reason = $"category {categoryId} contradicts the department the intake named";
                 }
+                else if (TicketCompanyRules.IsLeasingDepartment(categoryDepartment.Code)
+                    && (request.GenesysContext is not null || request.ExternalOrigin is not null)
+                    && !(TicketCompanyRules.TryParseLeasingLocation(request.LeasingLocation, out _)))
+                {
+                    // Leasing without a confirmed location cannot be assigned a company: it takes the default classification so it waits in the
+                    // reclassification queue until an authorized person confirms Sharjah or Dubai.
+                    reason = "a Leasing Customer Services ticket arrived without a Leasing Location (company not confirmed)";
+                    leasingDepartmentId = categoryDepartment.DepartmentId;
+                }
                 else if (request.RequestTypeId is { } requestTypeId)
                 {
                     var rt = await requestTypeRepository.GetByIdAsync(requestTypeId, cancellationToken);
@@ -769,7 +799,8 @@ public sealed class TicketCreationAppService(
         }
 
         // General / General within the department the caller (or AI) named - the request's, else the intake's. Collections is never classified here.
-        var hint = request.DepartmentId ?? intakeDepartmentId;
+        // (A Leasing ticket without a location keeps Leasing as its department: the General is Leasing's own, never another department's.)
+        var hint = leasingDepartmentId ?? request.DepartmentId ?? intakeDepartmentId;
         if (hint is { } hintId && DefaultClassificationService.IsExcluded(await departmentRepository.GetByIdAsync(hintId, cancellationToken)))
         {
             return none;

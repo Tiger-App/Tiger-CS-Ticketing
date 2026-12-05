@@ -42,7 +42,8 @@ public sealed class TicketQueryAppService(
     Microsoft.Extensions.Logging.ILogger<TicketQueryAppService>? logger = null,
     IUserPermissionOverrideRepository? permissionOverrides = null,
     ITicketAssignmentRepository? ticketAssignmentRepository = null,
-    Application.Modules.QueueingIntegration.Abstractions.IQueueingStore? queueingStore = null)
+    Application.Modules.QueueingIntegration.Abstractions.IQueueingStore? queueingStore = null,
+    IDepartmentRepository? departmentRepository = null)
 {
     /// <summary>Whether the caller may use the supervisor escalation-review filter (<c>escalated=true</c>).</summary>
     public static bool CanReviewEscalations(IReadOnlyCollection<string> callerRoles) =>
@@ -312,6 +313,17 @@ public sealed class TicketQueryAppService(
                     QueueingCompanyId = queueLink.CompanyId
                 };
             }
+        }
+
+        // Whether a Leasing Location applies to this ticket (it is, or was raised in, Leasing Customer Services, and its company is Unclassified or Sabeel/Hermas): the
+        // same rule "Set Leasing Location" enforces, so the page offers the action exactly where the API would accept it.
+        if (departmentRepository is not null && ticket.TicketStatus != TicketStatus.Closed)
+        {
+            var origin = await departmentRepository.GetByIdAsync(ticket.OriginatingDepartmentId, cancellationToken);
+            var current = ticket.CurrentDepartmentId == ticket.OriginatingDepartmentId
+                ? origin
+                : await departmentRepository.GetByIdAsync(ticket.CurrentDepartmentId, cancellationToken);
+            detail = detail with { LeasingLocationApplicable = TicketCompanyAppService.IsLeasingLocationApplicable(ticket, origin?.Code, current?.Code) };
         }
 
         if (defaultClassification is not null)
@@ -730,7 +742,9 @@ public sealed class TicketQueryAppService(
         WorkflowTemplateId: ticket.WorkflowTemplateId,
         IsClassified: ticket.IsClassified,
         CreatedByEmployeeId: ticket.CreatedByEmployeeId,
-        ExternalCustomerName: ticket.ExternalCustomerName);
+        ExternalCustomerName: ticket.ExternalCustomerName,
+        Company: ticket.Company is { } company ? TicketCompanyRules.DisplayName(company) : null,
+        LeasingLocation: TicketCompanyRules.ToLeasingLocation(ticket.Company)?.ToString());
 }
 
 /// <summary>The answer to <see cref="TicketQueryAppService.CheckAccessAsync"/>.</summary>

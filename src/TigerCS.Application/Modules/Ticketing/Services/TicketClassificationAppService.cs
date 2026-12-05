@@ -177,6 +177,25 @@ public sealed class TicketClassificationAppService(
 
         var requestTypeDepartmentId = routeToCategoryDepartment ? category.DepartmentId : ticket.CurrentDepartmentId;
 
+        // Company: a ticket that already has one keeps it whatever department it moves to. One without a company is given the one the department it
+        // ends up in decides; a Leasing ticket (Sharjah / Dubai, mandatory) can only be classified once its Leasing Location is confirmed.
+        TicketCompany? companyToAssign = null;
+        if (ticket.Company is null && departmentRepository is not null
+            && await departmentRepository.GetByIdAsync(requestTypeDepartmentId, cancellationToken) is { } companyDepartment)
+        {
+            var (companyDecision, decidedCompany) = TicketCompanyRules.DecideForCreation(companyDepartment.Code, request.LeasingLocation, automatedIntake: false);
+            switch (companyDecision)
+            {
+                case TicketCompanyRules.CreationDecision.LocationRequired:
+                    return TicketMutationResult.Failure(TicketMutationOutcome.LeasingLocationRequired);
+                case TicketCompanyRules.CreationDecision.LocationInvalid:
+                    return TicketMutationResult.Failure(TicketMutationOutcome.LeasingLocationInvalid);
+                case TicketCompanyRules.CreationDecision.Assigned:
+                    companyToAssign = decidedCompany;
+                    break;
+            }
+        }
+
         if (await priorityRepository.GetByIdAsync(request.PriorityId, cancellationToken) is null)
         {
             return TicketMutationResult.Failure(TicketMutationOutcome.PriorityNotFound);
@@ -343,6 +362,11 @@ public sealed class TicketClassificationAppService(
                 }
             }
 
+            if (companyToAssign is { } assignedCompany)
+            {
+                ticket.SetCompanyIfUnset(assignedCompany);
+            }
+
             if (hadRunningPeriod)
             {
                 // The clock is already running from ticket creation and is
@@ -392,7 +416,8 @@ public sealed class TicketClassificationAppService(
                     + (replacingDefault ? $";Default={DefaultClassificationService.DisplayLabel}" : replacing ? ";CorrectedByAssignedCsAgent=true" : string.Empty),
                 afterValue:
                     $"CategoryId={ticket.CategoryId};PriorityId={ticket.PriorityId};"
-                    + $"RequestTypeId={ticket.RequestTypeId?.ToString() ?? "(none)"};SlaState={ticket.SlaState}",
+                    + $"RequestTypeId={ticket.RequestTypeId?.ToString() ?? "(none)"};SlaState={ticket.SlaState}"
+                    + (companyToAssign is { } auditedCompany ? $";Company={TicketCompanyRules.DisplayName(auditedCompany)}" : string.Empty),
                 correlationId, cancellationToken);
 
             await unitOfWork.SaveChangesAsync(cancellationToken);

@@ -97,7 +97,8 @@ public sealed class DashboardAppService(
         Guid callerEmployeeId,
         IReadOnlyCollection<string> callerRoles,
         DashboardOverviewRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ManagementCompanyFilter? companyFilter = null)
     {
         var visibleDepartmentIds = await ticketQueryAppService.ResolveTicketViewDepartmentIdsAsync(
             callerEmployeeId, callerRoles, cancellationToken);
@@ -148,7 +149,8 @@ public sealed class DashboardAppService(
             CreatedOnlyScope: ticketQueryAppService.IsGenesysIntegration(callerEmployeeId, callerRoles),
             OwnerVisibilityEmployeeId: callerEmployeeId,
             IncludeGenesysIntake: await ticketQueryAppService.SeesGenesysIntakeAsync(callerEmployeeId, callerRoles, cancellationToken),
-            ClosedAssigneeEmployeeId: ticketQueryAppService.ResolveClosureAssigneeScope(callerEmployeeId, callerRoles));
+            ClosedAssigneeEmployeeId: ticketQueryAppService.ResolveClosureAssigneeScope(callerEmployeeId, callerRoles),
+            CompanyFilter: companyFilter);
 
         var snapshot = await dashboardQueryRepository.GetOverviewAsync(query, cancellationToken);
 

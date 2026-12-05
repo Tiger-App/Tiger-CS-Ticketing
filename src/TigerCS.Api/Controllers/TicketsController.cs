@@ -41,6 +41,7 @@ public class TicketsController(
     TigerCS.Application.Modules.Ticketing.ActivityTimeline.TicketActivityTimelineAppService ticketActivityTimelineAppService,
     TigerCS.Application.Modules.CustomerReviews.Services.TicketReviewQueryAppService ticketReviewQueryAppService,
     TicketClassificationAppService ticketClassificationAppService,
+    TicketCompanyAppService ticketCompanyAppService,
     TicketClaimAppService ticketClaimAppService,
     TicketAssignmentHistoryAppService ticketAssignmentHistoryAppService,
     CollectionsTransferOptionsAppService collectionsTransferOptionsAppService) : ControllerBase
@@ -429,6 +430,39 @@ public class TicketsController(
         }
 
         var result = await ticketClassificationAppService.ClassifyAsync(
+            employeeId.Value, GetRoles(), ticketId, request, cancellationToken);
+        return ToActionResult(result);
+    }
+
+    /// <summary>Confirm a Leasing ticket's location (Sharjah / Dubai), which decides its company (Sabeel / Hermas).</summary>
+    /// <remarks>
+    /// For a Leasing Customer Services ticket that arrived without a location (automated intake) or a historical one that is still Unclassified. The company is
+    /// derived and read-only; this is the one way to set it by hand. CS Supervisor, CS Manager, General Manager, System Administrator, or the Department Head
+    /// of the ticket's department.
+    /// </remarks>
+    /// <response code="200">The ticket with its company.</response>
+    /// <response code="403">The caller may not set a Leasing Location.</response>
+    /// <response code="404">No such ticket.</response>
+    /// <response code="409">rowVersion did not match.</response>
+    /// <response code="422">The location is not Sharjah or Dubai, the ticket is closed, or it is not a Leasing ticket.</response>
+    [ProducesResponseType<TicketDetailDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    [HttpPost("{ticketId:long}/leasing-location")]
+    [RequirePermission(Permissions.TicketsEdit)]
+    [Tags(OpenApiTags.TicketLifecycle)]
+    public async Task<IActionResult> SetLeasingLocation(
+        long ticketId, [FromBody] SetLeasingLocationRequestDto request, CancellationToken cancellationToken)
+    {
+        var employeeId = GetEmployeeId();
+        if (employeeId is null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await ticketCompanyAppService.SetLeasingLocationAsync(
             employeeId.Value, GetRoles(), ticketId, request, cancellationToken);
         return ToActionResult(result);
     }
@@ -1176,6 +1210,24 @@ public class TicketsController(
             detail: "The selected request type does not belong to the department this ticket routes to.",
             statusCode: StatusCodes.Status422UnprocessableEntity),
 
+        TicketCreationOutcome.LeasingLocationRequired => Problem(
+            type: "https://tigercs.internal/problems/leasing-location-required",
+            title: "Leasing Location required",
+            detail: "A Leasing Customer Services ticket needs a Leasing Location (Sharjah or Dubai); it decides the company.",
+            statusCode: StatusCodes.Status422UnprocessableEntity),
+
+        TicketCreationOutcome.LeasingLocationInvalid => Problem(
+            type: "https://tigercs.internal/problems/leasing-location-invalid",
+            title: "Leasing Location invalid",
+            detail: "The Leasing Location must be Sharjah or Dubai.",
+            statusCode: StatusCodes.Status422UnprocessableEntity),
+
+        TicketCreationOutcome.LeasingLocationNotApplicable => Problem(
+            type: "https://tigercs.internal/problems/leasing-location-not-applicable",
+            title: "Leasing Location not applicable",
+            detail: "The Leasing Location only applies to Leasing Customer Services tickets.",
+            statusCode: StatusCodes.Status422UnprocessableEntity),
+
         TicketCreationOutcome.GenesysConversationIdRequired => Problem(
             type: "https://tigercs.internal/problems/genesys-conversation-id-required",
             title: "Genesys conversation id required",
@@ -1392,6 +1444,24 @@ public class TicketsController(
             type: "https://tigercs.internal/problems/pending-reason-required",
             title: "Pending reason required",
             detail: "Moving a ticket to PendingCustomer requires a PendingReason.",
+            statusCode: StatusCodes.Status422UnprocessableEntity),
+
+        TicketMutationOutcome.LeasingLocationRequired => Problem(
+            type: "https://tigercs.internal/problems/leasing-location-required",
+            title: "Leasing Location required",
+            detail: "This ticket has no company yet. A Leasing Location (Sharjah or Dubai) is required to classify a Leasing Customer Services ticket.",
+            statusCode: StatusCodes.Status422UnprocessableEntity),
+
+        TicketMutationOutcome.LeasingLocationInvalid => Problem(
+            type: "https://tigercs.internal/problems/leasing-location-invalid",
+            title: "Leasing Location invalid",
+            detail: "The Leasing Location must be Sharjah or Dubai.",
+            statusCode: StatusCodes.Status422UnprocessableEntity),
+
+        TicketMutationOutcome.CompanyNotApplicable => Problem(
+            type: "https://tigercs.internal/problems/company-not-applicable",
+            title: "Leasing Location does not apply",
+            detail: "Only Leasing Customer Services tickets (without a company, or with Sabeel / Hermas) take a Leasing Location.",
             statusCode: StatusCodes.Status422UnprocessableEntity),
 
         TicketMutationOutcome.DefaultClassificationNotConfigured => Problem(

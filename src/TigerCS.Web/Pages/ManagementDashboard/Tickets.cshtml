@@ -1,0 +1,78 @@
+@page "/ManagementDashboard/Tickets"
+@using System.Globalization
+@model TigerCS.Web.Pages.ManagementDashboard.TicketsModel
+@{
+    ViewData["Title"] = Model.Title;
+    ViewData["ActiveNav"] = "management";
+    Layout = "_Layout";
+}
+
+<div class="page mgmt-page">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">@Model.Title</h1>
+            @if (Model.Result is not null)
+            {
+                <p class="page-subtitle">@Model.Result.TotalCount.ToString("N0", CultureInfo.InvariantCulture) tickets · @Model.Result.DateFrom.ToString("MMM d", CultureInfo.InvariantCulture) – @Model.Result.DateTo.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) (UAE time)</p>
+            }
+        </div>
+        <div class="page-header__actions"><a class="btn" href="@Model.BackHref">Management Dashboard</a></div>
+    </div>
+
+    @if (Model.Result is null)
+    {
+        <div class="panel">
+            <div class="@(Model.Outcome == ApiOutcome.Forbidden ? "empty-state" : "error-state") report-load-state">
+                @if (Model.Outcome == ApiOutcome.Forbidden)
+                {
+                    <p class="empty-state__title">No permission</p>
+                }
+                <p>@(Model.Outcome switch
+                {
+                    ApiOutcome.Forbidden => "You do not have permission to view the Management Dashboard.",
+                    ApiOutcome.UnprocessableEntity => "That company or figure is not one the Management Dashboard knows.",
+                    _ => "These tickets could not be loaded right now. Try again in a moment."
+                })</p>
+            </div>
+        </div>
+    }
+    else if (Model.Result.Tickets.Count == 0)
+    {
+        <div class="panel"><div class="empty-state"><p>No tickets match this number.</p></div></div>
+    }
+    else
+    {
+        <div class="panel">
+            <div class="table-wrap">
+                <table class="data-table" id="mgmt-tickets">
+                    <thead>
+                        <tr><th>Ticket</th><th>Company</th><th>Department</th><th>Status</th><th>SLA</th><th>Priority</th><th>Request</th><th>Created (UAE)</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var t in Model.Result.Tickets)
+                        {
+                            <tr>
+                                <td><a href="/Tickets/@t.TicketId">@t.TicketNumber</a></td>
+                                <td>@(t.Company == "TigerProperties" ? "Tiger Properties" : t.Company)</td>
+                                <td>@(t.DepartmentName ?? "—")</td>
+                                <td>@TicketDisplay.TicketStatusLabel(t.TicketStatus)</td>
+                                <td>@t.SlaState</td>
+                                <td>@TicketDisplay.PriorityLabel(t.PriorityId)</td>
+                                <td>@t.RequestSummary</td>
+                                <td>@TigerCS.Domain.Common.UaeCalendar.ToUae(t.CreatedAtUtc).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (Model.TotalPages > 1)
+            {
+                <nav class="pager" aria-label="Pages">
+                    @if (Model.PageNumber > 1) { <a class="btn btn-sm" href="@Model.PageHref(Model.PageNumber - 1)">Previous</a> }
+                    <span>Page @Model.PageNumber of @Model.TotalPages</span>
+                    @if (Model.PageNumber < Model.TotalPages) { <a class="btn btn-sm" href="@Model.PageHref(Model.PageNumber + 1)">Next</a> }
+                </nav>
+            }
+        </div>
+    }
+</div>
