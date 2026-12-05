@@ -150,7 +150,7 @@ public class TicketCompanyServicesTests
     }
 
     [Fact]
-    public async Task SetLeasingLocation_ACorrectionBetweenSabeelAndHermas_IsAllowed_AndAudited()
+    public async Task SetLeasingLocation_ACorrectionBetweenSabeelAndHirmas_IsAllowed_AndAudited()
     {
         var f = Create();
         var lcs = f.Departments.AddDepartment("Leasing Customer Services", "LCS");

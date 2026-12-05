@@ -8,7 +8,7 @@ using TigerCS.Infrastructure.Persistence;
 namespace TigerCS.Infrastructure.Modules.ManagementDashboard;
 
 /// <summary>
-/// The Management Dashboard read model: every figure is a SQL-side count grouped by <see cref="ManagementGrouping"/> (the persisted <c>Tickets.Company</c> plus the LCS department; Leasing is one group), built from the same
+/// The Management Dashboard read model: every figure is a SQL-side count grouped by <see cref="ManagementGrouping"/> (by current department only: CS+COL, FM, LCS), built from the same
 /// <see cref="TicketQueryFilters"/> predicates the operational Dashboard uses (<c>Active</c>, <c>LatestClosureBetween</c>, <c>InClosureCategory</c>) and the same
 /// review-of-the-current-cycle rule, so the two dashboards cannot define a figure differently. It reads every ticket: the callers it serves hold cross-department
 /// view, and the application service refuses everyone else before this runs.
@@ -25,7 +25,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         var backlog = tickets.Active();
         var closedInRange = tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc);
         var test = query.ReviewsAreTest;
-        var leasing = await DepartmentGroups.LoadAsync(dbContext, cancellationToken);
+        var leasing = await ManagementGrouping.DepartmentGroupsAsync(dbContext, cancellationToken);
 
         Task<Dictionary<int, int>> Count(IQueryable<Ticket> source) => ManagementGrouping.CountByGroupAsync(source, leasing, cancellationToken);
         var total = await Count(created);
@@ -39,7 +39,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         var ratings = await closedInRange.InClosureCategory(dbContext, TicketClosureCategory.Reviewed, test)
             .Select(t => new
             {
-                t.Company, t.OriginatingDepartmentId, t.CurrentDepartmentId,
+                t.CurrentDepartmentId,
                 Rating = dbContext.TicketReviews
                     .Where(r => r.TicketId == t.TicketId && r.ReopenCycle == t.ReopenCount && r.IsTest == test)
                     .Select(r => (double?)r.Rating).FirstOrDefault()
@@ -47,7 +47,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             .ToListAsync(cancellationToken);
         var ratingByCompany = ratings
             .Where(r => r.Rating is not null)
-            .GroupBy(r => Key(ManagementGrouping.GroupOf(r.Company, r.OriginatingDepartmentId, r.CurrentDepartmentId, leasing)))
+            .GroupBy(r => Key(ManagementGrouping.GroupOf(r.CurrentDepartmentId, leasing)))
             .ToDictionary(g => g.Key, g => (Sum: g.Sum(x => x.Rating!.Value), Count: g.Count()));
 
         static int Get(Dictionary<int, int> map, int key) => map.GetValueOrDefault(key);
@@ -68,13 +68,13 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         IReadOnlyCollection<long> ticketIds, CancellationToken cancellationToken = default)
     {
         var result = new Dictionary<long, ManagementGroup?>();
-        var leasing = await DepartmentGroups.LoadAsync(dbContext, cancellationToken);
+        var leasing = await ManagementGrouping.DepartmentGroupsAsync(dbContext, cancellationToken);
         foreach (var chunk in ticketIds.Distinct().Chunk(1000))
         {
             var ids = chunk;
             var rows = await dbContext.Tickets.AsNoTracking().Where(t => ids.Contains(t.TicketId))
-                .Select(t => new { t.TicketId, t.Company, t.OriginatingDepartmentId, t.CurrentDepartmentId }).ToListAsync(cancellationToken);
-            foreach (var row in rows) result[row.TicketId] = ManagementGrouping.GroupOf(row.Company, row.OriginatingDepartmentId, row.CurrentDepartmentId, leasing);
+                .Select(t => new { t.TicketId, t.CurrentDepartmentId }).ToListAsync(cancellationToken);
+            foreach (var row in rows) result[row.TicketId] = ManagementGrouping.GroupOf(row.CurrentDepartmentId, leasing);
         }
 
         return result;
@@ -86,7 +86,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         var tickets = dbContext.Tickets.AsNoTracking();
         if (query.Filtered)
         {
-            tickets = tickets.InGroup(await DepartmentGroups.LoadAsync(dbContext, cancellationToken), query.Company);
+            tickets = tickets.InGroup(dbContext, query.Company);
         }
 
         var test = query.ReviewsAreTest;
@@ -102,7 +102,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             _ => tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc)
         };
 
-        var leasing = await DepartmentGroups.LoadAsync(dbContext, cancellationToken);
+        var leasing = await ManagementGrouping.DepartmentGroupsAsync(dbContext, cancellationToken);
         var totalCount = await filtered.CountAsync(cancellationToken);
         var rows = await filtered
             .OrderByDescending(t => t.CreatedAtUtc).ThenByDescending(t => t.TicketId)
@@ -110,12 +110,12 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             .Select(t => new
             {
                 t.TicketId, t.TicketNumber, t.TicketStatus, t.SlaState, t.PriorityId, t.RequestSummary, t.CreatedAtUtc,
-                t.Company, t.OriginatingDepartmentId, t.CurrentDepartmentId,
+                t.CurrentDepartmentId,
                 DepartmentName = dbContext.Departments.Where(d => d.DepartmentId == t.CurrentDepartmentId).Select(d => d.Name).FirstOrDefault()
             })
             .ToListAsync(cancellationToken);
 
         return (rows.Select(r => new ManagementTicketRow(
-            r.TicketId, r.TicketNumber, ManagementGrouping.GroupOf(r.Company, r.OriginatingDepartmentId, r.CurrentDepartmentId, leasing), r.DepartmentName, r.TicketStatus, r.SlaState, r.PriorityId, r.RequestSummary, r.CreatedAtUtc)).ToList(), totalCount);
+            r.TicketId, r.TicketNumber, ManagementGrouping.GroupOf(r.CurrentDepartmentId, leasing), r.DepartmentName, r.TicketStatus, r.SlaState, r.PriorityId, r.RequestSummary, r.CreatedAtUtc)).ToList(), totalCount);
     }
 }

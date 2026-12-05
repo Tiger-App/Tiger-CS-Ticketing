@@ -121,11 +121,11 @@ public sealed class ManagementDashboardPageTests : IDisposable
             Assert.Contains(label, html, StringComparison.Ordinal);
         }
 
-        // Three group cards, each with its own figures; the stars render for a group that has reviews. No Sabeel, Hermas or Pending Location card.
+        // Three group cards, each with its own figures; the stars render for a group that has reviews. No Sabeel, Hirmas or Pending Location card.
         Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(html, "class=\"mgmt-co ").Count);
-        Assert.Contains("Leasing (Sabeel &amp; Hermas)", html, StringComparison.Ordinal);
+        Assert.Contains("Leasing (Sabeel &amp; Hirmas)", html, StringComparison.Ordinal);
         Assert.DoesNotContain("data-company=\"Sabeel\"", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("data-company=\"Hermas\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-company=\"Hirmas\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Pending Location", html, StringComparison.Ordinal);
         Assert.Contains("dash-stars", html, StringComparison.Ordinal);
         Assert.Contains("data-mgmt=\"unclassified\"", html, StringComparison.Ordinal);
@@ -193,7 +193,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("TG-LCS-20260910-0001", html, StringComparison.Ordinal);
-        Assert.Contains("Leasing (Sabeel &amp; Hermas)", html, StringComparison.Ordinal);
+        Assert.Contains("Leasing (Sabeel &amp; Hirmas)", html, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("Leasing (Sabeel &amp; Hermas)", html, StringComparison.Ordinal);
+        Assert.Contains("Leasing (Sabeel &amp; Hirmas)", html, StringComparison.Ordinal);
         Assert.Contains("Volume by Department", html, StringComparison.Ordinal);
         Assert.Contains("Open Backlog Ageing", html, StringComparison.Ordinal);
         Assert.Contains("/ManagementDashboard/Tickets?company=Leasing&amp;metric=Open", html, StringComparison.Ordinal);

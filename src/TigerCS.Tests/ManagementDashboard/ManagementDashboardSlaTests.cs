@@ -38,8 +38,15 @@ public sealed class ManagementDashboardSlaTests : IDisposable
     {
         using var context = _db.CreateContext();
         var created = createdAt ?? new DateTime(2026, 9, 1, 8, 0, 0, DateTimeKind.Utc);
-        // A ticket with no company is the genuinely unresolved one: it sits in a department that decides none.
-        var ticket = _db.AddTicket(context, company is null ? _db.RegistrationId : _db.CustomerServiceId, createdAtUtc: created, owner: holder);
+        // The dashboard groups by current department, so each company's ticket lives in its own department.
+        var department = company switch
+        {
+            TicketCompany.Tasleeh => _db.EnsureFacilitiesDepartment(),
+            TicketCompany.Sabeel or TicketCompany.Hermas => _db.EnsureLeasingDepartment(),
+            null => _db.EnsureUnknownDepartment(),
+            _ => _db.CustomerServiceId
+        };
+        var ticket = _db.AddTicket(context, department, createdAtUtc: created, owner: holder);
         if (company is { } c) ticket.SetCompanyIfUnset(c);
         if (holder is { } h)
         {
@@ -102,7 +109,7 @@ public sealed class ManagementDashboardSlaTests : IDisposable
         Period(t2, new DateTime(2026, 9, 3, 8, 0, 0, DateTimeKind.Utc), Now.AddDays(10));
         FirstResponse(t2, new DateTime(2026, 9, 2, 9, 0, 0, DateTimeKind.Utc));
 
-        // Hermas: First Response met AND the Resolution breached - two clock cycles on one ticket, held by Bilal.
+        // Hirmas: First Response met AND the Resolution breached - two clock cycles on one ticket, held by Bilal.
         var t3 = NewTicket(TicketCompany.Hermas, _bilal);
         var resDue3 = new DateTime(2026, 9, 6, 8, 0, 0, DateTimeKind.Utc);
         Period(t3, new DateTime(2026, 9, 3, 8, 0, 0, DateTimeKind.Utc), resDue3, resBreached: true);
@@ -150,10 +157,10 @@ public sealed class ManagementDashboardSlaTests : IDisposable
         var byKey = dashboard.Companies.ToDictionary(c => c.CompanyKey);
 
         Assert.Equal((0, 1, 0.0), (byKey["TigerProperties"].SlaMet, byKey["TigerProperties"].SlaEvaluated, byKey["TigerProperties"].SlaCompliancePercent));
-        // Sabeel (1 of 1) and Hermas (1 of 2) are one Leasing group: 2 met of 3 evaluated.
+        // Sabeel (1 of 1) and Hirmas (1 of 2) are one Leasing group: 2 met of 3 evaluated.
         Assert.Equal((2, 3, 66.7), (byKey["Leasing"].SlaMet, byKey["Leasing"].SlaEvaluated, byKey["Leasing"].SlaCompliancePercent));
         Assert.DoesNotContain("Sabeel", byKey.Keys);
-        Assert.DoesNotContain("Hermas", byKey.Keys);
+        Assert.DoesNotContain("Hirmas", byKey.Keys);
         // Nothing the report would count for Tasleeh (its only breach had no holder), so there is no verdict - not a zero.
         Assert.Equal((0, 0, (double?)null), (byKey["Tasleeh"].SlaMet, byKey["Tasleeh"].SlaEvaluated, byKey["Tasleeh"].SlaCompliancePercent));
         Assert.Equal((1, 1, 100.0), (dashboard.Unclassified.SlaMet, dashboard.Unclassified.SlaEvaluated, dashboard.Unclassified.SlaCompliancePercent));

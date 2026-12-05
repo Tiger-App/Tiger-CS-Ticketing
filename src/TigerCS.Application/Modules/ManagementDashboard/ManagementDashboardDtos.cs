@@ -20,7 +20,7 @@ public static class ManagementDashboardAccess
 
 /// <summary>
 /// The stable keys used on the wire and in URLs for a Management Dashboard group: <c>TigerProperties</c>, <c>Tasleeh</c>, <c>Leasing</c> (every LCS ticket, Sabeel and
-/// Hermas together), "Unclassified" (a department with no group - never an LCS ticket) and "All" = no filter. Sabeel / Hermas are not keys: they are not reported separately.
+/// Hirmas together), "Unclassified" (a department with no group - never an LCS ticket) and "All" = no filter. Sabeel / Hirmas are not keys: they are not reported separately.
 /// </summary>
 public static class ManagementCompanyKeys
 {

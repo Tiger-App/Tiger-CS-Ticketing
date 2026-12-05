@@ -32,7 +32,7 @@ public sealed record ManagementDashboardResult<T>(ManagementDashboardOutcome Out
 /// Every entry point re-checks the caller's role here, so the API policy, this service and the Web gate can never disagree.
 /// </summary>
 /// <remarks>
-/// The cards are the three <see cref="ManagementGroup"/>s - Tiger Properties (CS, COL), Tasleeh (FM) and Leasing (every LCS ticket, Sabeel and Hermas together) - because the two
+/// The cards are the three <see cref="ManagementGroup"/>s - Tiger Properties (CS, COL, REG, HO, CC, ACC), Tasleeh (FM) and Leasing (every LCS ticket, Sabeel and Hirmas together) - because the two
 /// Leasing companies cannot yet be separated reliably. The grouping is derived at read time from data already stored, so it needs no migration.
 /// <para/>
 /// <b>Metric definitions are the operational Dashboard's, not new ones.</b> Open and SLA Breached are the current backlog (<c>Active</c>, any age); Closed,

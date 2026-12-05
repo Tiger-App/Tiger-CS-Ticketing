@@ -105,7 +105,7 @@ public sealed class LeasingLocationUiTests : IDisposable
         Assert.DoesNotContain("id=\"ticket-company\"", leasing, StringComparison.Ordinal);   // no company until a location is chosen
 
         var (_, chosen) = await PostAsync(client, "/NewTicket?handler=IssueRefresh", WizardForm(LcsId, "Dubai"));
-        Assert.Matches("<input id=\"ticket-company\"[^>]*value=\"Hermas\"[^>]*readonly", chosen);   // read-only for the agent
+        Assert.Matches("<input id=\"ticket-company\"[^>]*value=\"Hirmas\"[^>]*readonly", chosen);   // read-only for the agent
 
         var (_, customerService) = await PostAsync(client, "/NewTicket?handler=IssueRefresh", WizardForm(CsId, "Dubai"));
         Assert.DoesNotContain("CreateStep.LeasingLocation", customerService, StringComparison.Ordinal);      // hidden for an unrelated department

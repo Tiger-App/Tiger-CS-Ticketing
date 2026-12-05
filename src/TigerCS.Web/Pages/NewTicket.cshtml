@@ -567,7 +567,7 @@
 
                         @if (Model.ShowLeasingLocation)
                         {
-                            @* Leasing Customer Services only: the location decides the company (Sharjah = Sabeel, Dubai = Hermas). Mandatory here and again in the Api. *@
+                            @* Leasing Customer Services only: the location decides the company (Sharjah = Sabeel, Dubai = Hirmas). Mandatory here and again in the Api. *@
                             <div class="form-group">
                                 <label class="form-label" asp-for="CreateStep.LeasingLocation">Leasing Location *</label>
                                 <select class="form-control" asp-for="CreateStep.LeasingLocation" required aria-required="true">
@@ -575,7 +575,7 @@
                                     <option value="Sharjah">Sharjah</option>
                                     <option value="Dubai">Dubai</option>
                                 </select>
-                                <span class="field-hint">Required for Leasing tickets. Sharjah is Sabeel; Dubai is Hermas.</span>
+                                <span class="field-hint">Required for Leasing tickets. Sharjah is Sabeel; Dubai is Hirmas.</span>
                             </div>
                         }
 

@@ -32,7 +32,7 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
     public async Task<DashboardOverviewSnapshot> GetOverviewAsync(
         DashboardOverviewQuery query, CancellationToken cancellationToken = default)
     {
-        var (scoped, closureBase) = BuildScopes(query, await CompanyDepartmentsAsync(query, cancellationToken));
+        var (scoped, closureBase) = BuildScopes(query);
 
         var backlog = scoped.Active();
         var volume = scoped.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc);
@@ -213,7 +213,7 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
     public async Task<DashboardReviewedTicketsSnapshot> GetReviewedTicketsAsync(
         DashboardOverviewQuery query, DashboardReviewedTicketsFilter filter, CancellationToken cancellationToken = default)
     {
-        var (_, closureBase) = BuildScopes(query, await CompanyDepartmentsAsync(query, cancellationToken));
+        var (_, closureBase) = BuildScopes(query);
         var testReviews = query.ReviewsAreTest;
 
         // Exactly the overview's Reviewed set: Closed, latest closure inside the range, a submitted review of the current cycle and kind.
@@ -294,10 +294,7 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
     /// filters - the current-state KPIs and volume breakdowns) and <c>ClosureBase</c> (the same except the status filter, with the closed-assignee rule -
     /// the four closure KPIs). One definition, so the Reviewed Tickets list is built over exactly the tickets the Reviewed count is.
     /// </summary>
-    private async Task<DepartmentGroups?> CompanyDepartmentsAsync(DashboardOverviewQuery query, CancellationToken cancellationToken) =>
-        query.CompanyFilter is null ? null : await DepartmentGroups.LoadAsync(dbContext, cancellationToken);
-
-    private (IQueryable<Ticket> Scoped, IQueryable<Ticket> ClosureBase) BuildScopes(DashboardOverviewQuery query, DepartmentGroups? companyDepartments)
+    private (IQueryable<Ticket> Scoped, IQueryable<Ticket> ClosureBase) BuildScopes(DashboardOverviewQuery query)
     {
         // The dimension filters apply to everything; the date range only to
         // the volume breakdowns; "active" only to the backlog side.
@@ -308,8 +305,8 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
         if (query.CompanyFilter is { } companyFilter)
         {
             // Management Dashboard company detail only; null for the operational Dashboard, so its queries are unchanged.
-            scoped = scoped.InGroup(companyDepartments!, companyFilter.Group);
-            closureBase = closureBase.InGroup(companyDepartments!, companyFilter.Group);
+            scoped = scoped.InGroup(dbContext, companyFilter.Group);
+            closureBase = closureBase.InGroup(dbContext, companyFilter.Group);
         }
 
         if (query.DepartmentId is { } departmentFilterId)
