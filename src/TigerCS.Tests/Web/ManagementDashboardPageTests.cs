@@ -114,19 +114,58 @@ public sealed class ManagementDashboardPageTests : IDisposable
 
         foreach (var label in new[]
         {
-            "Total Tickets", "Open Tickets", "Closed Tickets", "SLA Breached", "SLA Compliance", "Average Review Score",
-            "Closed by Human Agent", "Closed by AI Agent", "View Company Dashboard", "Export Excel", "name=\"dateFrom\"", "name=\"dateTo\""
+            "Tickets Received", "Open Tickets", "Tickets Closed", "SLA Breached", "SLA Compliance", "Average Review Score",
+            "Human Agent", "AI Agent", "View Details", "Export Excel", "Current backlog", "Selected period", "name=\"dateFrom\"", "name=\"dateTo\""
         })
         {
             Assert.Contains(label, html, StringComparison.Ordinal);
         }
 
         // Four company cards, each with its own figures; the stars render for a company that has reviews.
-        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "class=\"mgmt-card ").Count);
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "class=\"mgmt-co ").Count);
         Assert.Contains("dash-stars", html, StringComparison.Ordinal);
         Assert.Contains("data-mgmt=\"unclassified\"", html, StringComparison.Ordinal);
         // The numbers are drill-down links carrying the company, the figure and the UAE range.
         Assert.Contains("/ManagementDashboard/Tickets?company=Sabeel&amp;metric=Open&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheDashboard_ShowsNA_ForMissingSlaAndReviews_NeverZero_AndGreenForZeroBreaches_AndExplainsClosedAboveReceived()
+    {
+        var html = await (await GetAsync("/ManagementDashboard", Roles.CsManager)).Content.ReadAsStringAsync();
+
+        // Companies without reviews / evaluated SLA read N/A; no misleading 0% or 0.0.
+        Assert.Contains("N/A", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("0.0 / 5", html, StringComparison.Ordinal);
+        // Stars are one horizontal row with the score out of 5.
+        Assert.Contains("class=\"mgmt-rating\"", html, StringComparison.Ordinal);
+        Assert.Contains("/ 5", html, StringComparison.Ordinal);
+        // Unclassified is an actionable warning with count and share.
+        Assert.Contains("mgmt-unclassified--warn", html, StringComparison.Ordinal);
+        Assert.Contains("Review tickets", html, StringComparison.Ordinal);
+        Assert.Contains("of received", html, StringComparison.Ordinal);
+        // Selected-period figures are told apart from the backlog, and Closed above Received is explained.
+        Assert.Contains("Closed can exceed Received", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Total Tickets", html, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0, "success")]
+    [InlineData(1, "critical")]
+    [InlineData(25, "critical")]
+    public void ASlaBreachedCount_IsOnlyRed_WhenThereAreBreaches(int breached, string tone) =>
+        Assert.Equal(tone, TigerCsWeb::TigerCS.Web.Pages.ManagementDashboard.IndexModel.BreachTone(breached));
+
+    [Fact]
+    public void PercentScoreAndShare_AreNA_WhenThereIsNothingToMeasure()
+    {
+        var m = typeof(TigerCsWeb::TigerCS.Web.Pages.ManagementDashboard.IndexModel);
+        Assert.Equal("N/A", TigerCsWeb::TigerCS.Web.Pages.ManagementDashboard.IndexModel.Percent(null));
+        Assert.Equal("N/A", TigerCsWeb::TigerCS.Web.Pages.ManagementDashboard.IndexModel.Score(null));
+        Assert.Equal("N/A", TigerCsWeb::TigerCS.Web.Pages.ManagementDashboard.IndexModel.ShareText(0, 0));
+        Assert.Equal("1.3%", TigerCsWeb::TigerCS.Web.Pages.ManagementDashboard.IndexModel.ShareText(37, 2867));
+        Assert.Equal("4.3", TigerCsWeb::TigerCS.Web.Pages.ManagementDashboard.IndexModel.Score(4.25 + 0.0001));
+        Assert.NotNull(m);
     }
 
     [Fact]

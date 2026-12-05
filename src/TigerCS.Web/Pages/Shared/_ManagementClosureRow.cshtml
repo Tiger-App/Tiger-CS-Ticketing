@@ -1,0 +1,24 @@
+@using TigerCS.Application.Modules.ManagementDashboard
+@using TigerCS.Web.Pages.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.ManagementStatsView
+@{
+    var s = Model.Stats;
+    var key = Model.CompanyKey ?? ManagementCompanyKeys.All;
+    var closedByPeople = s.ClosedByHumanAgent + s.ClosedByAiAgent;
+}
+@* Closed by Human Agent / AI Agent in one compact horizontal row; each count drills into its tickets. The share is of the tickets closed by either. *@
+<div class="mgmt-closure" role="group" aria-label="Closed by">
+    <span class="mgmt-closure__title">Closed by</span>
+    <a class="mgmt-closure__item" data-stat="closed-human" href="@Model.TicketsHref(key, ManagementMetric.ClosedByHuman)">
+        <span class="mgmt-closure__icon tone-progress" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.Human)</svg></span>
+        <span class="mgmt-closure__name">Human Agent</span>
+        <strong>@IndexModel.Count(s.ClosedByHumanAgent)</strong>
+        <span class="mgmt-closure__share">@IndexModel.ShareText(s.ClosedByHumanAgent, closedByPeople)</span>
+    </a>
+    <a class="mgmt-closure__item" data-stat="closed-ai" href="@Model.TicketsHref(key, ManagementMetric.ClosedByAi)">
+        <span class="mgmt-closure__icon tone-secondary" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.Ai)</svg></span>
+        <span class="mgmt-closure__name">AI Agent</span>
+        <strong>@IndexModel.Count(s.ClosedByAiAgent)</strong>
+        <span class="mgmt-closure__share">@IndexModel.ShareText(s.ClosedByAiAgent, closedByPeople)</span>
+    </a>
+</div>

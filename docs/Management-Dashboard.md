@@ -24,6 +24,19 @@ Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties
 * **Manual option** (`POST /api/tickets/{id}/leasing-location`): CS Supervisor, CS Manager, General Manager, System Administrator, or a Department Head of the ticket's department. Sets Unclassified/Sabeel/Hermas only (never Tiger Properties or Tasleeh); audited as `SetLeasingLocation`.
 * **Transfers** never touch `Company`. **Historical tickets**: the migration backfills by *originating* department code (CS/COL → 1, FM → 2); Leasing and every other department stay NULL.
 
+## Layout (executive redesign)
+
+UI only: no calculation, classification, authorization, filter, export or drill-down changed, and there is no migration. Styles are scoped to `.mgmt-page` / `.mgmt-exec` in `site.css`; the operational Dashboard and Collections are untouched.
+
+* Compact header: title, period, From / To / Apply (Clear) and Export Excel on one row.
+* An overall KPI strip splits **Selected period** (Tickets Received, Tickets Closed, SLA Compliance with a bar, Average Review Score, and the Human / AI closure split) from **Current backlog** (Open Tickets, SLA Breached - not limited to the period).
+* Four company cards in a 2 x 2 grid (one accent each: gold, teal, indigo, purple - never a status colour): Received / Closed | Open / SLA Breached, an SLA Compliance bar, gold horizontal stars with the score out of 5, and one row of Closed by Human Agent / AI Agent (count and share). **View Details** opens the company dashboard.
+* **N/A** (never 0% or 0.0) when no SLA was evaluated or no review is eligible. SLA Breached is green at 0 and red above 0.
+* Closed can exceed Received because Closed counts every ticket closed in the period, including ones received earlier; an info marker appears on Closed when that happens and the legend explains it.
+* Unclassified is a compact warning with its count, its share of tickets received and a Review tickets action (a calm green line at 0).
+* The stars were stacked vertically because their styles lived only under `.dashboard-workspace`; they are now styled for the Management pages.
+* Screenshots: `docs/images/management-dashboard-redesign/`. It fits 1920x1080 and 1440x900 without scrolling.
+
 ## Figures (same definitions as the operational Dashboard)
 
 Total = created in the UAE date range; Open and SLA Breached = the current active backlog; Closed, Closed by Human/AI and Average Review Score = the closure KPIs over the latest-closure date in the range; SLA Compliance is the **Team Performance report's calculation**, not a new one: Met / (Met + breach events) x 100 over the finalized SLA clock cycles (First Response and Resolution) whose event falls in the date range, from the report's own event source (`TeamPerformanceAppService.GetReportedSlaFactsAsync` -> `GetSlaEventsAsync`) and over the employees the report lists (active, never a service identity). Pending clocks are not evaluated. Each fact is grouped by the ticket's company, so the companies plus Unclassified add up to the report's totals row, event for event (tested). Hover the figure to see Met x of y evaluated.
