@@ -61,15 +61,15 @@
             @await Html.PartialAsync("_ManagementKpiStrip", new ManagementStatsView(data.Overall, "all", null, Model.TicketsHref))
         </section>
 
-        @* ---- The four companies, 2 x 2. ---- *@
-        <section class="mgmt-company-grid" aria-label="Company summaries">
+        @* ---- The three groups: Tiger Properties, Tasleeh, Leasing (Sabeel & Hermas). ---- *@
+        <section class="mgmt-company-grid" aria-label="Company group summaries">
             @foreach (var company in data.Companies)
             {
                 @await Html.PartialAsync("_ManagementCompanyCard", new ManagementStatsView(company, company.CompanyKey, company.CompanyKey, Model.TicketsHref, Model.CompanyHref(company.CompanyKey)))
             }
         </section>
 
-        @* ---- Reconciliation: companies + Unclassified = All Companies. A compact, actionable warning while any ticket has no company. ---- *@
+        @* ---- Reconciliation: the three groups + Unclassified = All Companies. Unclassified never holds a Leasing (LCS) ticket; a compact, actionable warning while any ticket has no group. ---- *@
         var unclassified = data.Unclassified.TotalTickets;
         <section class="mgmt-unclassified @(unclassified > 0 ? "mgmt-unclassified--warn tone-warning" : "mgmt-unclassified--clear tone-success")" aria-label="Unclassified tickets" data-mgmt="unclassified">
             <span class="mgmt-unclassified__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(unclassified > 0 ? ManagementIcons.Breached : ManagementIcons.Closed)</svg></span>
@@ -77,14 +77,14 @@
             {
                 <p class="mgmt-unclassified__text">
                     <strong><a data-stat="unclassified" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">@IndexModel.Count(unclassified) Unclassified</a> · @IndexModel.Percent(Model.UnclassifiedShare) of received</strong>
-                    <span>have no company yet (a Leasing ticket without its Leasing Location, or a department with none). Counted in All Companies, never assigned by guess.</span>
+                    <span>belong to a department with no company group. Counted in All Companies, never assigned by guess. Leasing (LCS) tickets are never listed here.</span>
                 </p>
                 <a class="btn btn-sm mgmt-unclassified__action" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">Review tickets</a>
                 <a class="mgmt-co__details" href="@Model.CompanyHref(ManagementCompanyKeys.Unclassified)">View Details <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Arrow)</svg></a>
             }
             else
             {
-                <p class="mgmt-unclassified__text"><strong data-stat="unclassified">0 Unclassified</strong><span>Every ticket received in the period is assigned to a company.</span></p>
+                <p class="mgmt-unclassified__text"><strong data-stat="unclassified">0 Unclassified</strong><span>Every ticket received in the period belongs to Tiger Properties, Tasleeh or Leasing.</span></p>
             }
         </section>
 

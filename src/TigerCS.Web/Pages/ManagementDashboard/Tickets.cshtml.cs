@@ -22,7 +22,7 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
 
     public string CompanyLabel => Company is null || string.Equals(Company, ManagementCompanyKeys.All, StringComparison.OrdinalIgnoreCase)
         ? "All Companies"
-        : ManagementCompanyKeys.TryParse(Company, out var parsed) && parsed is { } c ? Domain.Modules.Ticketing.TicketCompanyRules.DisplayName(c) : "Unclassified";
+        : ManagementCompanyKeys.TryParse(Company, out var parsed) && parsed is { } g ? Domain.Modules.Ticketing.ManagementGroupRules.DisplayName(g) : "Unclassified";
 
     public string BackHref => "/ManagementDashboard" + DateQuery("?");
 
@@ -42,6 +42,10 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
 
     public string PageHref(int page) =>
         $"/ManagementDashboard/Tickets?company={Uri.EscapeDataString(Company ?? "")}&metric={Uri.EscapeDataString(Metric ?? "")}" + DateQuery("&") + $"&page={page}";
+
+    /// <summary>A row's group key as the label shown in the table.</summary>
+    public static string GroupLabel(string key) =>
+        ManagementCompanyKeys.TryParse(key, out var parsed) && parsed is { } g ? Domain.Modules.Ticketing.ManagementGroupRules.DisplayName(g) : key;
 
     public static string MetricLabel(string? metric) => metric switch
     {

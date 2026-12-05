@@ -58,6 +58,29 @@ public sealed class DashboardSqliteFixture : IDisposable
     public int CustomerServiceId { get; private set; }
     public int CollectionsId { get; private set; }
     public int RegistrationId { get; private set; }
+
+    /// <summary>The Leasing Customer Services (<c>LCS</c>) department, created on first use so suites that never need it keep the same reference data. 0 until <see cref="EnsureLeasingDepartment"/> runs.</summary>
+    public int LeasingId { get; private set; }
+    private int _leasingCategoryId;
+
+    public int EnsureLeasingDepartment()
+    {
+        if (LeasingId != 0)
+        {
+            return LeasingId;
+        }
+
+        using var context = CreateContext();
+        var leasing = new Department("Leasing Customer Services", "LCS");
+        context.Departments.Add(leasing);
+        context.SaveChanges();
+        var category = new Category("Leasing Inquiry", leasing.DepartmentId);
+        context.Categories.Add(category);
+        context.SaveChanges();
+        LeasingId = leasing.DepartmentId;
+        _leasingCategoryId = category.CategoryId;
+        return LeasingId;
+    }
     public int CsCategoryId { get; private set; }
     public int CollectionsCategoryId { get; private set; }
     public int RegistrationCategoryId { get; private set; }
@@ -311,6 +334,7 @@ public sealed class DashboardSqliteFixture : IDisposable
         var created = createdAtUtc ?? Now.AddHours(-1);
         var categoryId = departmentId == CustomerServiceId ? CsCategoryId
             : departmentId == CollectionsId ? CollectionsCategoryId
+            : departmentId == LeasingId && LeasingId != 0 ? _leasingCategoryId
             : RegistrationCategoryId;
 
         var ticketNumber = $"TG-TST-20260910-{sequence:D5}";

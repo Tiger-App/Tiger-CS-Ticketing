@@ -10,7 +10,8 @@ namespace TigerCS.Tests.ManagementDashboard;
 
 /// <summary>
 /// The Management Dashboard end to end over a real relational database: the persisted company groups every figure, the companies plus Unclassified reconcile with the
-/// overall total, each number's drill-down lists exactly what it counted, historical Leasing tickets stay Unclassified, and only the management roles get in.
+/// overall total, each number's drill-down lists exactly what it counted, every Leasing (LCS) ticket - whatever its saved company or location - is one Leasing group
+/// (never Unclassified, never Sabeel / Hermas cards), and only the management roles get in.
 /// </summary>
 public sealed class ManagementDashboardTests : IDisposable
 {
@@ -60,17 +61,21 @@ public sealed class ManagementDashboardTests : IDisposable
         return result.Value!;
     }
 
+    private int Lcs => _db.EnsureLeasingDepartment();
+
     private void SeedMixedPortfolio()
     {
-        // Tiger Properties: 3 tickets (1 open, 1 breached open, 1 closed by a person); Tasleeh: 2 (1 open, 1 closed by AI); Sabeel 2 open; Hermas 1 closed by a person; 2 unclassified.
+        // Tiger Properties: 3 tickets (1 open, 1 breached open, 1 closed by a person); Tasleeh: 2 (1 open, 1 closed by AI);
+        // Leasing (all LCS): Sabeel 2 open + Hermas 1 closed by a person + 1 open with no location yet = 4; 2 unclassified (no company, not Leasing).
         Seed(TicketCompany.TigerProperties);
         Seed(TicketCompany.TigerProperties, breached: true);
         Seed(TicketCompany.TigerProperties, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent);
         Seed(TicketCompany.Tasleeh);
         Seed(TicketCompany.Tasleeh, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAi);
-        Seed(TicketCompany.Sabeel);
-        Seed(TicketCompany.Sabeel);
-        Seed(TicketCompany.Hermas, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent);
+        Seed(TicketCompany.Sabeel, departmentId: Lcs);
+        Seed(TicketCompany.Sabeel, departmentId: Lcs);
+        Seed(TicketCompany.Hermas, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent, departmentId: Lcs);
+        Seed(null, departmentId: Lcs);
         Seed(null);
         Seed(null, TicketStatus.InProgress);
     }
@@ -85,7 +90,8 @@ public sealed class ManagementDashboardTests : IDisposable
         var data = await GetAsync();
 
         var byKey = data.Companies.ToDictionary(c => c.CompanyKey);
-        Assert.Equal(["TigerProperties", "Tasleeh", "Sabeel", "Hermas"], data.Companies.Select(c => c.CompanyKey));
+        Assert.Equal(["TigerProperties", "Tasleeh", "Leasing"], data.Companies.Select(c => c.CompanyKey));
+        Assert.Equal(["Tiger Properties", "Tasleeh", "Leasing (Sabeel & Hermas)"], data.Companies.Select(c => c.CompanyName));
         Assert.Equal(3, byKey["TigerProperties"].TotalTickets);
         Assert.Equal(2, byKey["TigerProperties"].OpenTickets);
         Assert.Equal(1, byKey["TigerProperties"].ClosedTickets);
@@ -93,8 +99,9 @@ public sealed class ManagementDashboardTests : IDisposable
         Assert.Equal(1, byKey["TigerProperties"].ClosedByHumanAgent);
         Assert.Equal(2, byKey["Tasleeh"].TotalTickets);
         Assert.Equal(1, byKey["Tasleeh"].ClosedByAiAgent);
-        Assert.Equal(2, byKey["Sabeel"].OpenTickets);
-        Assert.Equal(1, byKey["Hermas"].ClosedByHumanAgent);
+        Assert.Equal(4, byKey["Leasing"].TotalTickets);
+        Assert.Equal(3, byKey["Leasing"].OpenTickets);
+        Assert.Equal(1, byKey["Leasing"].ClosedByHumanAgent);
         Assert.Equal(2, data.Unclassified.TotalTickets);
     }
 
@@ -106,7 +113,7 @@ public sealed class ManagementDashboardTests : IDisposable
         var data = await GetAsync();
         var parts = data.Companies.Append(data.Unclassified).ToList();
 
-        Assert.Equal(10, data.Overall.TotalTickets);
+        Assert.Equal(11, data.Overall.TotalTickets);
         Assert.Equal(data.Overall.TotalTickets, parts.Sum(p => p.TotalTickets));
         Assert.Equal(data.Overall.OpenTickets, parts.Sum(p => p.OpenTickets));
         Assert.Equal(data.Overall.ClosedTickets, parts.Sum(p => p.ClosedTickets));
@@ -127,21 +134,138 @@ public sealed class ManagementDashboardTests : IDisposable
     }
 
     [Fact]
-    public async Task HistoricalLeasingTicket_WithoutAConfirmedLocation_IsUnclassified_NotAnyCompany()
+    public async Task HistoricalLeasingTicket_WithoutAnyCompanyOrLocation_IsLeasing_NeverUnclassified()
     {
-        Seed(null);   // a Leasing ticket from before locations existed: no company
+        Seed(null, departmentId: Lcs);   // a Leasing ticket from before locations existed (or a "pending location" one): no company
 
         var data = await GetAsync();
 
-        Assert.Equal(1, data.Unclassified.TotalTickets);
-        Assert.All(data.Companies, c => Assert.Equal(0, c.TotalTickets));
+        Assert.Equal(0, data.Unclassified.TotalTickets);
+        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "Leasing").TotalTickets);
         Assert.Equal(1, data.Overall.TotalTickets);
     }
 
     [Fact]
-    public async Task ConfirmingTheLocationMovesTheTicketFromUnclassifiedToItsCompany_AndKeepsReconciling()
+    public async Task EveryLcsTicket_IsLeasing_WhateverItsSavedCompany_AndNoCardOrDrilldownNamesSabeelOrHermas()
     {
-        var ticket = Seed(null);
+        Seed(null, departmentId: Lcs);                          // no company yet
+        Seed(TicketCompany.Sabeel, departmentId: Lcs);          // Sharjah
+        Seed(TicketCompany.Hermas, departmentId: Lcs);          // Dubai
+        Seed(TicketCompany.TigerProperties, departmentId: Lcs); // a company that disagrees with the department: the LCS ticket is still Leasing
+        Seed(TicketCompany.Tasleeh, departmentId: Lcs);
+        Seed(TicketCompany.TigerProperties);                    // a plain CS ticket stays Tiger Properties
+
+        var data = await GetAsync();
+
+        Assert.Equal(5, data.Companies.Single(c => c.CompanyKey == "Leasing").TotalTickets);
+        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "TigerProperties").TotalTickets);
+        Assert.Equal(0, data.Companies.Single(c => c.CompanyKey == "Tasleeh").TotalTickets);
+        Assert.Equal(0, data.Unclassified.TotalTickets);
+        Assert.Equal(6, data.Overall.TotalTickets);
+        Assert.DoesNotContain(data.Companies.Append(data.Unclassified).Append(data.Overall), c => c.CompanyKey is "Sabeel" or "Hermas" || c.CompanyName.Contains("Pending"));
+
+        using var context = _db.CreateContext();
+        var service = CreateService(context);
+        var leasingList = (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto("Leasing", "Total"))).Value!;
+        Assert.Equal(5, leasingList.TotalCount);
+        Assert.All(leasingList.Tickets, t => Assert.Equal("Leasing", t.Company));
+        Assert.Equal(0, (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto("Unclassified", "Total"))).Value!.TotalCount);
+    }
+
+    [Fact]
+    public async Task ATicketThatEndedUpInLeasingWithNoCompany_IsLeasing_ButANonLeasingDepartmentWithNoCompany_IsUnclassified()
+    {
+        var created = Seed(null);   // originated in Customer Services with no company
+        using (var context = _db.CreateContext())
+        {
+            context.Tickets.Single(t => t.TicketId == created.TicketId).TransferToDepartment(Lcs);
+            context.SaveChanges();
+        }
+
+        Seed(null, departmentId: _db.RegistrationId);   // a department with no company
+
+        var data = await GetAsync();
+
+        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "Leasing").TotalTickets);
+        Assert.Equal(1, data.Unclassified.TotalTickets);
+        Assert.Equal(2, data.Overall.TotalTickets);
+    }
+
+    [Fact]
+    public async Task LeasingLocationAndCompanyAreLeftAsStored_TheGroupingNeverWritesThem()
+    {
+        var ticket = Seed(null, departmentId: Lcs);
+
+        await GetAsync();
+
+        using var context = _db.CreateContext();
+        Assert.Null(context.Tickets.Single(t => t.TicketId == ticket.TicketId).Company);
+    }
+
+    [Theory]
+    [InlineData("Sabeel")]
+    [InlineData("Hermas")]
+    [InlineData("PendingLocation")]
+    public async Task SabeelHermasAndPendingLocation_AreNotGroupsAnymore(string key)
+    {
+        using var context = _db.CreateContext();
+        var service = CreateService(context);
+
+        Assert.Equal(ManagementDashboardOutcome.InvalidRequest, (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto(key, "Total"))).Outcome);
+        Assert.Equal(ManagementDashboardOutcome.InvalidRequest, (await service.GetCompanyOverviewAsync(Guid.NewGuid(), Management, key, new ManagementDashboardRequestDto())).Outcome);
+    }
+
+    [Fact]
+    public async Task TheSqlGrouping_AgreesWithTheDomainRule_ForEveryCompanyAndDepartmentCombination()
+    {
+        var departments = new Dictionary<string, int> { ["CS"] = _db.CustomerServiceId, ["LCS"] = Lcs, ["REG"] = _db.RegistrationId };
+        TicketCompany?[] companies = [null, TicketCompany.TigerProperties, TicketCompany.Tasleeh, TicketCompany.Sabeel, TicketCompany.Hermas];
+        var leasing = _db.EnsureLeasingDepartment();
+        var expected = new Dictionary<int, int>();   // group value, 0 = Unclassified
+        foreach (var origin in departments)
+        {
+            foreach (var current in departments)
+            {
+                foreach (var company in companies)
+                {
+                    var ticket = Seed(company, departmentId: origin.Value);
+                    if (current.Value != origin.Value)
+                    {
+                        using var context = _db.CreateContext();
+                        context.Tickets.Single(t => t.TicketId == ticket.TicketId).TransferToDepartment(current.Value);
+                        context.SaveChanges();
+                    }
+
+                    var group = ManagementGroupRules.Of(company, origin.Key == "LCS", current.Key == "LCS");
+                    var key = group is { } g ? (int)g : 0;
+                    expected[key] = expected.GetValueOrDefault(key) + 1;
+                }
+            }
+        }
+
+        var data = await GetAsync();
+
+        Assert.Equal(45, data.Overall.TotalTickets);
+        foreach (var group in ManagementGroupRules.All)
+        {
+            Assert.Equal(expected.GetValueOrDefault((int)group), data.Companies.Single(c => c.CompanyKey == group.ToString()).TotalTickets);
+        }
+
+        Assert.Equal(expected.GetValueOrDefault(0), data.Unclassified.TotalTickets);
+        // The drill-down (a different SQL path) lists the same group for every ticket.
+        using var listContext = _db.CreateContext();
+        foreach (var group in ManagementGroupRules.All)
+        {
+            var listed = (await CreateService(listContext).GetTicketsAsync(Management, new ManagementTicketsRequestDto(group.ToString(), "Total", PageSize: 200))).Value!;
+            Assert.Equal(expected.GetValueOrDefault((int)group), listed.TotalCount);
+            Assert.All(listed.Tickets, t => Assert.Equal(group.ToString(), t.Company));
+        }
+    }
+
+    [Fact]
+    public async Task ConfirmingTheLocation_KeepsALeasingTicketInLeasing_AndKeepsReconciling()
+    {
+        var ticket = Seed(null, departmentId: Lcs);
         using (var context = _db.CreateContext())
         {
             var stored = context.Tickets.Single(t => t.TicketId == ticket.TicketId);
@@ -152,14 +276,14 @@ public sealed class ManagementDashboardTests : IDisposable
         var data = await GetAsync();
 
         Assert.Equal(0, data.Unclassified.TotalTickets);
-        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "Sabeel").TotalTickets);
+        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "Leasing").TotalTickets);
         Assert.Equal(1, data.Overall.TotalTickets);
     }
 
     [Fact]
     public async Task ATransferNeverMovesATicketBetweenCompanies()
     {
-        var ticket = Seed(TicketCompany.Hermas);
+        var ticket = Seed(TicketCompany.Hermas, departmentId: Lcs);
         using (var context = _db.CreateContext())
         {
             var stored = context.Tickets.Single(t => t.TicketId == ticket.TicketId);
@@ -169,7 +293,7 @@ public sealed class ManagementDashboardTests : IDisposable
 
         var data = await GetAsync();
 
-        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "Hermas").TotalTickets);
+        Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "Leasing").TotalTickets);
         Assert.Equal(0, data.Companies.Single(c => c.CompanyKey == "TigerProperties").TotalTickets);
     }
 
@@ -178,14 +302,14 @@ public sealed class ManagementDashboardTests : IDisposable
     [Fact]
     public async Task Total_FollowsTheCreatedDateRange_WhileOpenIsTheCurrentBacklog()
     {
-        Seed(TicketCompany.Sabeel, createdAtUtc: Now.AddDays(-60));   // old, still open: in the backlog, not in this period's volume
-        Seed(TicketCompany.Sabeel);
+        Seed(TicketCompany.Sabeel, createdAtUtc: Now.AddDays(-60), departmentId: Lcs);   // old, still open: in the backlog, not in this period's volume
+        Seed(TicketCompany.Sabeel, departmentId: Lcs);
 
         var data = await GetAsync();
 
-        var sabeel = data.Companies.Single(c => c.CompanyKey == "Sabeel");
-        Assert.Equal(1, sabeel.TotalTickets);
-        Assert.Equal(2, sabeel.OpenTickets);
+        var leasing = data.Companies.Single(c => c.CompanyKey == "Leasing");
+        Assert.Equal(1, leasing.TotalTickets);
+        Assert.Equal(2, leasing.OpenTickets);
     }
 
     [Fact]
@@ -251,17 +375,17 @@ public sealed class ManagementDashboardTests : IDisposable
     [Fact]
     public async Task Drilldown_IsPaged_AndRejectsAnUnknownCompanyOrMetric()
     {
-        for (var i = 0; i < 5; i++) Seed(TicketCompany.Hermas);
+        for (var i = 0; i < 5; i++) Seed(TicketCompany.Hermas, departmentId: Lcs);
         using var context = _db.CreateContext();
         var service = CreateService(context);
 
-        var page = await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto("Hermas", "Total", Page: 2, PageSize: 2));
+        var page = await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto("Leasing", "Total", Page: 2, PageSize: 2));
         Assert.Equal(5, page.Value!.TotalCount);
         Assert.Equal(2, page.Value.Tickets.Count);
         Assert.Equal(2, page.Value.Page);
 
         Assert.Equal(ManagementDashboardOutcome.InvalidRequest, (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto("Contoso"))).Outcome);
-        Assert.Equal(ManagementDashboardOutcome.InvalidRequest, (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto("Hermas", "Bogus"))).Outcome);
+        Assert.Equal(ManagementDashboardOutcome.InvalidRequest, (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto("Leasing", "Bogus"))).Outcome);
         Assert.Equal(ManagementDashboardOutcome.InvalidRequest, (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto("3"))).Outcome);
     }
 
@@ -275,15 +399,15 @@ public sealed class ManagementDashboardTests : IDisposable
         var service = CreateService(context);
         var operational = await _db.CreateService(context).GetOverviewAsync(Guid.NewGuid(), [Roles.CsManager], new DashboardOverviewRequestDto());
 
-        var sabeel = await service.GetCompanyOverviewAsync(Guid.NewGuid(), Management, "Sabeel", new ManagementDashboardRequestDto());
+        var leasing = await service.GetCompanyOverviewAsync(Guid.NewGuid(), Management, "Leasing", new ManagementDashboardRequestDto());
         var unclassified = await service.GetCompanyOverviewAsync(Guid.NewGuid(), Management, "Unclassified", new ManagementDashboardRequestDto());
 
-        Assert.Equal(2, sabeel.Value!.Kpis.OpenTickets);
-        Assert.Equal(2, sabeel.Value.VolumeTotal);
+        Assert.Equal(3, leasing.Value!.Kpis.OpenTickets);
+        Assert.Equal(4, leasing.Value.VolumeTotal);
         Assert.Equal(2, unclassified.Value!.VolumeTotal);
-        // The operational Dashboard still sees every company: nothing about it changed.
-        Assert.Equal(10, operational.VolumeTotal);
-        Assert.Equal(7, operational.Kpis.OpenTickets);
+        // The operational Dashboard still sees every ticket: nothing about it changed.
+        Assert.Equal(11, operational.VolumeTotal);
+        Assert.Equal(8, operational.Kpis.OpenTickets);
     }
 
     [Fact]
@@ -310,8 +434,8 @@ public sealed class ManagementDashboardTests : IDisposable
         string[] roles = [role];
 
         Assert.Equal(ManagementDashboardOutcome.Success, (await service.GetAsync(roles, new ManagementDashboardRequestDto())).Outcome);
-        Assert.Equal(ManagementDashboardOutcome.Success, (await service.GetTicketsAsync(roles, new ManagementTicketsRequestDto("Sabeel", "Open"))).Outcome);
-        Assert.Equal(ManagementDashboardOutcome.Success, (await service.GetCompanyOverviewAsync(Guid.NewGuid(), roles, "Sabeel", new ManagementDashboardRequestDto())).Outcome);
+        Assert.Equal(ManagementDashboardOutcome.Success, (await service.GetTicketsAsync(roles, new ManagementTicketsRequestDto("Leasing", "Open"))).Outcome);
+        Assert.Equal(ManagementDashboardOutcome.Success, (await service.GetCompanyOverviewAsync(Guid.NewGuid(), roles, "Leasing", new ManagementDashboardRequestDto())).Outcome);
     }
 
     [Theory]
@@ -328,8 +452,8 @@ public sealed class ManagementDashboardTests : IDisposable
         string[] roles = [role];
 
         Assert.Equal(ManagementDashboardOutcome.Forbidden, (await service.GetAsync(roles, new ManagementDashboardRequestDto())).Outcome);
-        Assert.Equal(ManagementDashboardOutcome.Forbidden, (await service.GetTicketsAsync(roles, new ManagementTicketsRequestDto("Sabeel", "Open"))).Outcome);
-        Assert.Equal(ManagementDashboardOutcome.Forbidden, (await service.GetCompanyOverviewAsync(Guid.NewGuid(), roles, "Sabeel", new ManagementDashboardRequestDto())).Outcome);
+        Assert.Equal(ManagementDashboardOutcome.Forbidden, (await service.GetTicketsAsync(roles, new ManagementTicketsRequestDto("Leasing", "Open"))).Outcome);
+        Assert.Equal(ManagementDashboardOutcome.Forbidden, (await service.GetCompanyOverviewAsync(Guid.NewGuid(), roles, "Leasing", new ManagementDashboardRequestDto())).Outcome);
     }
 
     [Fact]
@@ -357,34 +481,38 @@ public sealed class ManagementDashboardTests : IDisposable
     [Fact]
     public void Assemble_TheOverallAverageReviewIsTheWeightedMean_NotAMeanOfMeans()
     {
-        ManagementCompanyRow Row(TicketCompany? c, double sum, int count) => new(c, 0, 0, 0, 0, 0, 0, 0, 0, sum, count);
-        // Sabeel: one 5-star review. Hermas: three 1-star reviews. Weighted mean = 8 / 4 = 2.0 (a mean of means would be 3.0).
+        ManagementCompanyRow Row(ManagementGroup? c, double sum, int count) => new(c, 0, 0, 0, 0, 0, 0, 0, 0, sum, count);
+        // Tiger Properties: one 5-star review. Tasleeh: three 1-star reviews. Weighted mean = 8 / 4 = 2.0 (a mean of means would be 3.0).
         var data = ManagementDashboardAppService.Assemble(
-            [Row(TicketCompany.Sabeel, 5, 1), Row(TicketCompany.Hermas, 3, 3)], new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), Now, reviewsAreTest: false);
+            [Row(ManagementGroup.TigerProperties, 5, 1), Row(ManagementGroup.Tasleeh, 3, 3)], new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), Now, reviewsAreTest: false);
 
         Assert.Equal(2.0, data.Overall.AverageReviewScore);
-        Assert.Equal(5.0, data.Companies.Single(c => c.CompanyKey == "Sabeel").AverageReviewScore);
-        Assert.Null(data.Companies.Single(c => c.CompanyKey == "Tasleeh").AverageReviewScore);
+        Assert.Equal(5.0, data.Companies.Single(c => c.CompanyKey == "TigerProperties").AverageReviewScore);
+        Assert.Equal(1.0, data.Companies.Single(c => c.CompanyKey == "Tasleeh").AverageReviewScore);
+        Assert.Null(data.Companies.Single(c => c.CompanyKey == "Leasing").AverageReviewScore);   // no review: N/A, never 0
     }
 
     [Fact]
-    public async Task AverageReviewScore_IsPerCompany_OverTheReviewedClosedTickets()
+    public async Task AverageReviewScore_IsPerGroup_OverTheReviewedClosedTickets_AndLeasingPoolsSabeelAndHermas()
     {
-        var five = Seed(TicketCompany.Sabeel, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent);
-        var three = Seed(TicketCompany.Sabeel, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent);
-        var hermas = Seed(TicketCompany.Hermas, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent);
+        var five = Seed(TicketCompany.Sabeel, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent, departmentId: Lcs);
+        var three = Seed(TicketCompany.Sabeel, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent, departmentId: Lcs);
+        var hermas = Seed(null, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent, departmentId: Lcs);
+        var tiger = Seed(TicketCompany.TigerProperties, TicketStatus.Closed, closureAction: TicketClosureAuditActions.ClosedByAgent);
         using (var context = _db.CreateContext())
         {
             _db.AddReview(context, context.Tickets.Single(t => t.TicketId == five.TicketId), rating: 5);
             _db.AddReview(context, context.Tickets.Single(t => t.TicketId == three.TicketId), rating: 3);
             _db.AddReview(context, context.Tickets.Single(t => t.TicketId == hermas.TicketId), rating: 2);
+            _db.AddReview(context, context.Tickets.Single(t => t.TicketId == tiger.TicketId), rating: 1);
         }
 
         var data = await GetAsync();
 
-        Assert.Equal(4.0, data.Companies.Single(c => c.CompanyKey == "Sabeel").AverageReviewScore);
-        Assert.Equal(2.0, data.Companies.Single(c => c.CompanyKey == "Hermas").AverageReviewScore);
-        Assert.Equal(3.3, data.Overall.AverageReviewScore);
+        // Leasing = (5 + 3 + 2) / 3 = 3.3, whatever each ticket's saved company; Tiger Properties = 1.0; overall = 11 / 4 = 2.8 (never a mean of the means).
+        Assert.Equal(3.3, data.Companies.Single(c => c.CompanyKey == "Leasing").AverageReviewScore);
+        Assert.Equal(1.0, data.Companies.Single(c => c.CompanyKey == "TigerProperties").AverageReviewScore);
+        Assert.Equal(2.8, data.Overall.AverageReviewScore);
     }
 
     [Fact]
@@ -401,7 +529,7 @@ public sealed class ManagementDashboardTests : IDisposable
     }
 }
 
-/// <summary>A broad, deterministic mix of tickets (every status, every closure kind, in and out of the range, every company and none): every number must equal its drill-down, page by page.</summary>
+/// <summary>A broad, deterministic mix of tickets (every status, every closure kind, in and out of the range, every company and none, in and out of Leasing): every number must equal its drill-down, page by page.</summary>
 public sealed class ManagementDashboardReconciliationTests : IDisposable
 {
     private static readonly DateTime Now = DashboardSqliteFixture.Now;
@@ -414,9 +542,10 @@ public sealed class ManagementDashboardReconciliationTests : IDisposable
     {
         var random = new Random(20261201);
         TicketCompany?[] companies = [null, TicketCompany.TigerProperties, TicketCompany.Tasleeh, TicketCompany.Sabeel, TicketCompany.Hermas];
+        var leasing = _db.EnsureLeasingDepartment();
         TicketStatus[] statuses = [TicketStatus.Open, TicketStatus.InProgress, TicketStatus.PendingCustomer, TicketStatus.PendingThirdParty, TicketStatus.Resolved, TicketStatus.Closed];
         string?[] closures = [TicketClosureAuditActions.ClosedByAgent, TicketClosureAuditActions.ClosedByAi, null];
-        var departments = new[] { _db.CustomerServiceId, _db.CollectionsId, _db.RegistrationId };
+        var departments = new[] { _db.CustomerServiceId, _db.CollectionsId, _db.RegistrationId, leasing };
 
         for (var i = 0; i < 120; i++)
         {
@@ -480,7 +609,7 @@ public sealed class ManagementDashboardReconciliationTests : IDisposable
             }
         }
 
-        // The drill-downs of the four companies and Unclassified partition the overall's list for every metric.
+        // The drill-downs of the three groups and Unclassified partition the overall's list for every metric.
         foreach (var metric in Enum.GetValues<ManagementMetric>())
         {
             var all = (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto(null, metric.ToString(), PageSize: 200))).Value!;

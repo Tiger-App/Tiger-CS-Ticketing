@@ -16,9 +16,9 @@ public class ManagementDashboardWebTests
 {
     private static ManagementDashboardDto Data()
     {
-        ManagementCompanyRow Row(TicketCompany? c, int total) => new(c, total, total - 1, 1, 1, 3, 1, 1, 0, 4, 1);
+        ManagementCompanyRow Row(ManagementGroup? c, int total) => new(c, total, total - 1, 1, 1, 3, 1, 1, 0, 4, 1);
         return ManagementDashboardAppService.Assemble(
-            [Row(TicketCompany.TigerProperties, 3), Row(TicketCompany.Tasleeh, 2), Row(TicketCompany.Sabeel, 4), Row(TicketCompany.Hermas, 5), Row(null, 6)],
+            [Row(ManagementGroup.TigerProperties, 3), Row(ManagementGroup.Tasleeh, 2), Row(ManagementGroup.Leasing, 9), Row(null, 6)],
             new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), new DateTime(2026, 9, 10, 8, 0, 0, DateTimeKind.Utc), reviewsAreTest: false);
     }
 
@@ -30,15 +30,18 @@ public class ManagementDashboardWebTests
     }
 
     [Fact]
-    public void Export_IsAValidWorkbook_WithOneRowPerCompanyUnclassifiedAndOverall()
+    public void Export_IsAValidWorkbook_WithOneRowPerGroupUnclassifiedAndOverall()
     {
         var data = Data();
 
         var xml = Sheet(Workbook.Write(data));
 
         foreach (var header in Workbook.Headers) Assert.Contains(header, xml);
-        foreach (var name in new[] { "Tiger Properties", "Tasleeh", "Sabeel", "Hermas", "Unclassified", "All Companies" }) Assert.Contains(name, xml);
-        Assert.Equal(6, Workbook.Rows(data).Count);
+        foreach (var name in new[] { "Tiger Properties", "Tasleeh", "Leasing (Sabeel &amp; Hermas)", "Unclassified", "All Companies" }) Assert.Contains(name, xml);
+        // Sabeel and Hermas are never exported as rows of their own.
+        Assert.DoesNotContain(">Sabeel<", xml);
+        Assert.DoesNotContain(">Hermas<", xml);
+        Assert.Equal(5, Workbook.Rows(data).Count);
         Assert.Contains("2026-09-01 to 2026-09-10", xml);
         Assert.Equal(20, data.Overall.TotalTickets);
         Assert.Equal(data.Overall.TotalTickets, Workbook.Rows(data).Where(r => r.CompanyKey != "All").Sum(r => r.TotalTickets));

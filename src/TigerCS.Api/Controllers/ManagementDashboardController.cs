@@ -20,8 +20,8 @@ namespace TigerCS.Api.Controllers;
 [NoPermissionRequired("Role-gated by design: CS Manager, General Manager, Chairman/CEO and System Administrator only (the ManagementDashboard policy); a per-user permission grant must never widen it.")]
 public class ManagementDashboardController(ManagementDashboardAppService service) : ControllerBase
 {
-    /// <summary>The overall summary and the four company summaries for a UAE date range (default: the last 30 days).</summary>
-    /// <response code="200">The summary. Overall equals the four companies plus Unclassified.</response>
+    /// <summary>The overall summary and the three group summaries (Tiger Properties, Tasleeh, Leasing) for a UAE date range (default: the last 30 days).</summary>
+    /// <response code="200">The summary. Overall equals the three groups plus Unclassified (a department with no group - never a Leasing ticket).</response>
     /// <response code="403">The caller is not CS Manager, General Manager, Chairman/CEO or System Administrator.</response>
     [HttpGet]
     [ProducesResponseType<ManagementDashboardDto>(StatusCodes.Status200OK)]
@@ -29,7 +29,7 @@ public class ManagementDashboardController(ManagementDashboardAppService service
     public async Task<IActionResult> GetSummary([FromQuery] ManagementDashboardRequestDto request, CancellationToken cancellationToken) =>
         ToActionResult(await service.GetAsync(GetRoles(), request, cancellationToken));
 
-    /// <summary>The tickets behind one number: a company (or Unclassified, or all) and a metric (Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi).</summary>
+    /// <summary>The tickets behind one number: a group - TigerProperties, Tasleeh, Leasing - (or Unclassified, or all) and a metric (Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi).</summary>
     /// <response code="200">A page of tickets.</response>
     /// <response code="403">Not a management caller.</response>
     /// <response code="422">The company or metric is not valid.</response>
@@ -40,7 +40,7 @@ public class ManagementDashboardController(ManagementDashboardAppService service
     public async Task<IActionResult> GetTickets([FromQuery] ManagementTicketsRequestDto request, CancellationToken cancellationToken) =>
         ToActionResult(await service.GetTicketsAsync(GetRoles(), request, cancellationToken));
 
-    /// <summary>One company's detailed dashboard: the operational dashboard's figures and breakdowns narrowed to that company (or Unclassified).</summary>
+    /// <summary>One group's detailed dashboard: the operational dashboard's figures and breakdowns narrowed to that group (or Unclassified).</summary>
     /// <response code="200">The company overview.</response>
     /// <response code="403">Not a management caller.</response>
     /// <response code="422">The company is not valid.</response>
@@ -66,7 +66,7 @@ public class ManagementDashboardController(ManagementDashboardAppService service
         _ => Problem(
             type: "https://tigercs.internal/problems/management-dashboard-invalid-request",
             title: "Invalid Management Dashboard request",
-            detail: "The company must be Tiger Properties, Tasleeh, Sabeel, Hermas (as TigerProperties, Tasleeh, Sabeel, Hermas) or Unclassified, and the metric one of Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi.",
+            detail: "The company must be TigerProperties, Tasleeh, Leasing (Sabeel and Hermas are reported together as Leasing) or Unclassified, and the metric one of Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi.",
             statusCode: StatusCodes.Status422UnprocessableEntity)
     };
 

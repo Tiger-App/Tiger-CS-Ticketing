@@ -1,3 +1,4 @@
+using TigerCS.Infrastructure.Modules.ManagementDashboard;
 using TigerCS.Application.Modules.Ticketing.Services;
 using Microsoft.EntityFrameworkCore;
 using TigerCS.Application.Modules.Ticketing.Abstractions;
@@ -304,9 +305,8 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
         if (query.CompanyFilter is { } companyFilter)
         {
             // Management Dashboard company detail only; null for the operational Dashboard, so its queries are unchanged.
-            var company = companyFilter.Company;
-            scoped = scoped.Where(t => t.Company == company);
-            closureBase = closureBase.Where(t => t.Company == company);
+            scoped = scoped.InGroup(dbContext, companyFilter.Group);
+            closureBase = closureBase.InGroup(dbContext, companyFilter.Group);
         }
 
         if (query.DepartmentId is { } departmentFilterId)

@@ -6,7 +6,7 @@ using TigerCS.Application.Modules.ManagementDashboard;
 namespace TigerCS.Web.Pages.ManagementDashboard;
 
 /// <summary>
-/// The Management Dashboard Excel export (.xlsx): the same figures the page shows for the same UAE date range - one row per company, Unclassified, and the overall
+/// The Management Dashboard Excel export (.xlsx): the same figures the page shows for the same UAE date range - one row per group (Tiger Properties, Tasleeh, Leasing), Unclassified, and the overall
 /// row (the sum of the others) - written with System.IO.Compression only, like the other in-repo workbooks. A pure presentation of <see cref="ManagementDashboardDto"/>;
 /// nothing is recomputed here. The data itself comes from the Api, which has already refused any caller who is not a management role.
 /// </summary>
@@ -26,7 +26,7 @@ public static class ManagementDashboardWorkbook
     public static string FileName(ManagementDashboardDto data) =>
         $"management-dashboard_{data.DateFrom:yyyy-MM-dd}_{data.DateTo:yyyy-MM-dd}.xlsx";
 
-    /// <summary>The rows in export order: the four companies, Unclassified, then the overall row.</summary>
+    /// <summary>The rows in export order: the three groups (Tiger Properties, Tasleeh, Leasing), Unclassified, then the overall row.</summary>
     public static IReadOnlyList<ManagementCompanyStatsDto> Rows(ManagementDashboardDto data) =>
         [.. data.Companies, data.Unclassified, data.Overall];
 
