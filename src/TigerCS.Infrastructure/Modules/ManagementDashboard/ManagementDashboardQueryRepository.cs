@@ -25,7 +25,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         var backlog = tickets.Active();
         var closedInRange = tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc);
         var test = query.ReviewsAreTest;
-        var leasing = await ManagementGrouping.LeasingDepartmentIdsAsync(dbContext, cancellationToken);
+        var leasing = await DepartmentGroups.LoadAsync(dbContext, cancellationToken);
 
         Task<Dictionary<int, int>> Count(IQueryable<Ticket> source) => ManagementGrouping.CountByGroupAsync(source, leasing, cancellationToken);
         var total = await Count(created);
@@ -68,7 +68,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         IReadOnlyCollection<long> ticketIds, CancellationToken cancellationToken = default)
     {
         var result = new Dictionary<long, ManagementGroup?>();
-        var leasing = await ManagementGrouping.LeasingDepartmentIdsAsync(dbContext, cancellationToken);
+        var leasing = await DepartmentGroups.LoadAsync(dbContext, cancellationToken);
         foreach (var chunk in ticketIds.Distinct().Chunk(1000))
         {
             var ids = chunk;
@@ -86,7 +86,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         var tickets = dbContext.Tickets.AsNoTracking();
         if (query.Filtered)
         {
-            tickets = tickets.InGroup(dbContext, query.Company);
+            tickets = tickets.InGroup(await DepartmentGroups.LoadAsync(dbContext, cancellationToken), query.Company);
         }
 
         var test = query.ReviewsAreTest;
@@ -102,7 +102,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             _ => tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc)
         };
 
-        var leasing = await ManagementGrouping.LeasingDepartmentIdsAsync(dbContext, cancellationToken);
+        var leasing = await DepartmentGroups.LoadAsync(dbContext, cancellationToken);
         var totalCount = await filtered.CountAsync(cancellationToken);
         var rows = await filtered
             .OrderByDescending(t => t.CreatedAtUtc).ThenByDescending(t => t.TicketId)

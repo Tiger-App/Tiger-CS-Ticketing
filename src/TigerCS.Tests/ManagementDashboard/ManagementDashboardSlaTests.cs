@@ -38,7 +38,8 @@ public sealed class ManagementDashboardSlaTests : IDisposable
     {
         using var context = _db.CreateContext();
         var created = createdAt ?? new DateTime(2026, 9, 1, 8, 0, 0, DateTimeKind.Utc);
-        var ticket = _db.AddTicket(context, _db.CustomerServiceId, createdAtUtc: created, owner: holder);
+        // A ticket with no company is the genuinely unresolved one: it sits in a department that decides none.
+        var ticket = _db.AddTicket(context, company is null ? _db.RegistrationId : _db.CustomerServiceId, createdAtUtc: created, owner: holder);
         if (company is { } c) ticket.SetCompanyIfUnset(c);
         if (holder is { } h)
         {
