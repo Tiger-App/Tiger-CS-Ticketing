@@ -97,9 +97,10 @@ public sealed class DashboardAppService(
         Guid callerEmployeeId,
         IReadOnlyCollection<string> callerRoles,
         DashboardOverviewRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ManagementCompanyFilter? companyFilter = null)
     {
-        var resolved = await ResolveOverviewQueryAsync(callerEmployeeId, callerRoles, request, cancellationToken);
+        var resolved = await ResolveOverviewQueryAsync(callerEmployeeId, callerRoles, request, cancellationToken, companyFilter);
         var (query, dateFrom, dateTo, ticketStatus, visibleDepartmentIds, agentScope, scope, nowUtc) = (
             resolved.Query, resolved.DateFrom, resolved.DateTo, resolved.TicketStatus, resolved.VisibleDepartmentIds, resolved.AgentScope, resolved.Scope, resolved.NowUtc);
 
@@ -184,7 +185,8 @@ public sealed class DashboardAppService(
     /// Reviewed Tickets list alike, so both are scoped (role, department, employee / manager data scope, UAE date range, review kind) identically.
     /// </summary>
     private async Task<ResolvedOverviewQuery> ResolveOverviewQueryAsync(
-        Guid callerEmployeeId, IReadOnlyCollection<string> callerRoles, DashboardOverviewRequestDto request, CancellationToken cancellationToken)
+        Guid callerEmployeeId, IReadOnlyCollection<string> callerRoles, DashboardOverviewRequestDto request, CancellationToken cancellationToken,
+        ManagementCompanyFilter? companyFilter = null)
     {
         var visibleDepartmentIds = await ticketQueryAppService.ResolveTicketViewDepartmentIdsAsync(
             callerEmployeeId, callerRoles, cancellationToken);
@@ -235,7 +237,8 @@ public sealed class DashboardAppService(
             CreatedOnlyScope: ticketQueryAppService.IsGenesysIntegration(callerEmployeeId, callerRoles),
             OwnerVisibilityEmployeeId: callerEmployeeId,
             IncludeGenesysIntake: await ticketQueryAppService.SeesGenesysIntakeAsync(callerEmployeeId, callerRoles, cancellationToken),
-            ClosedAssigneeEmployeeId: ticketQueryAppService.ResolveClosureAssigneeScope(callerEmployeeId, callerRoles));
+            ClosedAssigneeEmployeeId: ticketQueryAppService.ResolveClosureAssigneeScope(callerEmployeeId, callerRoles),
+            CompanyFilter: companyFilter);
 
         return new ResolvedOverviewQuery(query, dateFrom, dateTo, ticketStatus, visibleDepartmentIds, agentScope, scope, nowUtc);
     }

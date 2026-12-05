@@ -9,6 +9,7 @@ using TigerCS.Application.Modules.Administration.Dto;
 using TigerCS.Web.Models;
 using TigerCS.Application.Modules.Ticketing.Dto;
 using TigerCS.Application.Modules.Ticketing.Services;
+using TigerCS.Domain.Modules.Ticketing;
 using TigerCS.Web.Services;
 using TigerCS.Web.Services.Api;
 
@@ -324,6 +325,23 @@ public sealed class NewTicketModel(
 
     /// <summary>The Department directory the Issue step's dropdown renders — real, existing Departments only, never a typed id.</summary>
     public IReadOnlyCollection<DepartmentDto> Departments { get; private set; } = [];
+
+    /// <summary>The selected Request Category's department code, or null.</summary>
+    private string? SelectedDepartmentCode =>
+        CreateStep.DepartmentId is { } departmentId ? Departments.FirstOrDefault(d => d.DepartmentId == departmentId)?.Code : null;
+
+    /// <summary>True only for Leasing Customer Services: the Leasing Location field is rendered (and mandatory) for it and hidden for every other department.</summary>
+    public bool ShowLeasingLocation => TicketCompanyRules.IsLeasingDepartment(SelectedDepartmentCode);
+
+    /// <summary>The company the ticket will get, for display only (read-only for the agent): decided by the department and, for Leasing, the chosen location. Null while it cannot be known yet.</summary>
+    public string? SummaryCompany
+    {
+        get
+        {
+            var (_, company) = TicketCompanyRules.DecideForCreation(SelectedDepartmentCode, CreateStep.LeasingLocation, automatedIntake: true);
+            return company is { } value ? TicketCompanyRules.DisplayName(value) : null;
+        }
+    }
 
     /// <summary>Set only when the Departments API call itself failed — the dropdown still renders (empty), the page just says so.</summary>
     public string? DepartmentsErrorMessage { get; private set; }
@@ -1465,7 +1483,8 @@ public sealed class NewTicketModel(
             ExternalCustomerName: hasExternalSelection ? ExternalCustomerName : null,
             ExternalCustomerEmail: hasExternalSelection ? ExternalCustomerEmail : null,
             ExternalUnitId: hasExternalSelection ? ExternalUnitId : null,
-            AssignToDepartmentQueue: CreateStep.AssignToDepartmentQueue ? true : null);
+            AssignToDepartmentQueue: CreateStep.AssignToDepartmentQueue ? true : null,
+            LeasingLocation: ShowLeasingLocation ? CreateStep.LeasingLocation : null);
 
         var result = await ticketsClient.CreateAsync(request, cancellationToken);
         if (!result.IsSuccess || result.Value is null)
@@ -1536,6 +1555,21 @@ public sealed class NewTicketModel(
         if (CreateStep.CategoryId is null)
         {
             return "Select a category before continuing.";
+        }
+
+        // Leasing Location: mandatory for Leasing Customer Services (the Api enforces it again), meaningless for every other department.
+        if (ShowLeasingLocation)
+        {
+            if (!TicketCompanyRules.TryParseLeasingLocation(CreateStep.LeasingLocation, out var leasingLocation))
+            {
+                return "Select a Leasing Location (Sharjah or Dubai) before continuing.";
+            }
+
+            CreateStep.LeasingLocation = leasingLocation.ToString();
+        }
+        else
+        {
+            CreateStep.LeasingLocation = null;
         }
 
         if (CreateStep.PriorityId is null)
@@ -1762,5 +1796,8 @@ public sealed class NewTicketModel(
         public string? ManualProjectName { get; set; }
 
         public string? ManualUnitNumber { get; set; }
+
+        /// <summary>"Sharjah" or "Dubai" - shown and mandatory only when the selected Request Category is Leasing Customer Services; it decides the (read-only) company. Ignored for every other department.</summary>
+        public string? LeasingLocation { get; set; }
     }
 }

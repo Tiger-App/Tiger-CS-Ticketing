@@ -31,6 +31,8 @@
     Add("employeereviews", "Employee Reviews", "/EmployeeReviews", Permissions.EmployeeReviewsView, EmployeeReviewsPolicy.AppliesTo(currentUser));
     // Management reports and Administration are role-gated at the Api: the role, or an explicit grant.
     Add("reports", "Team Performance", "/Reports/TeamPerformance", Permissions.ReportsView, ReportsPolicy.AppliesTo(currentUser));
+    // Management Dashboard: role-only (CS Manager, General Manager, Chairman/CEO, System Administrator). Hidden from everyone else; the Api enforces it regardless.
+    if (ManagementDashboardPolicy.AppliesTo(currentUser)) { items.Add(("management", "Management Dashboard", "/ManagementDashboard")); }
     var adminRole = AdministrationPolicy.AppliesTo(currentUser);
     if (access.CanReach(Permissions.AdminUsersView, adminRole) || access.CanReach(Permissions.AdminConfigurationView, adminRole))
     {

@@ -3424,6 +3424,9 @@ namespace TigerCS.Infrastructure.Persistence.Migrations
                     b.Property<int?>("CategoryId")
                         .HasColumnType("int");
 
+                    b.Property<byte?>("Company")
+                        .HasColumnType("tinyint");
+
                     b.Property<int?>("ContactReferenceId")
                         .HasColumnType("int");
 
@@ -3598,6 +3601,8 @@ namespace TigerCS.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_Tickets_IntegrationSource_ExternalTicketId")
                         .HasFilter("[IntegrationSource] IS NOT NULL AND [ExternalTicketId] IS NOT NULL");
+
+                    b.HasIndex(new[] { "Company" }, "IX_Tickets_Company");
 
                     b.HasIndex(new[] { "CreatedByEmployeeId" }, "IX_Tickets_CreatedByEmployeeId");
 

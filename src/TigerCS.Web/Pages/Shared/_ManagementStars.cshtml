@@ -1,0 +1,23 @@
+@using System.Globalization
+@model (double? Rating, string Id)
+@{
+    // The same five-star glyph the Dashboard's Average Review Score uses (classes dash-stars*), a partly filled star for a fractional score.
+    var row = new TigerCS.Web.Pages.ClosureRow("Average Review Score", "", "score", null, null, Model.Rating);
+}
+@if (Model.Rating is not null)
+{
+    <span class="dash-stars" role="img" aria-label="@row.StarsLabel" data-rating="@Model.Rating.Value.ToString("0.0", CultureInfo.InvariantCulture)">
+        @for (var star = 0; star < ClosureRow.StarCount; star++)
+        {
+            var fill = row.StarFill(star);
+            <svg class="dash-stars__star" viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-fill="@fill.ToString("0.##", CultureInfo.InvariantCulture)">
+                <path class="dash-stars__outline" d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.9L12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                @if (fill > 0)
+                {
+                    <clipPath id="@($"{Model.Id}-star-clip-{star}")"><rect x="0" y="0" width="@ClosureRow.StarClipWidth(fill).ToString("0.##", CultureInfo.InvariantCulture)" height="24" /></clipPath>
+                    <path class="dash-stars__fill" d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.9L12 3.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" clip-path="url(#@($"{Model.Id}-star-clip-{star}"))" />
+                }
+            </svg>
+        }
+    </span>
+}

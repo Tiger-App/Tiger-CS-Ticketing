@@ -226,7 +226,7 @@ public class DefaultClassificationHumanHandledTests
         await w.F.IntakeRecords.AddAsync(intake);
 
         await w.F.ManualTicketCreation.CreateAsync(
-            employee, new CreateTicketRequestDto(intake.IntakeRecordId, null, null, category.CategoryId, (byte)PriorityLevel.Medium, "Walk-in"));
+            employee, new CreateTicketRequestDto(intake.IntakeRecordId, null, null, category.CategoryId, (byte)PriorityLevel.Medium, "Walk-in", LeasingLocation: "Sharjah"));
 
         var t = Assert.Single(w.F.Tickets.All);
         Assert.Equal(category.CategoryId, t.CategoryId);
@@ -328,9 +328,10 @@ public class DefaultClassificationHumanHandledTests
         var agent = t.CurrentOwnerEmployeeId!.Value;
         var leasingCategory = w.F.Categories.Seed(w.Leasing.DepartmentId, "Leasing Inquiry");
 
-        var result = await w.F.Classification.ClassifyAsync(agent, [Roles.CsAgent], t.TicketId, Correct(leasingCategory.CategoryId, t.PriorityId!.Value));
+        var result = await w.F.Classification.ClassifyAsync(agent, [Roles.CsAgent], t.TicketId, Correct(leasingCategory.CategoryId, t.PriorityId!.Value) with { LeasingLocation = "Dubai" });
 
         Assert.Equal(TicketMutationOutcome.Success, result.Outcome);
+        Assert.Equal(TicketCompany.Hermas, t.Company);   // moved into Leasing from a department with no company: the confirmed location decides it
         Assert.Equal(leasingCategory.CategoryId, t.CategoryId);
         Assert.Equal(w.LeasingGeneralType.RequestTypeId, t.RequestTypeId);       // no type named: Leasing's General request type, never a gap
         Assert.Equal(agent, t.CurrentOwnerEmployeeId);

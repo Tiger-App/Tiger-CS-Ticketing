@@ -88,6 +88,7 @@ public enum GenesysChannel
 /// several; each (<paramref name="ConversationId"/>, <paramref name="ServiceRequestId"/>) pair is its own idempotent ticket. Absent keeps the
 /// original rule: the conversation is one ticket, and every repeat returns it.
 /// </param>
+/// <param name="LeasingLocation">"Sharjah" or "Dubai" for a Leasing Customer Services inquiry, where the bot has it; it decides the company (Sabeel / Hermas). Optional: when absent, or not a valid location, the ticket is still created - with no company - and waits for an authorized person to confirm it.</param>
 /// <param name="HumanFollowUpRequired">true = this service request needs a person (leasing, a complaint). Such a ticket is never closed by the chatbot inactivity rules, by the AI or by document delivery — only by the authorized TigerCS workflow.</param>
 public sealed record GenesysInquiryDto(
     string ConversationId,
@@ -113,7 +114,8 @@ public sealed record GenesysInquiryDto(
     GenesysRequestTypeDto? RequestType = null,
     string? ServiceRequestId = null,
     bool? HumanFollowUpRequired = null,
-    DateTime? ConnectedAtUtc = null);
+    DateTime? ConnectedAtUtc = null,
+    string? LeasingLocation = null);
 
 /// <summary>
 /// The normalized end-of-conversation report, with the transcript available

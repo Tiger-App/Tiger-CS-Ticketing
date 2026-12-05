@@ -1,0 +1,109 @@
+@page "/ManagementDashboard/Company/{company}"
+@using System.Globalization
+@model TigerCS.Web.Pages.ManagementDashboard.CompanyModel
+@{
+    ViewData["Title"] = (string.IsNullOrEmpty(Model.CompanyName) ? "Company" : Model.CompanyName) + " · Management Dashboard";
+    ViewData["ActiveNav"] = "management";
+    Layout = "_Layout";
+    string DateValue(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+}
+
+<div class="page mgmt-page">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">@(string.IsNullOrEmpty(Model.CompanyName) ? "Company" : Model.CompanyName)</h1>
+            @if (Model.Overview is not null)
+            {
+                <p class="page-subtitle">Company dashboard · @Model.PeriodLabel (UAE time). The same figures as the operational Dashboard, for this company only.</p>
+            }
+        </div>
+        <div class="page-header__actions">
+            <a class="btn" href="@Model.BackHref">Management Dashboard</a>
+        </div>
+    </div>
+
+    @if (Model.Overview is null)
+    {
+        <div class="panel">
+            <div class="@(Model.Outcome == ApiOutcome.Forbidden ? "empty-state" : "error-state") report-load-state">
+                @if (Model.Outcome == ApiOutcome.Forbidden)
+                {
+                    <p class="empty-state__title">No permission</p>
+                }
+                <p>@(Model.Outcome switch
+                {
+                    ApiOutcome.Forbidden => "You do not have permission to view the Management Dashboard.",
+                    ApiOutcome.NotFound => "That company does not exist.",
+                    _ => "This company dashboard could not be loaded right now. Try again in a moment."
+                })</p>
+            </div>
+        </div>
+    }
+    else
+    {
+        <form class="filter-bar dash-filters" method="get" aria-label="Company dashboard filters">
+            <div class="field-group">
+                <label class="field-label" for="dateFrom">From</label>
+                <input class="field-input" type="date" id="dateFrom" name="dateFrom" value="@DateValue(Model.DateFrom ?? Model.Overview.Filters.DateFrom)" />
+            </div>
+            <div class="field-group">
+                <label class="field-label" for="dateTo">To</label>
+                <input class="field-input" type="date" id="dateTo" name="dateTo" value="@DateValue(Model.DateTo ?? Model.Overview.Filters.DateTo)" />
+            </div>
+            <div class="filter-bar__actions"><button type="submit" class="btn btn-gold btn-sm">Apply</button></div>
+        </form>
+
+        <section class="kpi-grid kpi-grid--four" aria-label="Open work">
+            @foreach (var card in Model.Cards)
+            {
+                var tag = card.Href is null ? "div" : "a";
+                <@tag class="kpi-card tone-@(card.Emphasis == "critical" ? "critical" : card.Emphasis == "attention" ? "warning" : "info") @(card.Emphasis is not null ? $"kpi-card--{card.Emphasis}" : "")" href="@card.Href" title="@card.Hint">
+                    <span class="kpi-card__body">
+                        <span class="kpi-card__value">@card.Value.ToString("N0", CultureInfo.InvariantCulture)</span>
+                        <span class="kpi-card__label">@card.Label</span>
+                    </span>
+                </@tag>
+            }
+        </section>
+
+        <section class="mgmt-overall panel" aria-label="Closed in the period">
+            <div class="mgmt-overall__head"><h2 class="mgmt-overall__title">Closed in Selected Period</h2></div>
+            <dl class="mgmt-stats">
+                @foreach (var row in Model.ClosureRows)
+                {
+                    <div class="mgmt-stat" data-closure="@row.Key" title="@row.Hint">
+                        <dt class="mgmt-stat__label">@row.Label</dt>
+                        <dd>
+                            @if (row.Rating is not null)
+                            {
+                                <span class="mgmt-stat__stars">@await Html.PartialAsync("_ManagementStars", (row.Rating, "co"))</span>
+                            }
+                            @if (row.Href is not null)
+                            {
+                                <a class="mgmt-stat__value" href="@row.Href">@row.Value</a>
+                            }
+                            else
+                            {
+                                <span class="mgmt-stat__value @(row.Rating is null && row.Key == "score" ? "mgmt-stat__value--empty" : "")">@row.Value</span>
+                            }
+                        </dd>
+                    </div>
+                }
+            </dl>
+        </section>
+
+        <section class="dash-grid" aria-label="Breakdowns">
+            @foreach (var card in Model.BreakdownCards)
+            {
+                if (card.Title is "Status" or "Volume by Channel")
+                {
+                    @await Html.PartialAsync("_DashboardSummaryCard", card)
+                }
+                else
+                {
+                    @await Html.PartialAsync("_DashboardBarCard", card)
+                }
+            }
+        </section>
+    }
+</div>

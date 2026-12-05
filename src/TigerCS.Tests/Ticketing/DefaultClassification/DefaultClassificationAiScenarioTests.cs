@@ -191,7 +191,7 @@ public class DefaultClassificationAiScenarioTests
         await w.F.IntakeRecords.AddAsync(intake);
 
         var created = await w.F.ManualTicketCreation.CreateAsync(
-            employee, new CreateTicketRequestDto(intake.IntakeRecordId, null, null, null, (byte)PriorityLevel.Medium, "Walk-in", DepartmentId: w.Leasing.DepartmentId));
+            employee, new CreateTicketRequestDto(intake.IntakeRecordId, null, null, null, (byte)PriorityLevel.Medium, "Walk-in", DepartmentId: w.Leasing.DepartmentId, LeasingLocation: "Sharjah"));
 
         Assert.Equal(TicketCreationOutcome.Success, created.Outcome);
         var ticket = Assert.Single(w.F.Tickets.All);
@@ -423,9 +423,10 @@ public class DefaultClassificationAiScenarioTests
 
         Assert.True(await w.F.DefaultClassification.IsDefaultAsync(ticket.CategoryId, ticket.RequestTypeId));
         var result = await w.F.Classification.ClassifyAsync(
-            agent, [Roles.CsAgent], ticket.TicketId, new ClassifyTicketRequestDto(category.CategoryId, ticket.PriorityId!.Value, null, [1, 2, 3, 4]));
+            agent, [Roles.CsAgent], ticket.TicketId, new ClassifyTicketRequestDto(category.CategoryId, ticket.PriorityId!.Value, null, [1, 2, 3, 4], LeasingLocation: "Dubai"));
 
         Assert.Equal(TicketMutationOutcome.Success, result.Outcome);
+        Assert.Equal(TicketCompany.Hermas, ticket.Company);   // the Leasing ticket had no company: classifying it confirmed Dubai
         Assert.Equal(category.CategoryId, ticket.CategoryId);
         Assert.Equal(w.LeasingGeneralType.RequestTypeId, ticket.RequestTypeId);   // no type chosen: the department's General request type stays, never a gap
         Assert.Equal(agent, ticket.CurrentOwnerEmployeeId);
