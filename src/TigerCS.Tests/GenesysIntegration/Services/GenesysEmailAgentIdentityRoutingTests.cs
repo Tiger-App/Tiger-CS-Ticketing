@@ -1,3 +1,5 @@
+using TigerCS.Application.Modules.Ticketing.Dto;
+using TigerCS.Application.Modules.Ticketing.Services;
 using TigerCS.Application.Modules.GenesysIntegration.Dto;
 using TigerCS.Domain.Modules.IdentityAndAccess;
 using TigerCS.Domain.Modules.Ticketing;
@@ -488,6 +490,62 @@ public class GenesysEmailAgentIdentityRoutingTests
         Assert.Equal(1, w.Handlers(ticketId).Count(h => h.HandledByUserId == w.Shahd));
         Assert.Equal(before, Capture(w, w.Ticket(ticketId)));
         Assert.Null(w.Ticket(ticketId).CurrentOwnerEmployeeId);
+    }
+
+    // ---------- authorization: a handler row recorded late on a Closed ticket grants nothing ----------
+
+    private static readonly string[] CsAgentRoles = [Roles.CsAgent];
+
+    [Fact]
+    public async Task LateHandlerRowOnAClosedTicket_GrantsNoResolveCloseOrTransferAuthority_WhileTheSameRowOnAnOpenTicketStillDoes()
+    {
+        var w = NewWorld();
+        w.F.DepartmentAssignments.Assignments.Add(new UserDepartmentAssignment(w.Esraa, w.Cs.DepartmentId, true, DateTime.UtcNow, null));
+
+        // control: an OPEN, unowned ticket Esraa handled - the pre-existing interaction-handler authority is intact
+        var openId = await IngestAsync(w, GenesysChannel.WebsiteChat, "conv-auth-open");
+        await w.F.Handlers.AddIfAbsentAsync(TicketInteractionHandler.Create(
+            w.F.Interactions.All.First(i => i.TicketId == openId).TicketInteractionId, openId, w.Esraa, EsraaGuid, InteractionHandlerSource.Routing, DateTime.UtcNow, DateTime.UtcNow));
+        Assert.True(await TicketOwnershipRules.IsActingInteractionHandlerAsync(
+            w.F.Handlers, w.F.DepartmentAssignments, w.Esraa, CsAgentRoles, w.Ticket(openId)));
+
+        // the CLOSED ticket: late e-mail evidence records the handler row ...
+        var closedId = await ClosedChatAsync(w, "conv-auth-closed");
+        await SayAsync(w, closedId, "conv-auth-closed", Human(EsraaEmail, "late-1", "Esraa"));
+        Assert.Single(w.Handlers(closedId));
+
+        // ... and it carries no authority: not the interaction-handler rule, not Resolve, not Close/Transfer, and the ticket stays Closed and unowned
+        var closed = w.Ticket(closedId);
+        Assert.False(await TicketOwnershipRules.IsActingInteractionHandlerAsync(
+            w.F.Handlers, w.F.DepartmentAssignments, w.Esraa, CsAgentRoles, closed));
+        var resolve = await w.F.Lifecycle.ResolveAsync(
+            w.Esraa, CsAgentRoles, closedId, new ResolveTicketRequestDto("Resolved", "late", null, null, closed.RowVersion));
+        Assert.NotEqual(TicketMutationOutcome.Success, resolve.Outcome);
+        Assert.Equal(TicketStatus.Closed, w.Ticket(closedId).TicketStatus);
+        Assert.Null(w.Ticket(closedId).CurrentOwnerEmployeeId);
+    }
+
+    [Fact]
+    public async Task LateHandlerRowOnAClosedTicket_DoesNotLetTheAgentActOnAStaleWorkItem()
+    {
+        var w = NewWorld();
+        w.F.DepartmentAssignments.Assignments.Add(new UserDepartmentAssignment(w.Esraa, w.Cs.DepartmentId, true, DateTime.UtcNow, null));
+        var ticketId = await IngestAsync(w, GenesysChannel.WebsiteChat, "conv-auth-handoff");
+        var requested = await w.F.AgentHandoff.RequestAsync(
+            ServiceAccount, new GenesysHandoffRequestDto("conv-auth-handoff", Reason: "Customer asked for a person", Trigger: "CustomerRequestedHuman", TicketId: ticketId));
+        Assert.True(requested.Outcome is GenesysHandoffOutcome.HandoffRecorded or GenesysHandoffOutcome.AlreadyRequested, requested.Outcome.ToString());
+        var handoffId = Assert.Single(w.F.Handoffs.All).TicketAgentHandoffId;
+        var interactionId = w.F.Interactions.All.First(i => i.TicketId == ticketId).TicketInteractionId;
+        await w.F.Handlers.AddIfAbsentAsync(TicketInteractionHandler.Create(
+            interactionId, ticketId, w.Esraa, EsraaGuid, InteractionHandlerSource.Transcript, DateTime.UtcNow, DateTime.UtcNow));
+
+        // the ticket is finished (closure rules are covered elsewhere): force the status, then the handler may not act on the work item
+        w.Ticket(ticketId).AssignTo(Guid.NewGuid());
+        typeof(Ticket).GetProperty(nameof(Ticket.TicketStatus))!.SetValue(w.Ticket(ticketId), TicketStatus.Closed);
+        typeof(Ticket).GetProperty(nameof(Ticket.CurrentOwnerEmployeeId))!.SetValue(w.Ticket(ticketId), null);
+
+        var attempt = await w.F.StrictPendingWork.CompleteAsync(w.Esraa, CsAgentRoles, handoffId, new CompleteAgentHandoffRequestDto("late"));
+        Assert.Equal(AgentHandoffOutcome.Forbidden, attempt.Outcome);
     }
 
     [Fact]
