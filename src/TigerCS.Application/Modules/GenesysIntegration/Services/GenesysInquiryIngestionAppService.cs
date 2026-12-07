@@ -430,6 +430,8 @@ public sealed class GenesysInquiryIngestionAppService(
                 inquiry.ConnectedAtUtc, (timeProvider ?? TimeProvider.System).GetUtcNow().UtcDateTime, Guid.NewGuid(), cancellationToken);
         }
 
+        var routingMismatch = await DescribeDepartmentMismatchAsync(inquiry, department, departmentSource, cancellationToken);
+
         // The integration-level audit entry, written after the ticket's own
         // transaction has committed. The ticket's essential "Create" audit is
         // written INSIDE that transaction by ticket creation itself and is
@@ -461,9 +463,21 @@ public sealed class GenesysInquiryIngestionAppService(
                 + $"DefaultPriority={(defaultPriority is null ? "(none: not configured or not found)" : $"{defaultPriority.Name}({defaultPriority.PriorityId})")};"
                 + $"AgentMapping={DescribeAgentMapping(inquiry.AgentId, agent)};"
                 + $"ServiceRequestId={serviceRequestId ?? "(none)"};HumanFollowUpRequired={inquiry.HumanFollowUpRequired == true};HumanSignal={humanSignal};"
-                + $"RequestTypeRejected={requestTypeRejected ?? "(none)"}",
+                + $"RequestTypeRejected={requestTypeRejected ?? "(none)"};"
+                + $"RoutingMismatch={routingMismatch ?? "(none)"}",
             correlationId: Guid.NewGuid(),
             cancellationToken);
+
+        if (routingMismatch is not null)
+        {
+            // Diagnostic only - routing is never changed by it. Makes "a Maintenance call landed in Collections" visible and searchable without reading every ingestion row.
+            await auditWriter.WriteAsync(
+                callerEmployeeId, GenesysAuditActions.DepartmentRoutingMismatch, "Ticket", creation.Response.TicketId.ToString(),
+                beforeValue: null,
+                afterValue: $"TicketId={creation.Response.TicketId};ConversationId={conversationId};DepartmentCode={department.Code};DepartmentSource={departmentSource};"
+                    + $"QueueId={inquiry.QueueId ?? "(none)"};QueueName={inquiry.QueueName ?? "(none)"};{routingMismatch}",
+                correlationId: Guid.NewGuid(), cancellationToken);
+        }
 
         if (timestamps.Describe() is { } timestampAnomaly)
         {
@@ -561,6 +575,41 @@ public sealed class GenesysInquiryIngestionAppService(
         serviceRequestId is null
             ? conversationRepository.GetByConversationIdAsync(conversationId, cancellationToken)
             : conversationRepository.GetByConversationAndServiceRequestAsync(conversationId, serviceRequestId, cancellationToken);
+
+    /// <summary>
+    /// Routing diagnostics (never a routing decision): when the department came from a queue mapping or an explicit department and the inquiry's own text (subject, queue name)
+    /// names a DIFFERENT active department - e.g. a "Phone call - Maintenance" inquiry routed to Collections because a queue mapping or a flow variable points there - the
+    /// mismatch is returned as audit text (null when there is none). Whole department names only, so short codes never cause noise.
+    /// </summary>
+    private async Task<string?> DescribeDepartmentMismatchAsync(
+        GenesysInquiryDto inquiry, Department department, GenesysDepartmentSource source, CancellationToken cancellationToken)
+    {
+        if (source is not (GenesysDepartmentSource.QueueMapping or GenesysDepartmentSource.ExplicitDepartmentId or GenesysDepartmentSource.ExplicitDepartmentCode))
+        {
+            return null;
+        }
+
+        var text = $"{inquiry.Subject} {inquiry.QueueName}";
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(department.Name) && text.Contains(department.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return null;   // the text agrees with the routing
+        }
+
+        var named = (await departmentRepository.ListAsync(activeOnly: true, cancellationToken))
+            .Where(d => d.DepartmentId != department.DepartmentId && !string.IsNullOrWhiteSpace(d.Name) && d.Name.Trim().Length >= 4
+                && text.Contains(d.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Select(d => d.Name.Trim())
+            .ToList();
+
+        return named.Count == 0
+            ? null
+            : $"Mismatch=The subject/queue text names '{string.Join("', '", named)}' but the ticket was routed to '{department.Name}' ({department.Code}) from {source}. Check the queue mapping and the flow's departmentCode/departmentId.";
+    }
 
     /// <summary>
     /// The configured safe classification queue (<c>Genesys:ClassificationDepartmentCode</c>), or null when none is configured or the
@@ -823,6 +872,9 @@ public static class GenesysAuditActions
     /// (start time), limited to the receipt time (connect / end / handoff time) or only reported (transcript line); the value as sent and its wire form are recorded.
     /// </summary>
     public const string TimestampAnomaly = "GenesysTimestampAnomaly";
+
+    /// <summary>Diagnostic: the inquiry text names a different department than the one it was routed to. Never changes routing.</summary>
+    public const string DepartmentRoutingMismatch = "GenesysDepartmentRoutingMismatch";
 
     /// <summary>A voice call was answered by a mapped person but Genesys sent no connect time, so the first response was recorded at the moment TigerCS received the event (flagged, never silent).</summary>
     public const string VoiceFirstResponseConnectTimeMissing = "GenesysVoiceFirstResponseConnectTimeMissing";

@@ -186,6 +186,8 @@ public class ProtectedEndpointInventoryTests : IClassFixture<TigerCsApiFactory>
         ["GET /api/admin/genesys/queue-mappings"] = nameof(Administration.Integration.AdministrationEndpointsTests.GenesysRouting_QueueMappings_ThroughTheRealHost),
         ["POST /api/admin/genesys/queue-mappings"] = nameof(Administration.Integration.AdministrationEndpointsTests.GenesysRouting_QueueMappings_ThroughTheRealHost),
         ["PUT /api/admin/genesys/queue-mappings/{genesysQueueMappingId:int}"] = nameof(Administration.Integration.AdministrationEndpointsTests.GenesysRouting_QueueMappings_ThroughTheRealHost),
+        ["GET /api/admin/genesys/voice-follow-up/recovery"] = nameof(Administration.Integration.AdministrationEndpointsTests.VoiceFollowUpRecovery_IsAdminOnly_PreviewWritesNothing_AndALiveRunNeedsExplicitIds),
+        ["POST /api/admin/genesys/voice-follow-up/recovery"] = nameof(Administration.Integration.AdministrationEndpointsTests.VoiceFollowUpRecovery_IsAdminOnly_PreviewWritesNothing_AndALiveRunNeedsExplicitIds),
 
 
         ["GET /api/customers/crm/{crmCustomerId:int}/ticket-history"] = nameof(SystemAdministratorEndpointAuthorizationTests.GetCrmCustomerTicketHistory_Returns200),

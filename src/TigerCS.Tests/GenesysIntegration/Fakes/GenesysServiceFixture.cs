@@ -153,6 +153,9 @@ public sealed class GenesysServiceFixture
     /// <summary>The Call Center department, when the fixture was built with <c>callCenterFirst</c> (production wiring: Round Robin + department lookup).</summary>
     public Department? CallCenter { get; private set; }
 
+    /// <summary>The Collections department (code <c>COL</c>), when the fixture was built with <c>collections</c>: the service then recognises Collections exactly as production does.</summary>
+    public Department? CollectionsDepartment { get; private set; }
+
     public FakeAssignmentRotationRepository Rotation { get; } = new();
 
     /// <summary>Internal notes - written by people only, so any note on a ticket is human work.</summary>
@@ -194,7 +197,7 @@ public sealed class GenesysServiceFixture
     /// </param>
     public GenesysServiceFixture(
         bool enabled = true, int? inactivityTimeoutMinutes = null, bool autoRaiseHandoffOnConversationEnd = false, bool callCenterFirst = false,
-        bool strictAccounts = false, bool assignOnAnswer = true)
+        bool strictAccounts = false, bool assignOnAnswer = true, bool collections = false)
     {
         Options = new GenesysOptions { Enabled = enabled, AutoRaiseHandoffOnConversationEnd = autoRaiseHandoffOnConversationEnd, AssignOnAnswer = assignOnAnswer };
         if (inactivityTimeoutMinutes is { } minutes)
@@ -221,6 +224,11 @@ public sealed class GenesysServiceFixture
             CallCenter = Departments.AddDepartment("Call Center", "CC");
         }
 
+        if (collections)
+        {
+            CollectionsDepartment = Departments.AddDepartment("Collections", "COL");
+        }
+
         if (strictAccounts)
         {
             Accounts = new FakeUserAccountManager();
@@ -231,7 +239,8 @@ public sealed class GenesysServiceFixture
             ? new TicketAutoAssignmentService(
                 AssignmentRules, DepartmentSettings, DepartmentAssignments, TicketAssignments, Audit, Rotation, Departments,
                 roleReader: Accounts, accountManager: Accounts, serviceIdentities: ServiceIdentities, workflowEventRepository: WorkflowEvents,
-                ticketNoteRepository: TicketNotes, outboxWriter: outbox, assignmentHistoryRepository: AssignmentHistory, interactionRepository: Interactions)
+                ticketNoteRepository: TicketNotes, outboxWriter: outbox, assignmentHistoryRepository: AssignmentHistory, interactionRepository: Interactions,
+                collectionsOptions: collections ? new TigerCS.Application.Modules.Collections.CollectionsOptions() : null)
             : new TicketAutoAssignmentService(
                 AssignmentRules, DepartmentSettings, DepartmentAssignments, TicketAssignments, Audit, outboxWriter: outbox, assignmentHistoryRepository: AssignmentHistory, interactionRepository: Interactions);
         AutoAssignment = autoAssignment;

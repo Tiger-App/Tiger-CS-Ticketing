@@ -980,7 +980,9 @@ public sealed class GenesysTicketUpdateAppService(
             && await autoAssignmentService.RouteExistingTicketToCallCenterAsync(
                 ticket, timeProvider.GetUtcNow().UtcDateTime, correlationId,
                 "Human follow-up required — routed to Call Center first", cancellationToken, requiredRole: null, dealToAgent: !awaitGenesys, voiceOwnership: voice,
-                awaitGenesysConfirmation: messaging);
+                awaitGenesysConfirmation: messaging,
+                // AI-to-human VOICE follow-up enters the Call Center first even from Collections (tower routing follows a Call Center transfer).
+                collectionsVoiceFollowUp: voice);
 
         // Routing declined (already in / passed through the Call Center, or an automatic owner that is kept) but the person who is needed still
         // has no CS Agent: the shared rotation gives one. No-op for an owned / closed ticket; a failure is recorded once, never silent. NEVER for voice.

@@ -371,8 +371,36 @@ public class TicketActivityTimelineBuilderTests
         var ended = Single(t, "ConversationEnded");
         Assert.Equal(2, ended.TicketInteractionId);
         Assert.Equal("AgentDisconnect", ended.Reason);
-        Assert.Equal(TimelineActorTypes.Agent, ended.ActorType);
-        Assert.Contains("derived", ended.Description);
+        // No human agent is recorded on this call: an "agent" end reason alone must NOT be shown as a Human Agent action.
+        Assert.Equal(TimelineActorTypes.Unknown, ended.ActorType);
+        Assert.DoesNotContain("derived", ended.Description);
+    }
+
+    [Theory]
+    [InlineData("AgentDisconnect", false, TimelineActorTypes.Unknown)]       // no recorded human: unknown, never a guessed person
+    [InlineData("AgentDisconnect", true, TimelineActorTypes.Agent)]          // a recorded (mapped) human handler: the Human Agent
+    [InlineData("VirtualAgentDisconnect", false, TimelineActorTypes.Ai)]     // contains "agent" but is the virtual agent: AI
+    [InlineData("virtual agent ended", true, TimelineActorTypes.Ai)]
+    [InlineData("BotHangup", false, TimelineActorTypes.Ai)]
+    [InlineData("CustomerDisconnect", false, TimelineActorTypes.Customer)]
+    [InlineData("client", false, TimelineActorTypes.Customer)]
+    [InlineData("system", false, TimelineActorTypes.System)]
+    [InlineData("endpoint", false, TimelineActorTypes.Unknown)]
+    public void ConversationEnded_ActorIsDerivedOnlyFromEvidence_NeverAHumanAgentWhenNoHumanIsRecorded(string reason, bool humanRecorded, string expectedActor)
+    {
+        var phone = WithId(
+            TicketInteraction.CreateFromGenesys(TicketId, WellKnownChannels.Phone, "+971500000001", "conv-end", null, null, "Call Center", null, null, T0, "Inbound", T0, customerName: "Layla"),
+            nameof(TicketInteraction.TicketInteractionId), 1);
+        if (humanRecorded)
+        {
+            phone.RecordHandlingAgentIfAbsent("g-agent", Guid.NewGuid());
+        }
+
+        phone.End(T0.AddMinutes(2), reason);
+
+        var ended = Single(TicketActivityTimelineBuilder.Build(Sources([phone])), "ConversationEnded");
+
+        Assert.Equal(expectedActor, ended.ActorType);
     }
 
     // ---- 8. Missing audit evidence ----

@@ -286,6 +286,8 @@ public class SwaggerDocumentTests(SwaggerDocumentFixture fixture) : IClassFixtur
         "GET /api/admin/genesys/queue-mappings",
         "POST /api/admin/genesys/queue-mappings",
         "PUT /api/admin/genesys/queue-mappings/{genesysQueueMappingId}",
+        "GET /api/admin/genesys/voice-follow-up/recovery",
+        "POST /api/admin/genesys/voice-follow-up/recovery",
 
         // Administration / Workflow Designer phase (System Administrator only)
         "GET /api/request-types",
