@@ -581,7 +581,7 @@ public sealed class DashboardUiTests
         var score = closure.Groups[0].Rows.Single(r => r.Label == "Average Review Score");
         Assert.Equal(expected, score.Value);
         Assert.Equal(average, score.Rating);
-        Assert.Null(score.Href); // a figure, not a drill-down
+        Assert.Equal(average is null, score.Href is null); // opens the Reviewed tickets once any ticket is reviewed
         Assert.Equal(["Reviewed", "Not Reviewed", "Average Review Score"], closure.Groups[0].Rows.Select(r => r.Label).ToArray());
     }
 

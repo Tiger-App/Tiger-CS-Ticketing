@@ -109,7 +109,12 @@ public sealed class DashboardReviewedModalRenderTests
     {
         var (_, html) = await GetAsync(new FakeApi(1, 5.0), "/Dashboard");
 
-        Assert.Single(Regex.Matches(html, "data-reviewed-modal="));
+        // Only the two Ticket Review figures built over the Reviewed set open the modal: the Reviewed count and the Average Review Score (the mean of those very tickets).
+        Assert.Equal(2, Regex.Matches(html, "data-reviewed-modal=").Count);
+        Assert.Matches("data-closure=\"reviewed\"[^>]*>\\s*<a [^>]*data-reviewed-modal=", html);
+        Assert.Matches("<a [^>]*data-stat=\"review-score\"", html);
+        // Not Reviewed and the Closed By counts stay plain links to the ticket queue.
+        Assert.DoesNotMatch("data-closure=\"notreviewed\"[^>]*>\\s*<a [^>]*data-reviewed-modal=", html);
     }
 
     // ---------------------------------------------------------------

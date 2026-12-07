@@ -219,6 +219,86 @@ public sealed class ManagementDashboardPageTests : IDisposable
         Assert.Contains("That company does not exist.", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
+
+    [Fact]
+    public async Task TheCompanyDashboard_UsesTheDashboardWorkspaceStyles_AndEveryKpiCardIsItsOwnUnnestedElement()
+    {
+        var html = await (await GetAsync("/ManagementDashboard/Company/Leasing?dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager)).Content.ReadAsStringAsync();
+
+        // The breakdown cards, icons and KPI grid are styled under .dashboard-workspace; without it the SVG glyphs render at their natural (huge) size.
+        Assert.Contains("class=\"page mgmt-page dashboard-workspace\"", html, StringComparison.Ordinal);
+        // The four open-work cards are siblings: a dynamic tag name used to leave the plain (non-link) cards unclosed, nesting each inside the previous one.
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "<(?:a|div) class=\"kpi-card ").Count);
+        var grid = html[html.IndexOf("kpi-grid--four", StringComparison.Ordinal)..html.IndexOf("dash-closure\"", StringComparison.Ordinal)];
+        Assert.Equal(
+            System.Text.RegularExpressions.Regex.Matches(grid, "<div").Count - System.Text.RegularExpressions.Regex.Matches(grid, "<div class=\"dash-closure").Count,
+            System.Text.RegularExpressions.Regex.Matches(grid, "</div>").Count);
+        Assert.DoesNotContain("mgmt-overall", html, StringComparison.Ordinal);   // no panel nested inside a panel
+    }
+
+    [Fact]
+    public async Task TheCompanyDashboard_TicketReviewKpis_AreAllDrillDowns_OverTheSelectedCompanyAndRange()
+    {
+        var html = await (await GetAsync("/ManagementDashboard/Company/Leasing?dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager)).Content.ReadAsStringAsync();
+
+        foreach (var metric in new[] { "Reviewed", "NotReviewed", "ReviewScore", "Closed", "ClosedByHuman" })
+        {
+            Assert.Contains($"href=\"/ManagementDashboard/Tickets?company=Leasing&amp;metric={metric}&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10\"", html, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task TheDashboard_TicketReviewKpis_ReviewedNotReviewedAndAverage_AreLinksOnTheOverallStripAndEveryCompanyCard()
+    {
+        var html = await (await GetAsync("/ManagementDashboard?dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager)).Content.ReadAsStringAsync();
+
+        foreach (var company in new[] { "All", "TigerProperties", "Tasleeh", "Leasing" })
+        {
+            foreach (var metric in new[] { "Reviewed", "NotReviewed" })
+            {
+                Assert.Contains($"data-stat=\"{(metric == "Reviewed" ? "reviewed" : "not-reviewed")}\" href=\"/ManagementDashboard/Tickets?company={company}&amp;metric={metric}&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10\"", html, StringComparison.Ordinal);
+            }
+        }
+
+        // The average is a link only where a score exists (Leasing and the overall); a group with no review shows N/A, with nothing to open.
+        Assert.Contains("data-stat=\"review-score\" href=\"/ManagementDashboard/Tickets?company=Leasing&amp;metric=ReviewScore", html, StringComparison.Ordinal);
+        Assert.Contains("data-stat=\"review-score\" href=\"/ManagementDashboard/Tickets?company=All&amp;metric=ReviewScore", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("company=Tasleeh&amp;metric=ReviewScore", html, StringComparison.Ordinal);
+        // Only a clickable KPI card carries the hover / pointer treatment.
+        Assert.Contains("kpi-card--link", html, StringComparison.Ordinal);
+        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(html, "kpi-card--link").Count);   // Received, Closed, Average (a score exists), Open, SLA Breached - not the SLA Compliance figure
+    }
+
+    [Theory]
+    [InlineData("Reviewed", "Reviewed Tickets")]
+    [InlineData("ReviewScore", "Average Review Score")]
+    public async Task TheReviewDrilldowns_ListEachTicketWithItsScoreReviewAndAnOpenLink(string metric, string title)
+    {
+        var html = await (await GetAsync($"/ManagementDashboard/Tickets?company=Leasing&metric={metric}&dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager)).Content.ReadAsStringAsync();
+
+        Assert.Contains("Leasing (Sabeel &amp; Hirmas)", html, StringComparison.Ordinal);
+        Assert.Contains($"{title}</h1>", html, StringComparison.Ordinal);
+        Assert.Contains("2 tickets", html, StringComparison.Ordinal);                     // the total the dashboard counted
+        Assert.Contains("Average Review Score <strong>4.5</strong>", html, StringComparison.Ordinal);
+        Assert.Contains("Great service, thank you!", html, StringComparison.Ordinal);     // the review's comment
+        Assert.Contains("Agent One", html, StringComparison.Ordinal);                     // the assigned agent
+        Assert.Contains("data-rating=\"5\"", html, StringComparison.Ordinal);
+        Assert.Contains("Requested 2026-09-09 14:00", html, StringComparison.Ordinal);    // UAE time (UTC+4)
+        Assert.Contains("href=\"/Tickets/1\"", html, StringComparison.Ordinal);
+        Assert.Contains("aria-label=\"Open ticket TG-LCS-20260910-0001\"", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheNotReviewedDrilldown_IsTheStandardTicketList_WithoutReviewColumns()
+    {
+        var html = await (await GetAsync("/ManagementDashboard/Tickets?company=Leasing&metric=NotReviewed&dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager)).Content.ReadAsStringAsync();
+
+        Assert.Contains("Not Reviewed Tickets", html, StringComparison.Ordinal);
+        Assert.Contains("<th>Status</th>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<th>Score</th>", html, StringComparison.Ordinal);
+        Assert.Contains("aria-label=\"Open ticket", html, StringComparison.Ordinal);
+    }
+
     private sealed class AuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
@@ -279,10 +359,20 @@ public sealed class ManagementDashboardPageTests : IDisposable
                     new DashboardFilterOptionsDto([], [], [], [], [], []))));
             }
 
+            if (path == "api/management-dashboard/tickets" && (request.RequestUri!.Query.Contains("metric=Reviewed") || request.RequestUri!.Query.Contains("metric=ReviewScore")))
+            {
+                return Task.FromResult(Ok(new ManagementTicketsDto(
+                    "Leasing", System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["metric"]!, new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), 1, 50, 2,
+                    [new ManagementTicketRowDto(1, "TG-LCS-20260910-0001", "Leasing", "Leasing Customer Services", "Closed", "Met", 3, "Viewing request", new DateTime(2026, 9, 9, 8, 0, 0, DateTimeKind.Utc),
+                        new ManagementTicketReviewDto(5, "Great service, thank you!", new DateTime(2026, 9, 9, 12, 0, 0, DateTimeKind.Utc), new DateTime(2026, 9, 9, 10, 0, 0, DateTimeKind.Utc), 0, "A. Customer"), "Agent One"),
+                     new ManagementTicketRowDto(2, "TG-LCS-20260910-0002", "Leasing", "Leasing Customer Services", "Closed", "Met", 3, "Contract question", new DateTime(2026, 9, 8, 8, 0, 0, DateTimeKind.Utc),
+                        new ManagementTicketReviewDto(4, null, new DateTime(2026, 9, 9, 13, 0, 0, DateTimeKind.Utc), null, 1, null), "Agent Two")], 4.5)));
+            }
+
             if (path == "api/management-dashboard/tickets")
             {
                 return Task.FromResult(Ok(new ManagementTicketsDto(
-                    "Leasing", "Open", new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), 1, 50, 1,
+                    "Leasing", System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["metric"] ?? "Open", new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), 1, 50, 1,
                     [new ManagementTicketRowDto(1, "TG-LCS-20260910-0001", "Leasing", "Leasing Customer Services", "Open", "Running", 3, "Viewing request", new DateTime(2026, 9, 9, 8, 0, 0, DateTimeKind.Utc))])));
             }
 

@@ -43,10 +43,27 @@
     else
     {
         <div class="panel">
+            @if (Model.ShowsReviews)
+            {
+                <p class="mgmt-drill-summary" data-stat="review-summary">
+                    <span><strong>@Model.Result.TotalCount.ToString("N0", CultureInfo.InvariantCulture)</strong> reviewed tickets</span>
+                    @if (Model.Result.AverageReviewScore is { } average)
+                    {
+                        <span>Average Review Score <strong>@average.ToString("0.0", CultureInfo.InvariantCulture)</strong> / 5</span>
+                    }
+                </p>
+            }
             <div class="table-wrap">
-                <table class="data-table" id="mgmt-tickets">
+                <table class="data-table mgmt-drill" id="mgmt-tickets">
                     <thead>
-                        <tr><th>Ticket</th><th>Company</th><th>Department</th><th>Status</th><th>SLA</th><th>Priority</th><th>Request</th><th>Created (UAE)</th></tr>
+                        @if (Model.ShowsReviews)
+                        {
+                            <tr><th>Ticket</th><th>Company</th><th>Department</th><th>Assigned agent</th><th>Score</th><th>Review</th><th>Request</th><th><span class="visually-hidden">Open</span></th></tr>
+                        }
+                        else
+                        {
+                            <tr><th>Ticket</th><th>Company</th><th>Department</th><th>Status</th><th>SLA</th><th>Priority</th><th>Request</th><th>Created (UAE)</th><th><span class="visually-hidden">Open</span></th></tr>
+                        }
                     </thead>
                     <tbody>
                         @foreach (var t in Model.Result.Tickets)
@@ -55,11 +72,50 @@
                                 <td><a href="/Tickets/@t.TicketId">@t.TicketNumber</a></td>
                                 <td>@TicketsModel.GroupLabel(t.Company)</td>
                                 <td>@(t.DepartmentName ?? "—")</td>
-                                <td>@TicketDisplay.TicketStatusLabel(t.TicketStatus)</td>
-                                <td>@t.SlaState</td>
-                                <td>@TicketDisplay.PriorityLabel(t.PriorityId)</td>
-                                <td>@t.RequestSummary</td>
-                                <td>@TigerCS.Domain.Common.UaeCalendar.ToUae(t.CreatedAtUtc).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)</td>
+                                @if (Model.ShowsReviews)
+                                {
+                                    <td>@(t.AssignedAgentName ?? "—")</td>
+                                    <td class="mgmt-drill__score" data-rating="@(t.Review?.Rating)">
+                                        @if (t.Review is { } r)
+                                        {
+                                            <span class="mgmt-drill__stars" role="img" aria-label="@r.Rating out of 5 stars">@TicketsModel.Stars(r.Rating)</span>
+                                            <strong>@r.Rating</strong><span class="text-secondary"> / 5</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-secondary">—</span>
+                                        }
+                                    </td>
+                                    <td class="mgmt-drill__review">
+                                        @if (t.Review is { } review)
+                                        {
+                                            @if (!string.IsNullOrWhiteSpace(review.Comment))
+                                            {
+                                                <p class="mgmt-drill__comment">@review.Comment</p>
+                                            }
+                                            else
+                                            {
+                                                <p class="mgmt-drill__comment text-secondary">No comment left.</p>
+                                            }
+                                            <p class="mgmt-drill__meta">
+                                                @if (!string.IsNullOrWhiteSpace(review.CustomerName)) { <span>@review.CustomerName</span> }
+                                                @if (review.RequestedAtUtc is { } asked) { <span>Requested @TicketsModel.UaeStamp(asked)</span> }
+                                                <span>Submitted @TicketsModel.UaeStamp(review.SubmittedAtUtc)</span>
+                                                @if (review.ReopenCycle > 0) { <span>Cycle @(review.ReopenCycle + 1)</span> }
+                                            </p>
+                                        }
+                                    </td>
+                                    <td>@t.RequestSummary</td>
+                                }
+                                else
+                                {
+                                    <td>@TicketDisplay.TicketStatusLabel(t.TicketStatus)</td>
+                                    <td>@t.SlaState</td>
+                                    <td>@TicketDisplay.PriorityLabel(t.PriorityId)</td>
+                                    <td>@t.RequestSummary</td>
+                                    <td>@TicketsModel.UaeStamp(t.CreatedAtUtc)</td>
+                                }
+                                <td class="mgmt-drill__open"><a class="btn btn-sm" href="/Tickets/@t.TicketId" aria-label="Open ticket @t.TicketNumber">Open</a></td>
                             </tr>
                         }
                     </tbody>

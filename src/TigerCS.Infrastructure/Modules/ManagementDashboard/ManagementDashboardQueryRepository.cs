@@ -34,6 +34,9 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         var slaBreached = await Count(backlog.Where(t => t.SlaState == SlaState.Breached));
         var byHuman = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.ClosedByAgent, test));
         var byAi = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.ClosedByAi, test));
+        // Ticket Reviews: Reviewed + Not Reviewed = every closed ticket of the range, by the operational Dashboard's own predicates.
+        var reviewed = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.Reviewed, test));
+        var notReviewed = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.NotReviewed, test));
 
         // The review of the ticket's CURRENT cycle (one per ticket), exactly as the operational Dashboard's average: a ticket is never weighted twice.
         var ratings = await closedInRange.InClosureCategory(dbContext, TicketClosureCategory.Reviewed, test)
@@ -60,7 +63,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             var rating = ratingByCompany.GetValueOrDefault(key);
             return new ManagementCompanyRow(
                 company, Get(total, key), Get(open, key), Get(closed, key), Get(slaBreached, key), 0,
-                0, Get(byHuman, key), Get(byAi, key), rating.Sum, rating.Count);
+                0, Get(byHuman, key), Get(byAi, key), rating.Sum, rating.Count, Get(reviewed, key), Get(notReviewed, key));
         }).ToList();
     }
 
@@ -80,7 +83,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         return result;
     }
 
-    public async Task<(IReadOnlyList<ManagementTicketRow> Rows, int TotalCount)> GetTicketsAsync(
+    public async Task<ManagementTicketsPage> GetTicketsAsync(
         ManagementTicketsQuery query, CancellationToken cancellationToken = default)
     {
         var tickets = dbContext.Tickets.AsNoTracking();
@@ -99,23 +102,79 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
                 .InClosureCategory(dbContext, TicketClosureCategory.ClosedByAgent, test),
             ManagementMetric.ClosedByAi => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc)
                 .InClosureCategory(dbContext, TicketClosureCategory.ClosedByAi, test),
+            // The Ticket Reviews KPIs: the very predicates the counts above use (and the operational Dashboard's), so a list is exactly the number it was opened from.
+            ManagementMetric.Reviewed or ManagementMetric.ReviewScore => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc)
+                .InClosureCategory(dbContext, TicketClosureCategory.Reviewed, test),
+            ManagementMetric.NotReviewed => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc)
+                .InClosureCategory(dbContext, TicketClosureCategory.NotReviewed, test),
             _ => tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc)
         };
 
+        var withReview = query.Metric is ManagementMetric.Reviewed or ManagementMetric.ReviewScore;
         var leasing = await ManagementGrouping.DepartmentGroupsAsync(dbContext, cancellationToken);
         var totalCount = await filtered.CountAsync(cancellationToken);
+
+        // The mean score of the whole Reviewed set (not just the page): each ticket contributes its one current-cycle review, exactly as the dashboard's average.
+        double? average = null;
+        if (withReview && totalCount > 0)
+        {
+            average = await filtered
+                .Select(t => dbContext.TicketReviews
+                    .Where(r => r.TicketId == t.TicketId && r.ReopenCycle == t.ReopenCount && r.IsTest == test)
+                    .Select(r => (double?)r.Rating).FirstOrDefault())
+                .AverageAsync(cancellationToken);
+        }
+
         var rows = await filtered
             .OrderByDescending(t => t.CreatedAtUtc).ThenByDescending(t => t.TicketId)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(t => new
             {
                 t.TicketId, t.TicketNumber, t.TicketStatus, t.SlaState, t.PriorityId, t.RequestSummary, t.CreatedAtUtc,
-                t.CurrentDepartmentId,
-                DepartmentName = dbContext.Departments.Where(d => d.DepartmentId == t.CurrentDepartmentId).Select(d => d.Name).FirstOrDefault()
+                t.CurrentDepartmentId, t.ReopenCount, t.CrmBuyerCustomerName,
+                DepartmentName = dbContext.Departments.Where(d => d.DepartmentId == t.CurrentDepartmentId).Select(d => d.Name).FirstOrDefault(),
+                // Closure clears the owner, so a closed ticket is attributed to its last assignee (as the operational Dashboard's Reviewed list does).
+                AgentId = t.CurrentOwnerEmployeeId
+                    ?? dbContext.TicketAssignments.Where(a => a.TicketId == t.TicketId).OrderByDescending(a => a.TicketAssignmentId)
+                        .Select(a => (Guid?)a.AssignedEmployeeId).FirstOrDefault()
             })
             .ToListAsync(cancellationToken);
 
-        return (rows.Select(r => new ManagementTicketRow(
-            r.TicketId, r.TicketNumber, ManagementGrouping.GroupOf(r.CurrentDepartmentId, leasing), r.DepartmentName, r.TicketStatus, r.SlaState, r.PriorityId, r.RequestSummary, r.CreatedAtUtc)).ToList(), totalCount);
+        // Review details and agent names for the page only: one set-based lookup each, never one per row.
+        var reviews = new Dictionary<long, ManagementTicketReview>();
+        var agentNames = new Dictionary<Guid, string>();
+        if (withReview && rows.Count > 0)
+        {
+            var ids = rows.Select(r => r.TicketId).ToList();
+            var cycleByTicket = rows.ToDictionary(r => r.TicketId, r => r.ReopenCount);
+            var found = await dbContext.TicketReviews.AsNoTracking()
+                .Where(r => ids.Contains(r.TicketId) && r.IsTest == test)
+                .Select(r => new { r.TicketId, r.ReopenCycle, r.Rating, r.Comment, r.SubmittedAtUtc, r.TicketReviewInvitationId })
+                .ToListAsync(cancellationToken);
+            var current = found.Where(r => cycleByTicket[r.TicketId] == r.ReopenCycle).ToList();
+            var invitationIds = current.Select(r => r.TicketReviewInvitationId).ToList();
+            var requestedAt = await dbContext.TicketReviewInvitations.AsNoTracking()
+                .Where(i => invitationIds.Contains(i.TicketReviewInvitationId))
+                .ToDictionaryAsync(i => i.TicketReviewInvitationId, i => i.CreatedAtUtc, cancellationToken);
+            var customerByTicket = rows.ToDictionary(r => r.TicketId, r => r.CrmBuyerCustomerName);
+            foreach (var r in current)
+            {
+                reviews[r.TicketId] = new ManagementTicketReview(
+                    r.Rating, r.Comment, r.SubmittedAtUtc, requestedAt.TryGetValue(r.TicketReviewInvitationId, out var asked) ? asked : null,
+                    r.ReopenCycle, customerByTicket[r.TicketId]);
+            }
+
+            var agentIds = rows.Where(r => r.AgentId is not null).Select(r => r.AgentId!.Value).Distinct().ToList();
+            agentNames = await dbContext.Employees.AsNoTracking()
+                .Where(e => agentIds.Contains(e.EmployeeId))
+                .ToDictionaryAsync(e => e.EmployeeId, e => e.DisplayName, cancellationToken);
+        }
+
+        return new ManagementTicketsPage(
+            rows.Select(r => new ManagementTicketRow(
+                r.TicketId, r.TicketNumber, ManagementGrouping.GroupOf(r.CurrentDepartmentId, leasing), r.DepartmentName, r.TicketStatus, r.SlaState, r.PriorityId, r.RequestSummary, r.CreatedAtUtc,
+                reviews.GetValueOrDefault(r.TicketId),
+                withReview && r.AgentId is { } agent ? agentNames.GetValueOrDefault(agent) : null)).ToList(),
+            totalCount, average);
     }
 }
