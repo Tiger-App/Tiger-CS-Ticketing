@@ -380,6 +380,11 @@ public static class TicketActivityTimelineBuilder
         }
     }
 
+    /// <summary>
+    /// Who ended the conversation, derived from the reported end reason - and only as far as the stored evidence supports it. A bot / virtual-agent reason is the AI (it is
+    /// tested FIRST: "VirtualAgent..." also contains "agent"). A reason that says "agent" is a Human Agent action ONLY when a human agent is actually recorded on the
+    /// interaction (a mapped handler); an AI-only call whose reason merely contains "agent" is shown as Unknown, never as a person who is not in the record.
+    /// </summary>
     private static (string ActorType, string ActorName, bool Derived) EndActor(TicketInteraction interaction, Context ctx)
     {
         var reason = interaction.EndReason?.Trim();
@@ -389,10 +394,18 @@ public static class TicketActivityTimelineBuilder
         }
 
         var r = reason.ToLowerInvariant();
+        if (r.Contains("bot", StringComparison.Ordinal) || r.Contains("virtual", StringComparison.Ordinal) || r.Contains("ivr", StringComparison.Ordinal)
+            || r.Equals("ai", StringComparison.Ordinal) || r.StartsWith("ai ", StringComparison.Ordinal) || r.StartsWith("ai_", StringComparison.Ordinal))
+        {
+            return (TimelineActorTypes.Ai, "AI virtual agent", true);
+        }
+
         if (r.Contains("agent", StringComparison.Ordinal))
         {
-            var name = interaction.HandledByUserId is { } handler ? ctx.Name(handler) : interaction.GenesysAgentName ?? TimelineWording.NotRecorded;
-            return (TimelineActorTypes.Agent, name, true);
+            // Only a recorded human makes this a Human Agent event. No mapped handler = nobody human is in the record: Unknown, not a guessed person.
+            return interaction.HandledByUserId is { } handler
+                ? (TimelineActorTypes.Agent, ctx.Name(handler), true)
+                : (TimelineActorTypes.Unknown, TimelineWording.NotRecorded, false);
         }
 
         if (r.Contains("customer", StringComparison.Ordinal) || r.Contains("client", StringComparison.Ordinal))
@@ -403,11 +416,6 @@ public static class TicketActivityTimelineBuilder
         if (r.Contains("timeout", StringComparison.Ordinal) || r.Contains("inactiv", StringComparison.Ordinal) || r.Contains("system", StringComparison.Ordinal))
         {
             return (TimelineActorTypes.System, "Genesys", true);
-        }
-
-        if (r.Contains("bot", StringComparison.Ordinal) || r.Contains("virtual", StringComparison.Ordinal) || r.Equals("ai", StringComparison.Ordinal))
-        {
-            return (TimelineActorTypes.Ai, "AI virtual agent", true);
         }
 
         return (TimelineActorTypes.Unknown, TimelineWording.Unknown, false);

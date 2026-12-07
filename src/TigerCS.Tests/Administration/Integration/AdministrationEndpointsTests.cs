@@ -682,6 +682,24 @@ public class AdministrationEndpointsTests : IClassFixture<TigerCsApiFactory>
         Assert.Equal(HttpStatusCode.OK, pending.StatusCode);
     }
 
+    [Fact]
+    public async Task VoiceFollowUpRecovery_IsAdminOnly_PreviewWritesNothing_AndALiveRunNeedsExplicitIds()
+    {
+        var (admin, _) = await CreateClientAsync(Roles.SystemAdministrator);
+        var (agent, _) = await CreateClientAsync(Roles.CsAgent);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync("/api/admin/genesys/voice-follow-up/recovery")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.PostAsJsonAsync("/api/admin/genesys/voice-follow-up/recovery", new { ticketIds = new long[] { 1 }, dryRun = false })).StatusCode);
+
+        var preview = await admin.GetAsync("/api/admin/genesys/voice-follow-up/recovery");
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.Contains("\"dryRun\":true", await preview.Content.ReadAsStringAsync());
+
+        // A live run must name its tickets: there is no "recover everything" call.
+        var none = await admin.PostAsJsonAsync("/api/admin/genesys/voice-follow-up/recovery", new { ticketIds = Array.Empty<long>(), dryRun = false });
+        Assert.Equal(HttpStatusCode.BadRequest, none.StatusCode);
+    }
+
     /// <summary>
     /// Genesys routing configuration through the real host: the Queue →
     /// Department mapping, which is the whole of it — a queue says which

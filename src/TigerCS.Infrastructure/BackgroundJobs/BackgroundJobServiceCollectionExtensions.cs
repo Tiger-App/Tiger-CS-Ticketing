@@ -54,6 +54,8 @@ public static class BackgroundJobServiceCollectionExtensions
             configuration.GetSection(TigerCS.Application.Modules.GenesysIntegration.Services.VoiceCallReconciliationOptions.SectionName));
         services.AddScoped<VoiceCallReconciliationJob>();
         services.AddHostedService<VoiceCallReconciliationHostedService>();
+        // Dry-run-first recovery of stuck AI voice tickets (admin endpoint only; never scheduled).
+        services.AddScoped<VoiceFollowUpRecoveryService>();
 
         // Tells the Collections pages whether the scheduled snapshot refresh really exists in this process (informational; registered whether or not Hangfire runs).
         services.AddSingleton<TigerCS.Application.Modules.Collections.Abstractions.ISnapshotSchedule>(sp =>

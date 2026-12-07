@@ -90,19 +90,24 @@ public static class TicketDisplay
     /// </summary>
     public const string UnknownEmployeeLabel = "Name unavailable";
 
+    /// <summary>An unowned ticket whose AI conversation ended without resolution: it waits in the Call Center queue for a person (never shown as active AI).</summary>
+    public const string PendingHumanAssignmentLabel = "Pending Human Assignment";
+
     /// <summary>The AI virtual agent as shown in Assigned To. Display only: there is no employee behind it.</summary>
     public const string AiVirtualAgentLabel = "AI (virtual agent)";
 
     /// <param name="isActive">False for a Resolved or Closed ticket. An active ticket without a CS Agent is an assignment failure and says so; a finished one is simply unowned.</param>
     /// <param name="isAiVirtualAgent">The Api established that the unowned ticket is still being served by the Genesys virtual agent (live AI, activity within 6 hours). Wins over "awaiting CS Agent" only; an owner is always shown by name.</param>
     /// <param name="isClosed">A Closed ticket has no owner: the field is EMPTY (any leftover historical owner is not shown).</param>
+    /// <param name="isPendingHumanAssignment">The AI conversation ended without resolution and no person owns the ticket yet: worded "Pending Human Assignment" (wins over the AI label).</param>
     public static string AssignedToLabel(
         Guid? currentOwnerEmployeeId, string? ownerName, int currentDepartmentId, string? departmentName, bool isActive = true,
-        bool isAiVirtualAgent = false, bool isClosed = false)
+        bool isAiVirtualAgent = false, bool isClosed = false, bool isPendingHumanAssignment = false)
         => isClosed
             ? string.Empty
             : currentOwnerEmployeeId is null
-                ? isAiVirtualAgent && isActive ? AiVirtualAgentLabel : isActive ? UnassignedCsAgentLabel : NoOwnerOnFinishedTicketLabel
+                ? isPendingHumanAssignment && isActive ? PendingHumanAssignmentLabel
+                : isAiVirtualAgent && isActive ? AiVirtualAgentLabel : isActive ? UnassignedCsAgentLabel : NoOwnerOnFinishedTicketLabel
                 : string.IsNullOrWhiteSpace(ownerName) ? UnknownEmployeeLabel : ownerName;
 
     /// <summary>Shown under Assigned To when an active ticket is routed to a department but no individual owns it yet.</summary>

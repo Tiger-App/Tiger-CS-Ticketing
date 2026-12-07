@@ -338,7 +338,7 @@ public sealed class TicketAutoAssignmentService(
     /// </summary>
     public async Task<bool> RouteExistingTicketToCallCenterAsync(
         Ticket ticket, DateTime nowUtc, Guid correlationId, string reason, CancellationToken cancellationToken = default, string? requiredRole = null,
-        bool dealToAgent = true, bool voiceOwnership = false, bool awaitGenesysConfirmation = false)
+        bool dealToAgent = true, bool voiceOwnership = false, bool awaitGenesysConfirmation = false, bool collectionsVoiceFollowUp = false)
     {
         ArgumentNullException.ThrowIfNull(ticket);
 
@@ -377,7 +377,10 @@ public sealed class TicketAutoAssignmentService(
         // VOICE only: a ticket whose department was chosen by an explicit workflow (a request type that routes to Legal, Collections tower routing, a
         // person's transfer) keeps it: the follow-up is flagged where it already is, and nothing is pulled into the Call Center queue.
         // Every other channel keeps the previous behaviour (Call Center first).
-        if (voiceOwnership && await HasExplicitWorkflowRoutingAsync(ticket, callCenter.DepartmentId, cancellationToken))
+        // collectionsVoiceFollowUp: the AI-to-human VOICE follow-up path only. An unresolved AI voice call that needs a person enters the Call Center first even
+        // when the ticket sits in (or was created in) Collections - tower routing happens later, when a Call Center agent transfers it. Every other explicit
+        // workflow department (Legal, a person's transfer) keeps its department exactly as before, and normal Collections workflows are untouched.
+        if (voiceOwnership && await HasExplicitWorkflowRoutingAsync(ticket, callCenter.DepartmentId, cancellationToken, collectionsVoiceFollowUp))
         {
             return false;
         }
@@ -437,9 +440,16 @@ public sealed class TicketAutoAssignmentService(
     public Task<bool> HasExplicitWorkflowRoutingPublicAsync(Ticket ticket, int callCenterDepartmentId, CancellationToken cancellationToken = default) =>
         HasExplicitWorkflowRoutingAsync(ticket, callCenterDepartmentId, cancellationToken);
 
-    private async Task<bool> HasExplicitWorkflowRoutingAsync(Ticket ticket, int callCenterDepartmentId, CancellationToken cancellationToken) =>
-        await IsCollectionsDepartmentAsync(ticket.CurrentDepartmentId, cancellationToken)
-        || (ticket.CurrentDepartmentId != ticket.OriginatingDepartmentId && ticket.CurrentDepartmentId != callCenterDepartmentId);
+    private async Task<bool> HasExplicitWorkflowRoutingAsync(
+        Ticket ticket, int callCenterDepartmentId, CancellationToken cancellationToken, bool collectionsVoiceFollowUp = false)
+    {
+        if (await IsCollectionsDepartmentAsync(ticket.CurrentDepartmentId, cancellationToken))
+        {
+            return !collectionsVoiceFollowUp;   // Collections is explicit workflow routing - except for the AI-to-human voice follow-up, which goes to the Call Center first
+        }
+
+        return ticket.CurrentDepartmentId != ticket.OriginatingDepartmentId && ticket.CurrentDepartmentId != callCenterDepartmentId;
+    }
 
     /// <summary>History row for a system move into the Call Center queue of a ticket the AI Agent keeps: previous and new owner are the AI Agent, the department changes.</summary>
     public async Task RecordQueueRoutingHistoryAsync(

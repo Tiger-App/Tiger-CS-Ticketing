@@ -40,6 +40,13 @@ public sealed class VoiceCallReconciliationOptions
     /// <summary>Seconds between runs. Clamped to 15-3600. Default 60.</summary>
     public int IntervalSeconds { get; set; } = 60;
 
+    /// <summary>
+    /// Collections voice tickets whose call ended longer ago than <see cref="Lookback"/> and that were flagged BEFORE the Call Center-first rule covered Collections are a
+    /// backlog: the recurring job only reports them (class <see cref="VoiceReconcileClass.CollectionsBacklogAwaitingApproval"/>) and never moves them. They are routed only
+    /// after an explicit approval - either this switch (default false) or the dry-run-first recovery (the admin recovery endpoint) with a named ticket list.
+    /// </summary>
+    public bool CollectionsBacklogRecoveryEnabled { get; set; }
+
     /// <summary>Tickets examined per page.</summary>
     public int BatchSize { get; set; } = 100;
 
@@ -67,6 +74,12 @@ public enum VoiceReconcileClass
 
     /// <summary>The call ended longer ago than the look-back: left alone (never a backlog sweep).</summary>
     OutsideLookback,
+
+    /// <summary>
+    /// A Collections voice ticket that needs a person, ended longer ago than the look-back and still sits in Collections: a stuck backlog item. Reported, never moved
+    /// by the recurring job; routed to the Call Center only by the approved, dry-run-first recovery.
+    /// </summary>
+    CollectionsBacklogAwaitingApproval,
 
     /// <summary>A person deliberately released the ticket to the queue (an audited Unassign by a person): left for them, never redistributed.</summary>
     ReleasedByPerson,
@@ -223,7 +236,36 @@ public sealed class VoiceCallReconciler(
         ArgumentNullException.ThrowIfNull(options);
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var page = await evidenceRepository.ListVoiceCandidatesAsync(now - options.Lookback, afterTicketId, Math.Clamp(options.BatchSize, 1, 1000), cancellationToken);
-        return [.. page.Select(e => (e, VoiceCallClassifier.Classify(e, now, options)))];
+        var result = new List<(UnassignedTicketEvidence, VoiceReconcileClassification)>(page.Count);
+        foreach (var e in page)
+        {
+            result.Add((e, await ClassifyWithBacklogGateAsync(e, now, options, cancellationToken)));
+        }
+
+        return result;
+    }
+
+    /// <summary>True when the department is the configured Collections department (used by the recovery preview).</summary>
+    public Task<bool> IsCollectionsDepartmentAsync(int departmentId, CancellationToken cancellationToken = default) =>
+        autoAssignment.IsCollectionsDepartmentAsync(departmentId, cancellationToken);
+
+    /// <summary>
+    /// The pure classification, plus the Collections backlog gate: a Collections voice ticket that was already stuck when the Call Center-first rule was extended to
+    /// Collections is held for approval instead of being moved by the recurring job. New calls (inside the look-back) are never held.
+    /// </summary>
+    private async Task<VoiceReconcileClassification> ClassifyWithBacklogGateAsync(
+        UnassignedTicketEvidence evidence, DateTime now, VoiceCallReconciliationOptions options, CancellationToken cancellationToken)
+    {
+        var classification = VoiceCallClassifier.Classify(evidence, now, options);
+        if (classification.Action == VoiceReconcileAction.ConcludeNoAnswer
+            && !options.CollectionsBacklogRecoveryEnabled
+            && evidence.VoiceEndReceivedAtUtc is { } endReceived && endReceived < now - options.Lookback
+            && await autoAssignment.IsCollectionsDepartmentAsync(evidence.CurrentDepartmentId, cancellationToken))
+        {
+            return new VoiceReconcileClassification(VoiceReconcileClass.CollectionsBacklogAwaitingApproval, VoiceReconcileAction.None);
+        }
+
+        return classification;
     }
 
     /// <summary>Re-checks one ticket and, unless <paramref name="dryRun"/>, acts. Call with a fresh scope per ticket (a lost race leaves tracked entities dirty).</summary>
@@ -239,7 +281,7 @@ public sealed class VoiceCallReconciler(
             return new VoiceReconcileResult(ticketId, VoiceReconcileClass.NotApplicable, VoiceReconcileOutcome.NoLongerApplicable);
         }
 
-        var classification = VoiceCallClassifier.Classify(evidence, now, options);
+        var classification = await ClassifyWithBacklogGateAsync(evidence, now, options, cancellationToken);
         if (classification.Action == VoiceReconcileAction.None)
         {
             return new VoiceReconcileResult(
@@ -342,13 +384,17 @@ public sealed class VoiceCallReconciler(
                     correlationId, cancellationToken);
             }
 
-            const string reason = "Voice call ended unanswered - human follow-up required: queued in the Call Center and dealt to an eligible agent by Round Robin";
+            var fromCollections = await autoAssignment.IsCollectionsDepartmentAsync(ticket.CurrentDepartmentId, cancellationToken);
+            var reason = fromCollections
+                ? "Voice call ended unanswered - human follow-up required: routed from Collections to the Call Center first (tower routing happens when a Call Center agent transfers it) and dealt to an eligible agent by Round Robin"
+                : "Voice call ended unanswered - human follow-up required: queued in the Call Center and dealt to an eligible agent by Round Robin";
 
             // Queue routing first (Call Center first; an explicit workflow department / Collections keeps its own department). The AI Agent stays the recorded owner
             // until a person actually receives the ticket below.
             var routed = ticket.CurrentDepartmentId != callCenter.DepartmentId
                 && await autoAssignment.RouteExistingTicketToCallCenterAsync(
-                    ticket, now, correlationId, reason, cancellationToken, requiredRole: null, dealToAgent: false, voiceOwnership: true);
+                    ticket, now, correlationId, reason, cancellationToken, requiredRole: null, dealToAgent: false, voiceOwnership: true,
+                    collectionsVoiceFollowUp: true);
 
             // Round Robin through the EXISTING engine (persisted, row-locked cursor; CS Agent role, active, not locked out, not a service identity, Call Center member;
             // one current assignment row; AutoAssign audit; assignment history; "assigned to you" notification). Ticket.AssignTo clears the AI Agent as owner, so the

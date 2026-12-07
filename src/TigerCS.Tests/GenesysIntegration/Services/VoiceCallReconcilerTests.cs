@@ -135,7 +135,7 @@ public class VoiceCallReconcilerTests
     // 2. The executor, through the real services
     // ======================================================================================================================
 
-    private sealed class FixtureEvidence(GenesysServiceFixture f) : ITicketUnassignedWorkRepository
+    internal sealed class FixtureEvidence(GenesysServiceFixture f) : ITicketUnassignedWorkRepository
     {
         public async Task<UnassignedTicketEvidence?> GetEvidenceAsync(long ticketId, CancellationToken cancellationToken = default)
         {

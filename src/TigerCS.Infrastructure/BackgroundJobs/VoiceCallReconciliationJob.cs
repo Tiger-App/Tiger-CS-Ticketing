@@ -40,7 +40,7 @@ public sealed class VoiceCallReconciliationJob(
         var limit = Math.Max(0, settings.MaxActionsPerRun);
         var pageSize = Math.Clamp(settings.BatchSize, 1, 1000);
         long after = 0;
-        int examined = 0, eligible = 0, roundRobin = 0, answering = 0, assignedLastOffered = 0, leftUnassigned = 0, queued = 0, mapping = 0, would = 0, lost = 0, noLonger = 0, failed = 0, acted = 0;
+        int backlog = 0, examined = 0, eligible = 0, roundRobin = 0, answering = 0, assignedLastOffered = 0, leftUnassigned = 0, queued = 0, mapping = 0, would = 0, lost = 0, noLonger = 0, failed = 0, acted = 0;
         var limitReached = false;
 
         for (var pageNumber = 0; pageNumber < MaxPagesPerRun && !limitReached; pageNumber++)
@@ -70,6 +70,12 @@ public sealed class VoiceCallReconciliationJob(
                         "Voice call: ticket {TicketNumber} (#{TicketId}) was answered by Genesys agent {GenesysUserId} who is not mapped to (or cannot take it as) a Ticketing user; "
                         + "it stays in the queue, flagged for manual assignment, and is reconciled automatically once the mapping is corrected. No Round Robin.",
                         evidence.TicketNumber, evidence.TicketId, evidence.FlaggedAnsweringGenesysUserId ?? evidence.UnmappedGenesysAgentId);
+                    continue;
+                }
+
+                if (classification.Class == VoiceReconcileClass.CollectionsBacklogAwaitingApproval)
+                {
+                    backlog++;
                     continue;
                 }
 
@@ -142,6 +148,14 @@ public sealed class VoiceCallReconciliationJob(
             {
                 break;
             }
+        }
+
+        if (backlog > 0)
+        {
+            // Monitoring: stuck Collections voice tickets that need a person are NOT moved by this job (backlog); they wait for the approved, dry-run-first recovery.
+            logger.LogWarning(
+                "Voice call reconciliation: {Backlog} Collections voice ticket(s) flagged for human follow-up are stuck from before the Call Center-first rule and wait for approval "
+                + "(GET /api/admin/genesys/voice-follow-up/recovery previews them; nothing is moved by this job).", backlog);
         }
 
         if (examined > 0)
