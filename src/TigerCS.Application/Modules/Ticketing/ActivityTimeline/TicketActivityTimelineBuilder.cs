@@ -371,7 +371,9 @@ public static class TicketActivityTimelineBuilder
                     SourceInteraction, rank: 4, reason: interaction.EndReason ?? TimelineWording.NotRecorded, interactionId: id));
             }
 
-            if (isGenesys && interaction.GenesysAgentId is not null && interaction.HandledByUserId is null)
+            // A recorded handler row (TicketInteractionHandlers) IS a mapped person on this interaction, so the agent is not "unmapped" even where the interaction's own
+            // HandledByUserId is empty (an agent id sent as an e-mail is resolved through the handler row, and a recovered historical row the same way).
+            if (isGenesys && interaction.GenesysAgentId is not null && interaction.HandledByUserId is null && s.Handlers.All(h => h.TicketInteractionId != id))
             {
                 gaps.Add(
                     $"Genesys agent '{interaction.GenesysAgentName ?? TimelineWording.NotRecorded}' ({interaction.GenesysAgentId}) is recorded on {label} " +

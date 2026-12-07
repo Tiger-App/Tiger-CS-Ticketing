@@ -259,7 +259,7 @@ public sealed class GenesysTicketUpdateAppService(
         // Live transcript first among the conversation facts: whoever picks the interaction up next (the handoff below may be what asks for
         // them) finds everything said so far already stored, and a human line in it is what satisfies First Response.
         var transcriptCount = (int?)null;
-        var firstResponseWasOpenBeforeThisUpdate = ticket.FirstHumanResponseAtUtc is null;   // see FirstResponseBelongsTo
+        var firstResponseWasOpenBeforeThisUpdate = ticket.FirstHumanResponseAtUtc is null;   // see FirstResponseBelongsToAsync
         if (request.Transcript is { Count: > 0 })
         {
             var appended = await conversationEndAppService.AppendTranscriptAsync(
@@ -368,11 +368,29 @@ public sealed class GenesysTicketUpdateAppService(
         // directly, in the Call Center, not to the next agent in the rotation. An agent who cannot take it (unmapped, deactivated, locked
         // out ...) leaves the ticket in the Call Center queue flagged for manual assignment. A human owner, or a person's transfer, stands:
         // later events never overwrite either. Idempotent per agent.
-        if (!ticketIsClosed && options.AssignOnAnswer && answeringAgentAssignment is not null && NullIfBlank(request.Routing?.AgentId) is { } answeringAgentId)
+        //
+        // PRECEDENCE (digital channels): routing.agentId is the actual connected-agent evidence and goes first. When it cannot be resolved AT ALL
+        // (an id that maps to nobody - a bot, an unknown id, an e-mail no account carries) valid human transcript evidence is evaluated instead of
+        // flagging the ticket for manual assignment. A routing agent that IS a known person (even one who cannot take the ticket, or an ambiguous
+        // e-mail) is never overridden by the transcript. Voice keeps its own rules, unchanged.
+        var routingAgentValue = NullIfBlank(request.Routing?.AgentId);
+        string? transcriptEvidenceAgentId = null;
+        var routingDeferredToTranscript = false;
+        if (!ticketIsClosed && options.AssignOnAnswer && options.AssignOnTranscriptEvidence && answeringAgentAssignment is not null)
+        {
+            transcriptEvidenceAgentId = await FirstResolvableHumanSenderAsync(request, cancellationToken);
+            if (!isVoice && routingAgentValue is not null && transcriptEvidenceAgentId is not null)
+            {
+                routingDeferredToTranscript = (await agentResolution.ResolveForChannelAsync(routingAgentValue, interaction.ChannelId, cancellationToken)).Outcome
+                    is GenesysAgentResolutionOutcome.NotMapped or GenesysAgentResolutionOutcome.Invalid;
+            }
+        }
+
+        if (!ticketIsClosed && options.AssignOnAnswer && answeringAgentAssignment is not null && routingAgentValue is { } answeringAgentId && !routingDeferredToTranscript)
         {
             var answered = await answeringAgentAssignment.ApplyConnectedAgentAsync(
                 callerEmployeeId, ticket, interaction, answeringAgentId, source: "Routing", cancellationToken,
-                firstResponseIsFromTheAnsweringAgent: firstResponseWasOpenBeforeThisUpdate && FirstResponseBelongsTo(request, answeringAgentId),
+                firstResponseIsFromTheAnsweringAgent: firstResponseWasOpenBeforeThisUpdate && await FirstResponseBelongsToAsync(request, answeringAgentId, interaction.ChannelId, cancellationToken),
                 connectedAtUtc: request.Routing?.ConnectedAtUtc, allowOwnerTransfer: options.ReassignOnTransfer && !interaction.IsEnded);   // only a CONFIRMED connected agent (routing.agentId) can take the ticket - never ringing / an offer / a transfer attempt. VOICE too (approved): when a transferred call is actually answered by another human, the existing ticket is reassigned to them (history preserved); a transfer nobody answers leaves the owner
             if (answered.Outcome == AnswerAssignmentOutcome.ConcurrencyConflict)
             {
@@ -385,14 +403,12 @@ public sealed class GenesysTicketUpdateAppService(
         // (not a CS Agent / Call Center member, deactivated, ...) leaves the ticket flagged in the Call Center queue. An id that maps to
         // nobody is not guessed at: the line still counts as human work and the ticket takes the Round Robin route below.
         if (!ticketIsClosed && options.AssignOnAnswer && options.AssignOnTranscriptEvidence && answeringAgentAssignment is not null
-            && NullIfBlank(request.Routing?.AgentId) is null
-            && GenesysHumanHandlingEvidence.FirstHumanSenderId(request) is { } humanSenderId
-            && (await answeringAgentAssignment.ResolveSenderAsync(humanSenderId, cancellationToken)).Issue
-                is not (AnsweringAgentIssue.NotMapped or AnsweringAgentIssue.InvalidId))
+            && (routingAgentValue is null || routingDeferredToTranscript)
+            && transcriptEvidenceAgentId is { } humanSenderId)
         {
             var answered = await answeringAgentAssignment.ApplyConnectedAgentAsync(
                 callerEmployeeId, ticket, interaction, humanSenderId, source: "Transcript", cancellationToken,
-                firstResponseIsFromTheAnsweringAgent: firstResponseWasOpenBeforeThisUpdate && FirstResponseBelongsTo(request, humanSenderId),
+                firstResponseIsFromTheAnsweringAgent: firstResponseWasOpenBeforeThisUpdate && await FirstResponseBelongsToAsync(request, humanSenderId, interaction.ChannelId, cancellationToken),
                 identityIsTranscriptSenderId: true,
                 // NOT back-dated: this is late evidence, not an acceptance event, so the assignment happens (and is recorded) when TigerCS
                 // received it. The reply's own time is kept beside it for the audit trail only.
@@ -477,7 +493,7 @@ public sealed class GenesysTicketUpdateAppService(
         if (!ticketIsClosed
             && (NullIfBlank(request.AgentId) ?? NullIfBlank(request.Routing?.AgentId)) is { } reportedAgentId
             && interaction.HandledByUserId is null
-            && await agentResolution.ResolveByGenesysUserIdAsync(reportedAgentId, cancellationToken) is { IsResolved: true } agent
+            && await agentResolution.ResolveForChannelAsync(reportedAgentId, interaction.ChannelId, cancellationToken) is { IsResolved: true } agent
             && interaction.RecordHandlingAgentIfAbsent(agent.Agent!.GenesysUserId, agent.Agent.UserId))
         {
             await using var ownershipTransaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
@@ -498,18 +514,21 @@ public sealed class GenesysTicketUpdateAppService(
         // Every agent Genesys reports as connected is a handler of the interaction — not only the first. A transfer arrives as a routing
         // update naming the receiving agent; recording each one is what lets that agent (and the one who transferred away) keep seeing the
         // ticket. An agent that is merely ringing/assigned is never sent here, a bot or unmapped id resolves to nothing and is skipped.
-        // Not on a Closed ticket: a handler row raises a ticket-level "agent connected" event and widens who may act on the ticket. The late
-        // evidence is kept in the audit trail (EventIgnoredOnClosedTicket) instead.
-        if (handlerRecorder is not null && !ticketIsClosed)
+        // CLOSED TICKET (PR #288, refined): verified late human-handler evidence IS recorded, as a handler row only - the fact of who handled the
+        // conversation, for reporting, the Activity Timeline and the handler's own visibility. It is evidence, never work: nothing on the ticket
+        // moves (no owner, status, department, SLA, first response, reopen), no first-handler workflow event is written and the interaction's own
+        // HandledByUserId is left alone. An unresolvable / ambiguous / ineligible id still records nothing, and a redelivery adds no second row
+        // (unique per interaction and user). The audit entry of such a row says it was late evidence on a closed ticket.
+        if (handlerRecorder is not null)
         {
             await handlerRecorder.RecordAsync(
                 callerEmployeeId, interaction, NullIfBlank(request.Routing?.AgentId),
-                InteractionHandlerSource.Routing, request.Routing?.ConnectedAtUtc, cancellationToken);
+                InteractionHandlerSource.Routing, request.Routing?.ConnectedAtUtc, cancellationToken, lateEvidenceOnClosedTicket: ticketIsClosed);
 
             await handlerRecorder.RecordAsync(
                 callerEmployeeId, interaction, NullIfBlank(request.AgentId),
                 request.Ended is not null ? InteractionHandlerSource.ConversationEnd : InteractionHandlerSource.Update,
-                connectedAtUtc: null, cancellationToken);
+                connectedAtUtc: null, cancellationToken, lateEvidenceOnClosedTicket: ticketIsClosed);
 
             // Handler evidence from the transcript: every person who WROTE to the customer (a HumanAgent line whose senderId is their Genesys
             // User ID, or - strict fallback - the e-mail of exactly one active CS Agent) handled the interaction, whether or not routing.agentId
@@ -518,7 +537,8 @@ public sealed class GenesysTicketUpdateAppService(
             {
                 await handlerRecorder.RecordAsync(
                     callerEmployeeId, interaction, senderId,
-                    InteractionHandlerSource.Transcript, firstSentAtUtc, cancellationToken, identityIsTranscriptSenderId: true);
+                    InteractionHandlerSource.Transcript, firstSentAtUtc, cancellationToken, identityIsTranscriptSenderId: true,
+                    lateEvidenceOnClosedTicket: ticketIsClosed);
             }
         }
 
@@ -533,7 +553,7 @@ public sealed class GenesysTicketUpdateAppService(
         // merely-ringing agent) is never moved.
         var routingAgentId = NullIfBlank(request.Routing?.AgentId);
         var routingAgentIsHuman = routingAgentId is not null
-            && (await agentResolution.ResolveByGenesysUserIdAsync(routingAgentId, cancellationToken)).IsResolved;
+            && (await agentResolution.ResolveForChannelAsync(routingAgentId, interaction.ChannelId, cancellationToken)).IsResolved;
         var humanSignal = GenesysHumanHandlingEvidence.ForUpdate(request, routingAgentIsHuman);
 
         // <b>An AI conversation ending is NOT evidence of a human handoff.</b> It used to be: an end event with no human signal, no owner and no
@@ -629,12 +649,62 @@ public sealed class GenesysTicketUpdateAppService(
 
     /// <summary>
     /// True when every <c>HumanAgent</c> line of this update was written by <paramref name="genesysAgentId"/> (or carries no id) - i.e. the first
-    /// human response this very update recorded is the answering agent's own reply, not the provisional owner's work.
+    /// human response this very update recorded is the answering agent's own reply, not the provisional owner's work. "Written by" is the SAME
+    /// PERSON: the ids match exactly, or both resolve (GUID, or the strict e-mail fallback on digital channels) to the same Ticketing user - so an
+    /// agent connected by GUID who writes under their e-mail is still the answering agent.
     /// </summary>
-    private static bool FirstResponseBelongsTo(GenesysTicketUpdateDto request, string genesysAgentId) =>
-        (request.Transcript ?? []).Concat(request.Ended?.Transcript ?? [])
-            .Where(m => string.Equals(m.Sender?.Trim(), "HumanAgent", StringComparison.OrdinalIgnoreCase))
-            .All(m => string.IsNullOrWhiteSpace(m.SenderId) || string.Equals(m.SenderId.Trim(), genesysAgentId.Trim(), StringComparison.Ordinal));
+    private async Task<bool> FirstResponseBelongsToAsync(
+        GenesysTicketUpdateDto request, string genesysAgentId, byte? channelId, CancellationToken cancellationToken)
+    {
+        Guid? answeringUser = null;
+        var answeringResolved = false;
+        foreach (var senderId in (request.Transcript ?? []).Concat(request.Ended?.Transcript ?? [])
+                     .Where(m => string.Equals(m.Sender?.Trim(), "HumanAgent", StringComparison.OrdinalIgnoreCase))
+                     .Select(m => m.SenderId?.Trim())
+                     .Where(id => !string.IsNullOrWhiteSpace(id))
+                     .Distinct(StringComparer.Ordinal))
+        {
+            if (string.Equals(senderId, genesysAgentId.Trim(), StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!answeringResolved)
+            {
+                var answering = await agentResolution.ResolveForChannelAsync(genesysAgentId, channelId, cancellationToken);
+                answeringUser = answering.IsResolved ? answering.Agent!.UserId : null;
+                answeringResolved = true;
+            }
+
+            var sender = await agentResolution.ResolveSenderIdAsync(senderId, cancellationToken);
+            if (answeringUser is not { } answeringId || !sender.IsResolved || sender.Agent!.UserId != answeringId)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The first person (by the time they wrote) whose <c>HumanAgent</c> <c>senderId</c> resolves to a KNOWN Ticketing user - GUID, or the strict
+    /// e-mail fallback - even one who then cannot take the ticket (deactivated, locked out, not a CS Agent), so that case is flagged rather than
+    /// guessed around - and an ambiguous mapping, which is flagged for a person and never resolved to either account. An id that maps to nobody
+    /// (a bot, an unknown id, an e-mail no account carries) is skipped: it is not valid evidence of WHO.
+    /// </summary>
+    private async Task<string?> FirstResolvableHumanSenderAsync(GenesysTicketUpdateDto request, CancellationToken cancellationToken)
+    {
+        foreach (var (senderId, _) in GenesysHumanHandlingEvidence.HumanSenderIds(request))
+        {
+            var resolved = await agentResolution.ResolveSenderIdAsync(senderId, cancellationToken);
+            if (resolved.Outcome is not (GenesysAgentResolutionOutcome.NotMapped or GenesysAgentResolutionOutcome.Invalid))
+            {
+                return senderId;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// <c>closedByAi: true</c> — the Genesys AI finished the conversation. Closes through the lifecycle (Resolved → Closed, audit
@@ -930,7 +1000,7 @@ public sealed class GenesysTicketUpdateAppService(
                 interaction.TicketId, interaction.GenesysConversationId,
                 previousAgentId, previousAgentName,
                 interaction.GenesysAgentId, interaction.GenesysAgentName,
-                interaction.GenesysQueueName, cancellationToken);
+                interaction.GenesysQueueName, cancellationToken, interaction.ChannelId);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

@@ -567,7 +567,10 @@ public sealed class AgentHandoffAppService(
             // id on a handoff assignment (AssignedEmployeeId stays null until the TigerCS agent accepts), so this is how a confirmed agent
             // reaches their own work. An offer or a ring is not a connection and is never recorded as a handler; handling that predates a
             // person's transfer no longer counts. Someone who merely belongs to the department is not a handler.
+            // A CLOSED ticket never takes its authority from handling evidence: a handler row recorded late (after closure) must not let anyone
+            // act on a stale work item of a ticket that is finished.
             if (handoff.AssignedEmployeeId is null
+                && ticket.TicketStatus != TicketStatus.Closed
                 && handlerRepository is not null
                 && await handlerRepository.HasActiveHandlerGrantAsync(handoff.TicketId, callerEmployeeId, cancellationToken))
             {

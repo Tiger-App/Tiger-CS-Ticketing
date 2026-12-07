@@ -89,6 +89,7 @@ public sealed class TicketAgentHandoffRepository(TigerCsDbContext dbContext) : I
             || (h.AssignedEmployeeId == null
                 && dbContext.Tickets.Any(t => t.TicketId == h.TicketId && t.CurrentOwnerEmployeeId == agentId))
             || (h.AssignedEmployeeId == null
+                && !dbContext.Tickets.Any(t => t.TicketId == h.TicketId && t.TicketStatus == TicketStatus.Closed)   // late handler evidence on a Closed ticket grants nothing
                 && dbContext.TicketInteractionHandlers.Any(x => x.TicketId == h.TicketId && x.HandledByUserId == agentId
                     && !dbContext.TicketWorkflowEvents.Any(e => e.TicketId == h.TicketId && e.EventType == WorkflowEventType.TicketTransferred
                         && e.TransferReasonCode != (byte)TicketTransferReason.SystemRouting && e.OccurredAtUtc >= x.RecordedAtUtc)))

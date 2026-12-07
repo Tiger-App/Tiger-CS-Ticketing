@@ -36,7 +36,7 @@ public sealed class GenesysInteractionHandlerRecorder(
     public async Task<bool> RecordAsync(
         Guid callerEmployeeId, TicketInteraction interaction, string? genesysAgentId,
         InteractionHandlerSource source, DateTime? connectedAtUtc, CancellationToken cancellationToken = default,
-        bool identityIsTranscriptSenderId = false)
+        bool identityIsTranscriptSenderId = false, bool lateEvidenceOnClosedTicket = false)
     {
         ArgumentNullException.ThrowIfNull(interaction);
 
@@ -45,10 +45,11 @@ public sealed class GenesysInteractionHandlerRecorder(
             return false;
         }
 
-        // A HumanAgent transcript senderId is the GUID, or (strict, unique-CS-Agent fallback) an e-mail; every other agent id is the GUID only.
+        // The GUID first, always. A HumanAgent transcript senderId - and, on every channel except Phone, any other agent id the conversation names -
+        // may also be the agent's e-mail (strict, unique-CS-Agent fallback); a PHONE call's agent id is the GUID only.
         var resolution = identityIsTranscriptSenderId
             ? await agentResolution.ResolveSenderIdAsync(genesysAgentId, cancellationToken)
-            : await agentResolution.ResolveByGenesysUserIdAsync(genesysAgentId, cancellationToken);
+            : await agentResolution.ResolveForChannelAsync(genesysAgentId, interaction.ChannelId, cancellationToken);
         if (!resolution.IsResolved)
         {
             return false;
@@ -63,7 +64,7 @@ public sealed class GenesysInteractionHandlerRecorder(
         try
         {
             await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-            await WriteAuditAsync(callerEmployeeId, interaction, handler, cancellationToken);
+            await WriteAuditAsync(callerEmployeeId, interaction, handler, lateEvidenceOnClosedTicket, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return true;
@@ -97,7 +98,7 @@ public sealed class GenesysInteractionHandlerRecorder(
     }
 
     private Task WriteAuditAsync(
-        Guid callerEmployeeId, TicketInteraction interaction, TicketInteractionHandler handler, CancellationToken cancellationToken) =>
+        Guid callerEmployeeId, TicketInteraction interaction, TicketInteractionHandler handler, bool lateEvidenceOnClosedTicket, CancellationToken cancellationToken) =>
         auditWriter.WriteAsync(
             callerEmployeeId,
             GenesysAuditActions.InteractionHandlerAdded,
@@ -107,7 +108,8 @@ public sealed class GenesysInteractionHandlerRecorder(
             afterValue:
                 $"ConversationId={interaction.GenesysConversationId ?? "(none)"};TicketId={interaction.TicketId};"
                 + $"GenesysUserId={handler.GenesysAgentUserId};HandledByUserId={handler.HandledByUserId};Source={handler.Source};"
-                + $"ConnectedAtUtc={handler.ConnectedAtUtc?.ToString("O") ?? "(none)"}",
+                + $"ConnectedAtUtc={handler.ConnectedAtUtc?.ToString("O") ?? "(none)"}"
+                + (lateEvidenceOnClosedTicket ? ";LateEvidenceOnClosedTicket=true;TicketChanged=false" : string.Empty),
             correlationId: Guid.NewGuid(),
             cancellationToken);
 }
