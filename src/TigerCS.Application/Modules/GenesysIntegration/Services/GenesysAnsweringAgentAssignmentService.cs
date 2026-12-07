@@ -68,6 +68,13 @@ public sealed class GenesysAnsweringAgentAssignmentService(
         ToAnsweringAgent(senderId, await agentResolution.ResolveSenderIdAsync(senderId, cancellationToken));
 
     /// <summary>
+    /// Resolves the agent id a Genesys event names for a conversation on <paramref name="channelId"/>: the GUID first on every channel, then - on every
+    /// channel except Phone - the strict e-mail fallback (see <see cref="GenesysAgentResolutionAppService.ResolveForChannelAsync"/>).
+    /// </summary>
+    public async Task<AnsweringAgent> ResolveForChannelAsync(string genesysAgentId, byte? channelId, CancellationToken cancellationToken = default) =>
+        ToAnsweringAgent(genesysAgentId, await agentResolution.ResolveForChannelAsync(genesysAgentId, channelId, cancellationToken));
+
+    /// <summary>
     /// A Genesys update reported <paramref name="genesysAgentId"/> as connected to the interaction. Applies the answering-agent rule to the
     /// ticket and saves it in one transaction.
     /// </summary>
@@ -84,10 +91,11 @@ public sealed class GenesysAnsweringAgentAssignmentService(
             return new AnswerAssignmentResult(AnswerAssignmentOutcome.NotApplicable, Detail: "No connected agent.");
         }
 
-        // A transcript senderId may be the GUID or (fallback) an e-mail; a routing/inquiry agentId is the GUID only.
+        // The GUID is always the primary key. A transcript senderId, and - on every channel except Phone - a routing / inquiry agentId, may also
+        // be the agent's e-mail (strict, unique-CS-Agent fallback, AllowEmailSenderIdFallback). A PHONE call's agentId stays GUID-only.
         var agent = identityIsTranscriptSenderId
             ? await ResolveSenderAsync(genesysAgentId, cancellationToken)
-            : await ResolveAsync(genesysAgentId, cancellationToken);
+            : await ResolveForChannelAsync(genesysAgentId, interaction.ChannelId, cancellationToken);
 
         // An unusable agent flags/queues the ticket only when a person is evidently handling it already: it sits in the Call Center, the
         // conversation needs human follow-up, human work is open, or it is a VOICE call (a call connected to an agent is answered by a

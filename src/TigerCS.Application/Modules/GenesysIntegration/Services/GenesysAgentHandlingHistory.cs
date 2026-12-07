@@ -59,10 +59,17 @@ public sealed class GenesysAgentHandlingHistory(
         string toGenesysAgentId,
         string? toAgentName,
         string? toQueueName,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        byte? channelId = null)
     {
-        var from = await agentResolution.ResolveByGenesysUserIdAsync(fromGenesysAgentId, cancellationToken);
-        var to = await agentResolution.ResolveByGenesysUserIdAsync(toGenesysAgentId, cancellationToken);
+        var from = await agentResolution.ResolveForChannelAsync(fromGenesysAgentId, channelId, cancellationToken);
+        var to = await agentResolution.ResolveForChannelAsync(toGenesysAgentId, channelId, cancellationToken);
+
+        // The same person under two spellings of their id (their GUID, then their e-mail) is not a transfer: nobody passed the conversation on.
+        if (from.IsResolved && to.IsResolved && from.Agent!.UserId == to.Agent!.UserId)
+        {
+            return;
+        }
 
         static string Describe(string genesysId, string? name, GenesysAgentResolutionResult resolved) =>
             $"{(string.IsNullOrWhiteSpace(name) ? genesysId : $"{name.Trim()} ({genesysId})")}{(resolved.IsResolved ? string.Empty : " [not mapped to a TigerCS user]")}";

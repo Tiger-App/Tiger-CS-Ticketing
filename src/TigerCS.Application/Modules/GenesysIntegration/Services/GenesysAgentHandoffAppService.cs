@@ -348,7 +348,7 @@ public sealed class GenesysAgentHandoffAppService(
 
         if (NullIfBlank(connectedAgentId) is { } hinted && answeringAgents is not null)
         {
-            return await answeringAgents.ResolveAsync(hinted, cancellationToken);
+            return await answeringAgents.ResolveForChannelAsync(hinted, interaction.ChannelId, cancellationToken);
         }
 
         // GENESYS MESSAGING: the handler recorded on the interaction may be only an OFFERED agent (the inquiry's top-level agentId is recorded as handler at

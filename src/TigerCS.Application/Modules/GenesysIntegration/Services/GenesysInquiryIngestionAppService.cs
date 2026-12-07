@@ -262,7 +262,7 @@ public sealed class GenesysInquiryIngestionAppService(
         // agent context is still stored, and ownership stays null. The
         // strict, refusing path for an agent acting is the agent-context
         // endpoint (GenesysAgentContextAppService).
-        var agent = await ResolveAgentAsync(inquiry.AgentId, cancellationToken);
+        var agent = await ResolveAgentAsync(inquiry.AgentId, channel.ChannelId, cancellationToken);
 
         // Was this accepted by a person? Judged from the actual event (an explicit flag, or a voice call created at pickup by a mapped agent),
         // never from the channel alone: a Phone ticket with no such evidence stays AI-handled and is not moved.
@@ -819,10 +819,10 @@ public sealed class GenesysInquiryIngestionAppService(
     /// returned as-is so the audit entry can say exactly what happened
     /// (NotMapped is reported as NotMapped, never flattened into "unknown").
     /// </summary>
-    private async Task<GenesysAgentResolutionResult?> ResolveAgentAsync(string? genesysAgentId, CancellationToken cancellationToken) =>
+    private async Task<GenesysAgentResolutionResult?> ResolveAgentAsync(string? genesysAgentId, byte channelId, CancellationToken cancellationToken) =>
         string.IsNullOrWhiteSpace(genesysAgentId)
             ? null
-            : await agentResolution.ResolveByGenesysUserIdAsync(genesysAgentId, cancellationToken);
+            : await agentResolution.ResolveForChannelAsync(genesysAgentId, channelId, cancellationToken);
 
     private static string DescribeAgentMapping(string? genesysAgentId, GenesysAgentResolutionResult? agent) =>
         agent is null

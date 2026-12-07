@@ -4,6 +4,7 @@ using TigerCS.Application.Modules.GenesysIntegration.Abstractions;
 using TigerCS.Application.Modules.GenesysIntegration.Dto;
 using TigerCS.Application.Modules.IdentityAndAccess.Abstractions;
 using TigerCS.Domain.Modules.IdentityAndAccess;
+using TigerCS.Domain.Modules.Ticketing;
 
 namespace TigerCS.Application.Modules.GenesysIntegration.Services;
 
@@ -99,6 +100,20 @@ public sealed class GenesysAgentResolutionAppService(
             roles,
             departments.Select(a => a.DepartmentId).Distinct().ToList());
     }
+
+    /// <summary>
+    /// <b>The one entry point for "which Ticketing user is this Genesys agent id?" on a conversation.</b> The Genesys User ID (GUID) is always the
+    /// primary key and always tried first. For every channel except <b>Phone</b> the strict e-mail fallback (<see cref="ResolveSenderIdAsync"/>, and so
+    /// <c>Genesys:AllowEmailSenderIdFallback</c>) also applies to the id Genesys names as the agent - <c>agentId</c>, <c>routing.agentId</c> and the
+    /// transcript <c>senderId</c> - because Live Chat has been observed to carry the agent's e-mail in all three. An e-mail resolves to the matched
+    /// user's canonical Genesys GUID (<see cref="GenesysMappedAgent.GenesysUserId"/>), never to a guess: zero matches is <c>NotMapped</c>, two or more is
+    /// <c>Ambiguous</c>. <b>Phone is unchanged</b>: a call's agent id stays GUID-only (<see cref="ResolveByGenesysUserIdAsync"/>).
+    /// </summary>
+    public Task<GenesysAgentResolutionResult> ResolveForChannelAsync(
+        string? genesysAgentId, byte? channelId, CancellationToken cancellationToken = default) =>
+        channelId == WellKnownChannels.Phone
+            ? ResolveByGenesysUserIdAsync(genesysAgentId, cancellationToken)
+            : ResolveSenderIdAsync(genesysAgentId, cancellationToken);
 
     /// <summary>
     /// Resolves the <c>senderId</c> of a <c>HumanAgent</c> transcript line to a Ticketing user.

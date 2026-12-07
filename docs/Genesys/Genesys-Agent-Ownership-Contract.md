@@ -125,7 +125,7 @@ row was written, and the ticket kept its explicit owner (Shahd Mirza, Take Owner
 **Contract.** `transcript[].senderId` for a `HumanAgent` is the agent's **Genesys User ID (GUID)** — the same value as `routing.agentId`
 (`docs/Genesys/Live-Transcript-And-Unclassified-Tickets.md`, `Genesys-UAT-Final-Handoff.md`). Nothing in this repository documents or sends an e-mail there.
 
-**What TigerCS now does** (`GenesysAgentResolutionAppService.ResolveSenderIdAsync`, HumanAgent transcript lines only — `routing.agentId`, inquiry `agentId` and every other id stay GUID-only):
+**What TigerCS now does** (`GenesysAgentResolutionAppService.ResolveSenderIdAsync`; since §10 it is reached through `ResolveForChannelAsync` for `agentId`, `routing.agentId` and the transcript `senderId` on every channel except Phone):
 
 1. GUID first, exactly as before. If the id maps to *anybody* (even an inactive/ambiguous/service user) that answer is final.
 2. Only if it maps to nobody **and** is a bare, well-formed e-mail **and** `Genesys:AllowEmailSenderIdFallback` is `true` (default; `false` = GUID only): match the *whole address*, case-insensitively, to
@@ -135,9 +135,24 @@ row was written, and the ticket kept its explicit owner (Shahd Mirza, Take Owner
 4. A recognised sender is recorded as a handler (`InteractionHandlerSource.Transcript = 5`, tinyint — no schema change) with the account's GUID when it has one, else the e-mail. This records evidence only.
 5. Ownership rules are untouched: an explicit/manual/supervisor owner is never overwritten (the recognised agent becomes a handler and can see the ticket); an unowned or provisional-Round-Robin ticket goes to the recognised, eligible agent.
 
-**Required Genesys-side contract update (to be confirmed).** The flow/data action that builds the transcript `senderId` must send the agent's Genesys **User ID (GUID)** (`participant.userId` / the user's `id`),
-not the user's e-mail or username. This repository contains no captured Genesys connected-agent event, so whether `routing.agentId` is also an e-mail in production is **unverified**:
-check the live `routing.agentId` values (`TicketInteractions.GenesysAgentId`, `TicketInteractionHandlers.GenesysAgentUserId`) with a read-only query. `routing.agentId` is **not** given the e-mail fallback; if it turns out to be an e-mail, fix it in the flow rather than widening this fallback.
-The fallback is a safety net and can be switched off once Genesys sends GUIDs.
+**Required Genesys-side contract update (to be confirmed).** The flow/data action that builds `senderId` / `routing.agentId` should send the agent's Genesys **User ID (GUID)**, not the e-mail. The fallback is a compatibility safety net and can be switched off (`Genesys:AllowEmailSenderIdFallback=false`) once Genesys sends GUIDs.
 
 **Existing data.** Nothing is backfilled. Ticket 225 (and any other ticket whose lines carried an e-mail `senderId`) gets no retroactive handler row; a redelivered transcript line for it would record one, and still would not change Shahd's ownership.
+
+## 10. One agent-identity resolver for every agent id; precedence; late evidence on Closed tickets
+
+**Why.** Live Chat was observed carrying the agent's e-mail in `agentId`, `routing.agentId` **and** the transcript `senderId`. §9 covered only `senderId`, so an e-mail `routing.agentId` stayed unresolved, the
+interaction-level `HandledByUserId` stayed NULL, and (PR #288) nothing was recorded at all once the ticket was Closed.
+
+**Resolver.** `GenesysAgentResolutionAppService.ResolveForChannelAsync(id, channelId)` is the single entry point: GUID first, then (every channel **except Phone**) the strict e-mail fallback of §9, still gated by
+`Genesys:AllowEmailSenderIdFallback`. An e-mail resolves to the matched user's **canonical GUID**. Ambiguous e-mails resolve to nobody. **Phone is unchanged: GUID only.**
+
+**Precedence.** `routing.agentId` that resolves still wins. If it resolves to nobody (`NotMapped`/`Invalid`) and the transcript has a valid human `senderId`, the first resolvable human sender is evaluated as transcript
+evidence (no "unmapped" flag). A routing id that maps to a known-but-ineligible person is **not** overridden (it is flagged). Manual/explicit ownership is never overwritten. Voice never falls back to transcript evidence.
+Several agents in one conversation each get one handler row (one per interaction+user, unique index); the same person under GUID and under e-mail is one handler, not a transfer.
+
+**Closed tickets.** A verified human-handler signal arriving late is recorded as a handler row and audited (`GenesysInteractionHandlerAdded`, `LateEvidenceOnClosedTicket=true;TicketChanged=false`). The ticket is never
+reopened, reassigned, re-statused or re-SLA'd; first-handler `HandledByUserId` on the interaction is not set. Redelivery creates no duplicate row. Side effect: the handler row widens that CS Agent's visibility of the ticket.
+
+**Historical data.** `Diagnose_TigerCS_PROD_GenesysMissingHandlers_ReadOnly.sql` (read-only) lists the evidence; `Recover_TigerCS_PROD_GenesysMissingHandlers.sql` (dry-run by default, handler rows only,
+audited, with rollback by run id) backfills missing handler rows. Neither changes ticket ownership, status, SLA or `TicketInteractions.HandledByUserId`.
