@@ -11,7 +11,7 @@ namespace TigerCS.Web.Pages;
 /// <summary>One KPI card on the Dashboard. <see cref="Href"/> is the drill-down into the existing ticket queue; emphasis keys map to the fixed palette (critical for breach, gold for attention).</summary>
 public sealed record KpiCard(string Label, int Value, string? Emphasis = null, string? Href = null, string? Hint = null, string? Detail = null);
 
-/// <summary>One line of the Closed in Selected Period section: <see cref="Href"/> is the drill-down into the ticket list (null for the average score, which is a figure, not a list). <see cref="ModalHref"/>, when set, is a modal that script opens in place of following <see cref="Href"/>.</summary>
+/// <summary>One line of the Closed in Selected Period section: <see cref="Href"/> is the drill-down into the ticket list (null for the average score only while no ticket is reviewed). <see cref="ModalHref"/>, when set, is a modal that script opens in place of following <see cref="Href"/>.</summary>
 public sealed record ClosureRow(string Label, string Value, string Key, string? Href = null, string? Hint = null, double? Rating = null, string? ModalHref = null)
 {
     /// <summary>The number of stars the rating is shown on — the review's own 1-5 scale.</summary>
@@ -377,7 +377,9 @@ public sealed class DashboardModel(DashboardApiClient dashboardApiClient) : Page
                 [
                     new ClosureRow("Reviewed", k.ReviewedTickets.ToString(CultureInfo.InvariantCulture), "reviewed", DashboardLinks.Reviewed(f), "Closed tickets with a customer review submitted" + kind, ModalHref: DashboardLinks.ReviewedModal(f)),
                     new ClosureRow("Not Reviewed", k.NotReviewedTickets.ToString(CultureInfo.InvariantCulture), "notreviewed", DashboardLinks.NotReviewed(f), "Closed tickets without a customer review" + kind),
-                    new ClosureRow("Average Review Score", score, "score", null, "Mean review score of the Reviewed tickets" + kind, k.AverageReviewRating)
+                    // The average opens the very Reviewed tickets it is the mean of, with each one's score and review (nothing to open while no ticket is reviewed).
+                    new ClosureRow("Average Review Score", score, "score", k.AverageReviewRating is null ? null : DashboardLinks.Reviewed(f), "Mean review score of the Reviewed tickets" + kind, k.AverageReviewRating,
+                        ModalHref: k.AverageReviewRating is null ? null : DashboardLinks.ReviewedModal(f))
                 ]),
                 new ClosureGroup("Closed By",
                 [

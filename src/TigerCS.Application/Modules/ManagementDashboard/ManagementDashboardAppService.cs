@@ -102,15 +102,18 @@ public sealed class ManagementDashboardAppService(
         var page = request.Page < 1 ? 1 : request.Page;
         var pageSize = request.PageSize is < 1 or > MaxPageSize ? 50 : request.PageSize;
 
-        var (rows, total) = await repository.GetTicketsAsync(
+        var result = await repository.GetTicketsAsync(
             new ManagementTicketsQuery(filtered, company, metric, startUtc, endUtc, notificationMode?.IsTest == true, page, pageSize), cancellationToken);
 
         return ManagementDashboardResult<ManagementTicketsDto>.Ok(new ManagementTicketsDto(
             filtered ? ManagementCompanyKeys.Of(company) : ManagementCompanyKeys.All,
-            metric.ToString(), from, to, page, pageSize, total,
-            rows.Select(r => new ManagementTicketRowDto(
+            metric.ToString(), from, to, page, pageSize, result.TotalCount,
+            result.Rows.Select(r => new ManagementTicketRowDto(
                 r.TicketId, r.TicketNumber, ManagementCompanyKeys.Of(r.Company), r.DepartmentName, r.TicketStatus.ToString(), r.SlaState.ToString(),
-                r.PriorityId, r.RequestSummary, r.CreatedAtUtc)).ToList()));
+                r.PriorityId, r.RequestSummary, r.CreatedAtUtc,
+                r.Review is { } v ? new ManagementTicketReviewDto(v.Rating, v.Comment, v.SubmittedAtUtc, v.RequestedAtUtc, v.ReopenCycle, v.CustomerName) : null,
+                r.AssignedAgentName)).ToList(),
+            result.AverageReviewScore is { } avg ? Math.Round(avg, 1, MidpointRounding.AwayFromZero) : null));
     }
 
     /// <summary>"View Company Dashboard": the existing operational overview (its KPIs, closure figures and breakdowns) narrowed to one company or to Unclassified.</summary>
@@ -169,11 +172,11 @@ public sealed class ManagementDashboardAppService(
     {
         ManagementCompanyRow Merge(ManagementGroup? company) =>
             rows.Where(r => r.Company == company).Aggregate(
-                new ManagementCompanyRow(company, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                new ManagementCompanyRow(company, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
                 (a, r) => new ManagementCompanyRow(
                     company, a.Total + r.Total, a.Open + r.Open, a.Closed + r.Closed, a.SlaBreached + r.SlaBreached, a.SlaMet + r.SlaMet,
                     a.SlaBreachEvents + r.SlaBreachEvents, a.ClosedByHuman + r.ClosedByHuman, a.ClosedByAi + r.ClosedByAi,
-                    a.RatingSum + r.RatingSum, a.RatingCount + r.RatingCount));
+                    a.RatingSum + r.RatingSum, a.RatingCount + r.RatingCount, a.Reviewed + r.Reviewed, a.NotReviewed + r.NotReviewed));
 
         var companyRows = ManagementGroupRules.All.Select(c => Merge(c)).ToList();
         var unclassifiedRow = Merge(null);
@@ -182,7 +185,7 @@ public sealed class ManagementDashboardAppService(
             null,
             all.Sum(r => r.Total), all.Sum(r => r.Open), all.Sum(r => r.Closed), all.Sum(r => r.SlaBreached), all.Sum(r => r.SlaMet),
             all.Sum(r => r.SlaBreachEvents), all.Sum(r => r.ClosedByHuman), all.Sum(r => r.ClosedByAi),
-            all.Sum(r => r.RatingSum), all.Sum(r => r.RatingCount));
+            all.Sum(r => r.RatingSum), all.Sum(r => r.RatingCount), all.Sum(r => r.Reviewed), all.Sum(r => r.NotReviewed));
 
         return new ManagementDashboardDto(
             from, to, generatedAtUtc, reviewsAreTest,
@@ -195,7 +198,7 @@ public sealed class ManagementDashboardAppService(
         key, name, r.Total, r.Open, r.Closed, r.SlaBreached,
         SlaCompliance(r.SlaMet, r.SlaBreachEvents),
         r.RatingCount > 0 ? Math.Round(r.RatingSum / r.RatingCount, 1, MidpointRounding.AwayFromZero) : null,
-        r.ClosedByHuman, r.ClosedByAi, r.SlaMet, r.SlaMet + r.SlaBreachEvents);
+        r.ClosedByHuman, r.ClosedByAi, r.SlaMet, r.SlaMet + r.SlaBreachEvents, r.Reviewed, r.NotReviewed);
 
     /// <summary>The Team Performance report's own formula (<see cref="TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService.CompliancePercent"/>): Met / (Met + breach events) x 100, one decimal; null when nothing was evaluated.</summary>
     public static double? SlaCompliance(int met, int breachEvents) =>

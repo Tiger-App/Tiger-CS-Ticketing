@@ -22,11 +22,11 @@
         <div class="mgmt-co__group mgmt-co__group--period" role="group" aria-label="Selected period">
             <p class="mgmt-co__caption">Selected period</p>
             <div class="mgmt-co__pair">
-                <div class="mgmt-fig tone-info">
+                <div class="mgmt-fig mgmt-fig--link tone-info">
                     <a class="mgmt-fig__value" data-stat="total" href="@Model.TicketsHref(key, ManagementMetric.Total)">@IndexModel.Count(s.TotalTickets)</a>
                     <span class="mgmt-fig__label">Received</span>
                 </div>
-                <div class="mgmt-fig tone-success">
+                <div class="mgmt-fig mgmt-fig--link tone-success">
                     <a class="mgmt-fig__value" data-stat="closed" href="@Model.TicketsHref(key, ManagementMetric.Closed)">@IndexModel.Count(s.ClosedTickets)</a>
                     <span class="mgmt-fig__label">Closed @if (IndexModel.ClosedExceedsReceived(s)) { <span class="mgmt-info" tabindex="0" role="img" aria-label="@IndexModel.ClosedExceedsReceivedHint" title="@IndexModel.ClosedExceedsReceivedHint" data-closed-exceeds="true"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Info)</svg></span> }</span>
                 </div>
@@ -35,11 +35,11 @@
         <div class="mgmt-co__group mgmt-co__group--backlog" role="group" aria-label="Current backlog">
             <p class="mgmt-co__caption">Current backlog</p>
             <div class="mgmt-co__pair">
-                <div class="mgmt-fig tone-progress">
+                <div class="mgmt-fig mgmt-fig--link tone-progress">
                     <a class="mgmt-fig__value" data-stat="open" href="@Model.TicketsHref(key, ManagementMetric.Open)">@IndexModel.Count(s.OpenTickets)</a>
                     <span class="mgmt-fig__label">Open</span>
                 </div>
-                <div class="mgmt-fig tone-@breachTone" data-breach-tone="@breachTone">
+                <div class="mgmt-fig mgmt-fig--link tone-@breachTone" data-breach-tone="@breachTone">
                     <a class="mgmt-fig__value" data-stat="sla-breached" href="@Model.TicketsHref(key, ManagementMetric.SlaBreached)">@IndexModel.Count(s.SlaBreachedTickets)</a>
                     <span class="mgmt-fig__label">SLA Breached</span>
                 </div>
@@ -55,9 +55,16 @@
             </div>
             @await Html.PartialAsync("_ManagementSlaBar", s)
         </div>
-        <div class="mgmt-score">
+        <div class="mgmt-score @(s.AverageReviewScore is null ? "" : "mgmt-score--link")">
             <div class="mgmt-sla__top"><span class="mgmt-sla__label">Average Review Score</span></div>
-            @await Html.PartialAsync("_ManagementRating", (s.AverageReviewScore, "mgmt-" + Model.IdPrefix))
+            @if (s.AverageReviewScore is not null)
+            {
+                <a class="mgmt-score__link" data-stat="review-score" href="@Model.TicketsHref(key, ManagementMetric.ReviewScore)" title="Open the reviewed tickets with their scores">@await Html.PartialAsync("_ManagementRating", (s.AverageReviewScore, "mgmt-" + Model.IdPrefix))</a>
+            }
+            else
+            {
+                @await Html.PartialAsync("_ManagementRating", (s.AverageReviewScore, "mgmt-" + Model.IdPrefix))
+            }
         </div>
     </div>
 

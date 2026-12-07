@@ -8,7 +8,7 @@
     string DateValue(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 }
 
-<div class="page mgmt-page">
+<div class="page mgmt-page dashboard-workspace">
     <div class="page-header">
         <div>
             <h1 class="page-title">@(string.IsNullOrEmpty(Model.CompanyName) ? "Company" : Model.CompanyName)</h1>
@@ -53,44 +53,41 @@
             <div class="filter-bar__actions"><button type="submit" class="btn btn-gold btn-sm">Apply</button></div>
         </form>
 
-        <section class="kpi-grid kpi-grid--four" aria-label="Open work">
-            @foreach (var card in Model.Cards)
-            {
-                var tag = card.Href is null ? "div" : "a";
-                <@tag class="kpi-card tone-@(card.Emphasis == "critical" ? "critical" : card.Emphasis == "attention" ? "warning" : "info") @(card.Emphasis is not null ? $"kpi-card--{card.Emphasis}" : "")" href="@card.Href" title="@card.Hint">
-                    <span class="kpi-card__body">
-                        <span class="kpi-card__value">@card.Value.ToString("N0", CultureInfo.InvariantCulture)</span>
-                        <span class="kpi-card__label">@card.Label</span>
-                    </span>
-                </@tag>
-            }
-        </section>
-
-        <section class="mgmt-overall panel" aria-label="Closed in the period">
-            <div class="mgmt-overall__head"><h2 class="mgmt-overall__title">Closed in Selected Period</h2></div>
-            <dl class="mgmt-stats">
-                @foreach (var row in Model.ClosureRows)
+        <div class="dash-kpi-panel">
+            <section class="kpi-grid kpi-grid--four" aria-label="Open work">
+                @foreach (var card in Model.Cards)
                 {
-                    <div class="mgmt-stat" data-closure="@row.Key" title="@row.Hint">
-                        <dt class="mgmt-stat__label">@row.Label</dt>
-                        <dd>
-                            @if (row.Rating is not null)
-                            {
-                                <span class="mgmt-stat__stars">@await Html.PartialAsync("_ManagementStars", (row.Rating, "co"))</span>
-                            }
-                            @if (row.Href is not null)
-                            {
-                                <a class="mgmt-stat__value" href="@row.Href">@row.Value</a>
-                            }
-                            else
-                            {
-                                <span class="mgmt-stat__value @(row.Rating is null && row.Key == "score" ? "mgmt-stat__value--empty" : "")">@row.Value</span>
-                            }
-                        </dd>
-                    </div>
+                    var cardClass = $"kpi-card kpi-card--icon tone-{DashboardKpiStyle.Tone(card.Label)} {(card.Emphasis is not null ? $"kpi-card--{card.Emphasis}" : "")} {(card.Href is null ? "" : "kpi-card--link")}";
+                    var glyph = DashboardKpiStyle.KpiIcon(card.Label);
+                    @* A card with a drill-down is a link; one without is a plain figure (two separate elements: a dynamic tag name would leave the div unclosed and nest the cards). *@
+                    if (card.Href is not null)
+                    {
+                        <a class="@cardClass" href="@card.Href" data-kpi="@DashboardKpiStyle.Key(card.Label)" title="@card.Hint">
+                            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(glyph)</svg></span>
+                            <span class="kpi-card__body">
+                                <strong>@card.Value.ToString("N0", CultureInfo.InvariantCulture)</strong>
+                                <span>@card.Label</span>
+                            </span>
+                        </a>
+                    }
+                    else
+                    {
+                        <div class="@cardClass" data-kpi="@DashboardKpiStyle.Key(card.Label)" title="@card.Hint">
+                            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(glyph)</svg></span>
+                            <span class="kpi-card__body">
+                                <strong>@card.Value.ToString("N0", CultureInfo.InvariantCulture)</strong>
+                                <span>@card.Label</span>
+                            </span>
+                        </div>
+                    }
                 }
-            </dl>
-        </section>
+            </section>
+
+            @if (Model.Closure is { } closure)
+            {
+                @await Html.PartialAsync("_DashboardClosureSection", (closure, Model.ClosedHref))
+            }
+        </div>
 
         <section class="dash-grid" aria-label="Breakdowns">
             @foreach (var card in Model.BreakdownCards)

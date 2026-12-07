@@ -1,0 +1,85 @@
+@using System.Globalization
+@using TigerCS.Web.Pages
+@using TigerCS.Web.Pages.ManagementDashboard
+@model (ClosureSummary Closure, string? TotalHref)
+@* "Closed in Selected Period" for the Management Dashboard's company detail: the operational Dashboard's own markup (so the same .dash-closure styles apply),
+   with this dashboard's drill-downs. Reviewed, Not Reviewed, Average Review Score, Human Agent and AI Agent are links to the tickets behind them. *@
+@{
+    var closure = Model.Closure;
+    const string StarPath = "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.9L12 3.5Z";
+}
+<section class="dash-closure" aria-labelledby="closureHeading">
+    <h2 class="dash-closure__heading" id="closureHeading" data-closure-total>
+        @if (Model.TotalHref is not null)
+        {
+            <a class="dash-closure__total-link" href="@Model.TotalHref" title="Open the tickets closed in this period"><span class="dash-closure__count">@closure.CountText</span> <span class="dash-closure__heading-text">@closure.TitleText</span></a>
+        }
+        else
+        {
+            <span class="dash-closure__count">@closure.CountText</span> <span class="dash-closure__heading-text">@closure.TitleText</span>
+        }
+    </h2>
+    <div class="dash-closure__groups">
+        @foreach (var group in closure.Groups)
+        {
+            <div class="dash-closure__group" role="group" aria-label="@group.Title">
+                <h3 class="dash-closure__title">@group.Title</h3>
+                <ul class="dash-closure__rows">
+                    @foreach (var row in group.Rows)
+                    {
+                        if (row.Key == "score")
+                        {
+                            <li class="dash-closure__row dash-closure__row--score" data-closure="score" title="@row.Hint">
+                                <span class="dash-closure__label">@row.Label</span>
+                                @if (row.Rating is not null)
+                                {
+                                    if (row.Href is not null)
+                                    {
+                                        <a class="dash-closure__link dash-closure__link--score" href="@row.Href" data-stat="review-score">
+                                            <span class="dash-stars" role="img" aria-label="@row.StarsLabel" data-rating="@row.Rating.Value.ToString("0.0", CultureInfo.InvariantCulture)">
+                                                @for (var star = 0; star < ClosureRow.StarCount; star++)
+                                                {
+                                                    var fill = row.StarFill(star);
+                                                    <svg class="dash-stars__star" viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-fill="@fill.ToString("0.##", CultureInfo.InvariantCulture)">
+                                                        <path class="dash-stars__outline" d="@StarPath" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                                                        @if (fill > 0)
+                                                        {
+                                                            <clipPath id="co-star-clip-@star"><rect x="0" y="0" width="@ClosureRow.StarClipWidth(fill).ToString("0.##", CultureInfo.InvariantCulture)" height="24" /></clipPath>
+                                                            <path class="dash-stars__fill" d="@StarPath" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" clip-path="url(#co-star-clip-@star)" />
+                                                        }
+                                                    </svg>
+                                                }
+                                            </span>
+                                            <strong class="dash-closure__score">@row.Value</strong>
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <strong class="dash-closure__score">@row.Value</strong>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="dash-closure__empty">@row.Value</span>
+                                }
+                            </li>
+                        }
+                        else
+                        {
+                            <li class="dash-closure__row" data-closure="@row.Key" data-kpi="@row.Key" title="@row.Hint">
+                                @if (row.Href is not null)
+                                {
+                                    <a class="dash-closure__link" href="@row.Href"><span class="dash-closure__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(DashboardKpiStyle.ClosureIcon(row.Key))</svg></span><strong class="dash-closure__value">@row.Value</strong><span class="dash-closure__label">@row.Label</span></a>
+                                }
+                                else
+                                {
+                                    <span class="dash-closure__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(DashboardKpiStyle.ClosureIcon(row.Key))</svg></span><strong class="dash-closure__value">@row.Value</strong><span class="dash-closure__label">@row.Label</span>
+                                }
+                            </li>
+                        }
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</section>

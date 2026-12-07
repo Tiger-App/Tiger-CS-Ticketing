@@ -17,7 +17,9 @@ public sealed record ManagementCompanyRow(
     int ClosedByHuman,
     int ClosedByAi,
     double RatingSum,
-    int RatingCount);
+    int RatingCount,
+    int Reviewed = 0,
+    int NotReviewed = 0);
 
 /// <summary>The window and mode of a Management Dashboard read. <see cref="RangeEndUtc"/> is exclusive; both are UTC instants of UAE calendar-day boundaries.</summary>
 public sealed record ManagementDashboardQuery(DateTime RangeStartUtc, DateTime RangeEndUtc, bool ReviewsAreTest);
@@ -33,9 +35,16 @@ public sealed record ManagementDashboardQuery(DateTime RangeStartUtc, DateTime R
 public sealed record ManagementTicketsQuery(
     bool Filtered, ManagementGroup? Company, ManagementMetric Metric, DateTime RangeStartUtc, DateTime RangeEndUtc, bool ReviewsAreTest, int Page, int PageSize);
 
+/// <summary>The submitted review of a ticket's current cycle (and of the notification mode's kind), as the Reviewed / Average Review Score drill-downs list it.</summary>
+public sealed record ManagementTicketReview(int Rating, string? Comment, DateTime SubmittedAtUtc, DateTime? RequestedAtUtc, int ReopenCycle, string? CustomerName);
+
+/// <summary>A drill-down row. <c>Review</c> and <c>AssignedAgentName</c> (the last assignee; closure clears the owner) are filled only for the review drill-downs (Reviewed, ReviewScore).</summary>
 public sealed record ManagementTicketRow(
     long TicketId, string TicketNumber, ManagementGroup? Company, string? DepartmentName, TicketStatus TicketStatus, SlaState SlaState,
-    byte? PriorityId, string RequestSummary, DateTime CreatedAtUtc);
+    byte? PriorityId, string RequestSummary, DateTime CreatedAtUtc, ManagementTicketReview? Review = null, string? AssignedAgentName = null);
+
+/// <summary>One page of a drill-down: the rows, the total the metric counted, and (review drill-downs only) the mean rating of the whole set.</summary>
+public sealed record ManagementTicketsPage(IReadOnlyList<ManagementTicketRow> Rows, int TotalCount, double? AverageReviewScore = null);
 
 /// <summary>
 /// The Management Dashboard read model. Aggregated in the database and grouped by <see cref="ManagementGroupRules"/> (derived from <c>Tickets.Company</c> and the LCS department; nothing extra is persisted), over every ticket (the management roles hold
@@ -49,5 +58,5 @@ public interface IManagementDashboardQueryRepository
     /// <summary>The group of each ticket (null = Unclassified), for grouping the Team Performance report's SLA outcomes the same way as every other figure.</summary>
     Task<IReadOnlyDictionary<long, ManagementGroup?>> GetTicketGroupsAsync(IReadOnlyCollection<long> ticketIds, CancellationToken cancellationToken = default);
 
-    Task<(IReadOnlyList<ManagementTicketRow> Rows, int TotalCount)> GetTicketsAsync(ManagementTicketsQuery query, CancellationToken cancellationToken = default);
+    Task<ManagementTicketsPage> GetTicketsAsync(ManagementTicketsQuery query, CancellationToken cancellationToken = default);
 }

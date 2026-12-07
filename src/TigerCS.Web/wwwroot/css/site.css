@@ -3881,7 +3881,14 @@ a.mgmt-stat__value:hover, a.mgmt-stat__value:focus-visible { color: var(--color-
 .mgmt-kpis__cards--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mgmt-kpis__cards--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mgmt-kpis .kpi-card { padding: 8px 12px; gap: 10px; min-height: 66px; box-shadow: none; background: var(--color-bg); }
-.mgmt-kpis .kpi-card:hover { border-color: var(--tone-line, var(--color-border-strong)); }
+/* Only a clickable KPI card (kpi-card--link: its figure is a link whose ::after covers the card) reacts to the pointer: lifts, strengthens its border and fills its icon. */
+.mgmt-kpis .kpi-card--link { cursor: pointer; }
+.mgmt-kpis .kpi-card--link:hover, .mgmt-kpis .kpi-card--link:focus-within { border-color: var(--tone-line, var(--color-border-strong)); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+.mgmt-kpis .kpi-card--link:hover .kpi-card__icon, .mgmt-kpis .kpi-card--link:focus-within .kpi-card__icon { background: var(--tone, var(--color-ink)); border-color: var(--tone, var(--color-ink)); color: #FFFFFF; }
+.mgmt-kpis .kpi-card--link:hover .mgmt-kpi__value, .mgmt-kpis .kpi-card--link:hover .mgmt-rating__score { text-decoration: underline; text-underline-offset: 3px; }
+.mgmt-kpis a.mgmt-kpi__link { color: inherit; text-decoration: none; }
+.mgmt-kpis a.mgmt-kpi__link::after { content: ""; position: absolute; inset: 0; }
+.mgmt-kpis a.mgmt-kpi__link:focus-visible { outline: 2px solid var(--color-accent-ink); outline-offset: -2px; border-radius: var(--radius-md); }
 .mgmt-kpis .kpi-card__icon { width: 34px; height: 34px; }
 .mgmt-kpis .kpi-card__icon svg { width: 17px; height: 17px; }
 .mgmt-kpis .kpi-card__body { gap: 1px; flex: 1; }
@@ -3941,6 +3948,14 @@ a.mgmt-stat__value:hover, a.mgmt-stat__value:focus-visible { color: var(--color-
 .mgmt-fig { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .mgmt-fig__value { font-size: 28px; font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; color: var(--tone, var(--color-text)); text-decoration: none; font-variant-numeric: tabular-nums; }
 a.mgmt-fig__value:hover { text-decoration: underline; }
+.mgmt-fig--link { position: relative; margin: -4px -6px; padding: 4px 6px; border-radius: var(--radius-md); cursor: pointer; transition: background-color .15s ease, box-shadow .15s ease; }
+.mgmt-fig--link:hover { background: var(--color-bg); box-shadow: inset 0 0 0 1px var(--color-border); }
+a.mgmt-fig__value::after { content: ""; position: absolute; inset: 0; }
+.mgmt-score--link { position: relative; margin: -4px -6px; padding: 4px 6px; border-radius: var(--radius-md); cursor: pointer; transition: background-color .15s ease, box-shadow .15s ease; }
+.mgmt-score--link:hover { background: var(--color-bg); box-shadow: inset 0 0 0 1px var(--color-border); }
+a.mgmt-score__link { color: inherit; text-decoration: none; }
+a.mgmt-score__link::after { content: ""; position: absolute; inset: 0; }
+a.mgmt-score__link:focus-visible { outline: 2px solid var(--color-accent-ink); outline-offset: 2px; border-radius: var(--radius-md); }
 .mgmt-fig__label { font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--color-text-secondary); }
 
 .mgmt-co__quality { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; padding-top: 8px; border-top: 1px solid var(--color-border); }
@@ -3960,7 +3975,11 @@ a.mgmt-fig__value:hover { text-decoration: underline; }
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border: 1px solid var(--color-border); border-radius: 999px;
   background: var(--color-surface); color: var(--color-text); text-decoration: none; font-size: var(--text-sm);
 }
-.mgmt-closure__item:hover { border-color: var(--color-border-strong); background: var(--color-bg); }
+.mgmt-closure__item { cursor: pointer; transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease; }
+.mgmt-closure__item:hover { border-color: var(--color-border-strong); background: var(--color-bg); box-shadow: var(--shadow-sm); }
+.mgmt-closures { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-4); padding-top: 8px; border-top: 1px solid var(--color-border); }
+.mgmt-closures .mgmt-closure { padding-top: 0; border-top: 0; }
+.mgmt-kpis .mgmt-closures { margin-top: var(--space-2); }
 .mgmt-closure__item strong { font-size: var(--text-base); font-variant-numeric: tabular-nums; }
 .mgmt-closure__name { color: var(--color-text-secondary); font-size: var(--text-xs); font-weight: var(--weight-strong); }
 .mgmt-closure__share { color: var(--color-text-secondary); font-size: var(--text-xs); }
@@ -3983,6 +4002,28 @@ a.mgmt-fig__value:hover { text-decoration: underline; }
 .mgmt-legend { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-2) 2px 0; font-size: var(--text-xs); line-height: 1.5; color: var(--color-text-secondary); }
 .mgmt-legend svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 .mgmt-legend strong { font-weight: var(--weight-strong); color: var(--color-text); }
+
+/* Company detail: it reuses the operational Dashboard's .dashboard-workspace styles; these only add the new drill-downs' hover and pointer cursor. */
+.mgmt-page.dashboard-workspace .kpi-card--link { cursor: pointer; }
+.dashboard-workspace .dash-closure__total-link { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; color: inherit; text-decoration: none; }
+.dashboard-workspace .dash-closure__total-link:hover .dash-closure__heading-text, .dashboard-workspace .dash-closure__total-link:focus-visible .dash-closure__heading-text { text-decoration: underline; }
+.dashboard-workspace .dash-closure__link { cursor: pointer; border-radius: 8px; transition: background-color .15s ease; }
+.dashboard-workspace .dash-closure__link:hover { background: color-mix(in srgb, var(--kc, #6B7280) 6%, #fff); }
+.dashboard-workspace .dash-closure__link--score { display: inline-flex; align-items: center; gap: 10px; padding: 2px 6px; margin: -2px -6px; }
+.dashboard-workspace a.dash-closure__link--score:hover { background: color-mix(in srgb, #E0A526 10%, #fff); }
+.dashboard-workspace .dash-closure__link--score:hover .dash-closure__score { text-decoration: underline; }
+.mgmt-page.dashboard-workspace .filter-bar { margin-bottom: var(--dash-gap); }
+
+/* Ticket drill-down (/ManagementDashboard/Tickets): a count, an optional review summary and the ticket table with an Open action per row. */
+.mgmt-drill-summary { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); margin: 0; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border); font-size: var(--text-sm); color: var(--color-text-secondary); }
+.mgmt-drill-summary strong { color: var(--color-text); font-variant-numeric: tabular-nums; }
+.mgmt-drill tbody tr:hover { background: var(--color-bg); }
+.mgmt-drill__stars { color: #E0A526; letter-spacing: 1px; white-space: nowrap; }
+.mgmt-drill td.mgmt-drill__score { white-space: nowrap; }
+.mgmt-drill__review { min-width: 240px; max-width: 420px; }
+.mgmt-drill__comment { margin: 0; font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line; }
+.mgmt-drill__meta { display: flex; flex-wrap: wrap; gap: 2px var(--space-3); margin: 4px 0 0; font-size: var(--text-xs); color: var(--color-text-secondary); }
+.mgmt-drill__open { text-align: right; white-space: nowrap; }
 
 @media (max-width: 1100px) {
   .mgmt-kpis { grid-template-columns: minmax(0, 1fr); }

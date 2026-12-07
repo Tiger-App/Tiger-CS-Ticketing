@@ -639,7 +639,10 @@ public sealed class ManagementDashboardReconciliationTests : IDisposable
             {
                 (ManagementMetric.Total, company.TotalTickets), (ManagementMetric.Open, company.OpenTickets), (ManagementMetric.Closed, company.ClosedTickets),
                 (ManagementMetric.SlaBreached, company.SlaBreachedTickets), (ManagementMetric.ClosedByHuman, company.ClosedByHumanAgent),
-                (ManagementMetric.ClosedByAi, company.ClosedByAiAgent)
+                (ManagementMetric.ClosedByAi, company.ClosedByAiAgent),
+                // Ticket Reviews: the same set the Reviewed / Not Reviewed counts and the Average Review Score are over.
+                (ManagementMetric.Reviewed, company.ReviewedTickets), (ManagementMetric.NotReviewed, company.NotReviewedTickets),
+                (ManagementMetric.ReviewScore, company.ReviewedTickets)
             })
             {
                 // Walk every page so a count that only matched the first page would still fail.
@@ -655,6 +658,24 @@ public sealed class ManagementDashboardReconciliationTests : IDisposable
                 Assert.Equal(expected, ids.Count);
                 Assert.Equal(ids.Count, ids.Distinct().Count());   // no ticket listed twice
             }
+        }
+
+        // Reviewed + Not Reviewed is every closed ticket of the range, and the Average Review Score is the mean of exactly the Reviewed list's own scores.
+        Assert.True(data.Overall.ReviewedTickets > 3 && data.Overall.NotReviewedTickets > 0);
+        foreach (var company in everyone)
+        {
+            Assert.Equal(company.ClosedTickets, company.ReviewedTickets + company.NotReviewedTickets);
+            var reviewed = (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto(company.CompanyKey, "ReviewScore", PageSize: 200))).Value!;
+            Assert.All(reviewed.Tickets, t => Assert.NotNull(t.Review));
+            Assert.Equal(company.AverageReviewScore, reviewed.AverageReviewScore);
+            if (reviewed.Tickets.Count > 0)
+            {
+                Assert.Equal(
+                    Math.Round(reviewed.Tickets.Average(t => (double)t.Review!.Rating), 1, MidpointRounding.AwayFromZero), company.AverageReviewScore);
+            }
+
+            var notReviewed = (await service.GetTicketsAsync(Management, new ManagementTicketsRequestDto(company.CompanyKey, "NotReviewed", PageSize: 200))).Value!;
+            Assert.All(notReviewed.Tickets, t => Assert.Null(t.Review));
         }
 
         // The drill-downs of the three groups and Unclassified partition the overall's list for every metric.

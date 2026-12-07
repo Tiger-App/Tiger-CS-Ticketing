@@ -68,7 +68,16 @@ public enum ManagementMetric
     ClosedByHuman,
 
     /// <summary>Closed in the range by the AI Agent (the dashboard's Closed by AI).</summary>
-    ClosedByAi
+    ClosedByAi,
+
+    /// <summary>Closed in the range with a submitted customer review of the current cycle - the Ticket Reviews "Reviewed" count.</summary>
+    Reviewed,
+
+    /// <summary>Closed in the range with no submitted review of the current cycle - the Ticket Reviews "Not Reviewed" count.</summary>
+    NotReviewed,
+
+    /// <summary>The Reviewed tickets with each one's score and review details - the set the Average Review Score is the mean of.</summary>
+    ReviewScore
 }
 
 /// <param name="DateFrom">First UAE calendar day (inclusive). Defaults to the last 30 UAE days with <paramref name="DateTo"/>.</param>
@@ -88,7 +97,9 @@ public sealed record ManagementCompanyStatsDto(
     int ClosedByHumanAgent,
     int ClosedByAiAgent,
     int SlaMet = 0,
-    int SlaEvaluated = 0);
+    int SlaEvaluated = 0,
+    int ReviewedTickets = 0,
+    int NotReviewedTickets = 0);
 
 /// <summary>
 /// The Management Dashboard. <see cref="Overall"/> is exactly the sum of the three <see cref="Companies"/> (Tiger Properties, Tasleeh, Leasing) and <see cref="Unclassified"/>
@@ -126,7 +137,18 @@ public sealed record ManagementTicketRowDto(
     string SlaState,
     byte? PriorityId,
     string RequestSummary,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    ManagementTicketReviewDto? Review = null,
+    string? AssignedAgentName = null);
+
+/// <summary>A ticket's current-cycle customer review, shown by the Reviewed and Average Review Score drill-downs.</summary>
+public sealed record ManagementTicketReviewDto(
+    int Rating,
+    string? Comment,
+    DateTime SubmittedAtUtc,
+    DateTime? RequestedAtUtc,
+    int ReopenCycle,
+    string? CustomerName);
 
 public sealed record ManagementTicketsDto(
     string Company,
@@ -136,4 +158,5 @@ public sealed record ManagementTicketsDto(
     int Page,
     int PageSize,
     int TotalCount,
-    IReadOnlyList<ManagementTicketRowDto> Tickets);
+    IReadOnlyList<ManagementTicketRowDto> Tickets,
+    double? AverageReviewScore = null);

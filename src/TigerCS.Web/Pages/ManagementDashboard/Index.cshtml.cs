@@ -24,6 +24,7 @@ public static class ManagementIcons
     public static readonly string Breached = P("M12 9v4M12 17h.01M10.3 3.9 2.5 18a1.6 1.6 0 0 0 1.4 2.4h16.2a1.6 1.6 0 0 0 1.4-2.4L13.7 3.9a1.6 1.6 0 0 0-2.8 0Z");
     public static readonly string BreachedNone = $"<circle cx=\"12\" cy=\"12\" r=\"9\" {Stroke}/>" + P("M8 12.5l2.7 2.7L16 9.5");
     public static readonly string Star = P("M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.9L12 3.5Z");
+    public static readonly string StarOutline = P("M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.9L12 3.5Z").Replace("/>", " stroke-dasharray=\"2.4 2.4\"/>");
     public static readonly string Human = $"<circle cx=\"12\" cy=\"8\" r=\"4\" {Stroke}/>" + P("M4 20c1.8-3.2 4.5-5 8-5s6.2 1.8 8 5");
     public static readonly string Ai = $"<rect x=\"5\" y=\"8\" width=\"14\" height=\"10\" rx=\"3\" {Stroke}/>" + P("M12 8V4.5M9.5 12.5h.01M14.5 12.5h.01M9.5 15.5h5");
     public static readonly string Info = $"<circle cx=\"12\" cy=\"12\" r=\"9\" {Stroke}/>" + P("M12 11v5M12 8h.01");

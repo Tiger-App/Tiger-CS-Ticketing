@@ -52,6 +52,19 @@ UI only: no calculation, classification, authorization, filter, export or drill-
 * The stars were stacked vertically because their styles lived only under `.dashboard-workspace`; they are now styled for the Management pages.
 * Screenshots: `docs/images/management-dashboard-redesign/`. It fits 1920x1080 and 1440x900 without scrolling.
 
+## Ticket Review drill-downs, hover states and the company detail layout
+
+* **Every Ticket Review KPI opens the tickets behind it** (`/ManagementDashboard/Tickets?company=…&metric=…&dateFrom=…&dateTo=…`), on the overall strip, each group card and the company detail:
+  * **Reviewed** (`metric=Reviewed`): the closed tickets in the range with a submitted customer review of the ticket's current cycle (and the notification mode's kind), each with its score, comment, requested / submitted dates (UAE) and last assignee.
+  * **Not Reviewed** (`metric=NotReviewed`): the closed tickets in the range with no such review (the standard ticket list).
+  * **Average Review Score** (`metric=ReviewScore`): the same set as Reviewed, headed by its mean; the card is a link only while a score exists (N/A has nothing to open).
+* **Same numbers by construction.** The counts (`Reviewed`, `NotReviewed` on `ManagementCompanyStatsDto`) and the lists are built in `ManagementDashboardQueryRepository` from the operational Dashboard's own predicates (`LatestClosureBetween` + `InClosureCategory(Reviewed | NotReviewed)`), grouped / filtered by the same `ManagementGrouping`, over the same UAE range. The list total is `TotalCount`; `Reviewed + Not Reviewed = Closed` for every group, and the average of a list equals the card's score (tests walk every page of every group and metric). Access is unchanged: the management roles only, on the API policy, in the application service and on the Web gate.
+* **Open a ticket** from any drill-down: the ticket number and an **Open** button link to `/Tickets/{id}`.
+* **Hover / pointer:** a clickable KPI card (`kpi-card--link`) lifts, strengthens its border and fills its icon; group-card figures, the review score and the Closed by / Reviews chips highlight on hover. Non-clickable figures (SLA Compliance, N/A) do nothing on hover.
+* **Operational Dashboard parity:** the Average Review Score there now opens the same Reviewed Tickets modal as the Reviewed count (Not Reviewed already linked to its ticket queue). No count, filter or formula changed.
+* **Company detail layout fix:** the page reuses the operational Dashboard's `.dashboard-workspace` styles (the breakdown cards, glyph sizes and KPI grid are defined only there, so the page previously rendered oversized SVGs and unstyled, nested cards) and its Closed in Selected Period section (`_DashboardClosureSection`). The plain (non-link) KPI cards were also rendered through a dynamic tag name that left them unclosed, nesting each inside the previous card; links and plain cards are now separate elements.
+* The Excel export is unchanged (it still carries the figures it always had).
+
 ## Figures (same definitions as the operational Dashboard)
 
 Total = created in the UAE date range; Open and SLA Breached = the current active backlog; Closed, Closed by Human/AI and Average Review Score = the closure KPIs over the latest-closure date in the range; SLA Compliance is the **Team Performance report's calculation**, not a new one: Met / (Met + breach events) x 100 over the finalized SLA clock cycles (First Response and Resolution) whose event falls in the date range, from the report's own event source (`TeamPerformanceAppService.GetReportedSlaFactsAsync` -> `GetSlaEventsAsync`) and over the employees the report lists (active, never a service identity). Pending clocks are not evaluated. Each fact is grouped by the ticket's reporting group, so the groups plus Unclassified add up to the report's totals row, event for event (tested). Hover the figure to see Met x of y evaluated.

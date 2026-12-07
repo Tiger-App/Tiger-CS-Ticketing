@@ -6,7 +6,8 @@
     var key = Model.CompanyKey ?? ManagementCompanyKeys.All;
     var closedByPeople = s.ClosedByHumanAgent + s.ClosedByAiAgent;
 }
-@* Closed by Human Agent / AI Agent in one compact horizontal row; each count drills into its tickets. The share is of the tickets closed by either. *@
+@* Closed by Human Agent / AI Agent and the Ticket Reviews (Reviewed / Not Reviewed) in compact horizontal rows; each count drills into its tickets. The closure share is of the tickets closed by either. *@
+<div class="mgmt-closures">
 <div class="mgmt-closure" role="group" aria-label="Closed by">
     <span class="mgmt-closure__title">Closed by</span>
     <a class="mgmt-closure__item" data-stat="closed-human" href="@Model.TicketsHref(key, ManagementMetric.ClosedByHuman)">
@@ -21,4 +22,18 @@
         <strong>@IndexModel.Count(s.ClosedByAiAgent)</strong>
         <span class="mgmt-closure__share">@IndexModel.ShareText(s.ClosedByAiAgent, closedByPeople)</span>
     </a>
+</div>
+<div class="mgmt-closure" role="group" aria-label="Ticket reviews">
+    <span class="mgmt-closure__title">Reviews</span>
+    <a class="mgmt-closure__item" data-stat="reviewed" href="@Model.TicketsHref(key, ManagementMetric.Reviewed)" title="Closed tickets with a customer review submitted">
+        <span class="mgmt-closure__icon tone-brand" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.Star)</svg></span>
+        <span class="mgmt-closure__name">Reviewed</span>
+        <strong>@IndexModel.Count(s.ReviewedTickets)</strong>
+    </a>
+    <a class="mgmt-closure__item" data-stat="not-reviewed" href="@Model.TicketsHref(key, ManagementMetric.NotReviewed)" title="Closed tickets without a customer review">
+        <span class="mgmt-closure__icon tone-neutral" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.StarOutline)</svg></span>
+        <span class="mgmt-closure__name">Not Reviewed</span>
+        <strong>@IndexModel.Count(s.NotReviewedTickets)</strong>
+    </a>
+</div>
 </div>

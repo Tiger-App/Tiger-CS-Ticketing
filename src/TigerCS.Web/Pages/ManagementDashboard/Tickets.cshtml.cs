@@ -24,6 +24,15 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
         ? "All Companies"
         : ManagementCompanyKeys.TryParse(Company, out var parsed) && parsed is { } g ? Domain.Modules.Ticketing.ManagementGroupRules.DisplayName(g) : "Unclassified";
 
+    /// <summary>The review drill-downs (Reviewed, Average Review Score) list each ticket's score and review.</summary>
+    public bool ShowsReviews => string.Equals(Result?.Metric ?? Metric, nameof(ManagementMetric.Reviewed), StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Result?.Metric ?? Metric, nameof(ManagementMetric.ReviewScore), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The score as filled and empty stars (text, so it needs no icon font and reads the same in print).</summary>
+    public static string Stars(int rating) => new string('\u2605', Math.Clamp(rating, 0, 5)) + new string('\u2606', 5 - Math.Clamp(rating, 0, 5));
+
+    public static string UaeStamp(DateTime utc) => TigerCS.Domain.Common.UaeCalendar.ToUae(utc).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
     public string BackHref => "/ManagementDashboard" + DateQuery("?");
 
     public int TotalPages => Result is null ? 1 : Math.Max(1, (int)Math.Ceiling(Result.TotalCount / (double)Result.PageSize));
@@ -54,6 +63,9 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
         "SlaBreached" => "SLA Breached Tickets",
         "ClosedByHuman" => "Closed by Human Agent",
         "ClosedByAi" => "Closed by AI Agent",
+        "Reviewed" => "Reviewed Tickets",
+        "NotReviewed" => "Not Reviewed Tickets",
+        "ReviewScore" => "Average Review Score",
         _ => "Total Tickets"
     };
 
