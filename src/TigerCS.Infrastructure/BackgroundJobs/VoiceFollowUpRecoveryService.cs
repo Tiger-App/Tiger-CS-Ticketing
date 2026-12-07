@@ -10,12 +10,24 @@ namespace TigerCS.Infrastructure.BackgroundJobs;
 /// <param name="Class">The reconciler's classification (<c>NoAnswerConcluded</c> = would be routed; anything else says why it would be left alone).</param>
 /// <param name="Backlog">The call ended longer ago than the look-back: a stuck ticket from before the Call Center-first rule, not a new call.</param>
 /// <param name="InCollections">The ticket currently sits in Collections.</param>
+/// <param name="Result">What actually happened (<see cref="VoiceFollowUpRecoveryKind"/>): only <c>Assigned</c> and <c>Queued</c> mean routing was written.</param>
 public sealed record VoiceFollowUpRecoveryItem(
     long TicketId, string TicketNumber, int CurrentDepartmentId, int OriginatingDepartmentId, DateTime? CallEndReceivedAtUtc,
-    string Class, bool Backlog, bool InCollections, string Outcome, Guid? AssignedEmployeeId);
+    string Class, bool Backlog, bool InCollections, string Outcome, Guid? AssignedEmployeeId, string Result = nameof(VoiceFollowUpRecoveryKind.Unchanged));
 
 /// <summary>The result of a recovery preview or run. <see cref="DryRun"/> true means NOTHING was written.</summary>
-public sealed record VoiceFollowUpRecoveryResult(bool DryRun, int Examined, int WouldRoute, int Routed, IReadOnlyList<VoiceFollowUpRecoveryItem> Items, string? Note = null);
+/// <param name="Routed">Tickets where routing was ACTUALLY written: <c>Assigned</c> + <c>Queued</c>. Always 0 on a dry run; never counts a skipped, unchanged or failed ticket.</param>
+/// <param name="Assigned">Given to a person (Round Robin, the answering agent or the last offered agent).</param>
+/// <param name="Queued">Moved to the Call Center queue with nobody eligible yet (flagged, AI history kept, claimable).</param>
+/// <param name="Unchanged">Nothing was written: still waiting (no eligible agent / mapping pending) or already handled by an earlier run.</param>
+/// <param name="Skipped">Not eligible for recovery (a person answered, not open, outside rules, no longer applicable, lost a race).</param>
+/// <param name="Failed">An error; nothing was kept for the ticket and a re-run is safe.</param>
+public sealed record VoiceFollowUpRecoveryResult(
+    bool DryRun, int Examined, int WouldRoute, int Routed, IReadOnlyList<VoiceFollowUpRecoveryItem> Items, string? Note = null,
+    int Assigned = 0, int Queued = 0, int Unchanged = 0, int Skipped = 0, int Failed = 0);
+
+/// <summary>The honest per-ticket result of a recovery call.</summary>
+public enum VoiceFollowUpRecoveryKind { WouldRoute, Assigned, Queued, Unchanged, Skipped, Failed }
 
 /// <summary>
 /// <b>Dry-run-first recovery</b> of open AI voice tickets whose conversation ended and that need human follow-up but are stuck (most importantly Collections tickets
@@ -33,6 +45,26 @@ public sealed class VoiceFollowUpRecoveryService(
     IServiceScopeFactory scopeFactory, IOptionsMonitor<VoiceCallReconciliationOptions> options, ICallCenterReconciliationRunLock runLock,
     ILogger<VoiceFollowUpRecoveryService> logger)
 {
+    /// <summary>Maps the reconciler's outcome to what a caller needs to know. <c>routed</c> is true only when something was written.</summary>
+    public static VoiceFollowUpRecoveryKind Classify(VoiceReconcileOutcome outcome) => outcome switch
+    {
+        VoiceReconcileOutcome.WouldAct => VoiceFollowUpRecoveryKind.WouldRoute,
+        VoiceReconcileOutcome.AssignedRoundRobin or VoiceReconcileOutcome.AssignedToAnsweringAgent or VoiceReconcileOutcome.AssignedToLastOfferedAgent => VoiceFollowUpRecoveryKind.Assigned,
+        VoiceReconcileOutcome.LeftUnassignedForFollowUp => VoiceFollowUpRecoveryKind.Queued,
+        VoiceReconcileOutcome.QueuedNoEligibleAgent or VoiceReconcileOutcome.FlaggedMappingPending => VoiceFollowUpRecoveryKind.Unchanged,
+        _ => VoiceFollowUpRecoveryKind.Skipped,
+    };
+
+    private static VoiceFollowUpRecoveryResult Summarise(bool dryRun, List<VoiceFollowUpRecoveryItem> items, string? note)
+    {
+        int Count(VoiceFollowUpRecoveryKind k) => items.Count(i => i.Result == k.ToString());
+        var assigned = dryRun ? 0 : Count(VoiceFollowUpRecoveryKind.Assigned);
+        var queued = dryRun ? 0 : Count(VoiceFollowUpRecoveryKind.Queued);
+        return new VoiceFollowUpRecoveryResult(
+            dryRun, items.Count, Count(VoiceFollowUpRecoveryKind.WouldRoute), Routed: assigned + queued, items, note,
+            assigned, queued, Count(VoiceFollowUpRecoveryKind.Unchanged), Count(VoiceFollowUpRecoveryKind.Skipped), Count(VoiceFollowUpRecoveryKind.Failed));
+    }
+
     /// <summary>The most tickets a single call examines or writes.</summary>
     public const int MaxTickets = 200;
 
@@ -83,7 +115,8 @@ public sealed class VoiceFollowUpRecoveryService(
                 items.Add(new VoiceFollowUpRecoveryItem(
                     evidence.TicketId, evidence.TicketNumber, evidence.CurrentDepartmentId, evidence.OriginatingDepartmentId, evidence.VoiceEndReceivedAtUtc,
                     classification.Class.ToString(), Backlog: evidence.VoiceEndReceivedAtUtc is { } end && end < now - settings.Lookback,
-                    InCollections: await reconciler.IsCollectionsDepartmentAsync(evidence.CurrentDepartmentId, cancellationToken), result.Outcome.ToString(), AssignedEmployeeId: null));
+                    InCollections: await reconciler.IsCollectionsDepartmentAsync(evidence.CurrentDepartmentId, cancellationToken), result.Outcome.ToString(), AssignedEmployeeId: null,
+                    Classify(result.Outcome).ToString()));
                 if (items.Count >= MaxTickets)
                 {
                     break;
@@ -96,9 +129,7 @@ public sealed class VoiceFollowUpRecoveryService(
             }
         }
 
-        return new VoiceFollowUpRecoveryResult(
-            DryRun: true, items.Count, items.Count(i => i.Outcome == nameof(VoiceReconcileOutcome.WouldAct)), Routed: 0, items,
-            "Preview only - nothing was written. A live run needs this list's ticket ids and dryRun=false.");
+        return Summarise(dryRun: true, items, "Preview only - nothing was written. A live run needs this list's ticket ids and dryRun=false.");
     }
 
     /// <summary>
@@ -133,8 +164,8 @@ public sealed class VoiceFollowUpRecoveryService(
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var result = await scope.ServiceProvider.GetRequiredService<VoiceCallReconciler>().TryReconcileAsync(id, settings, dryRun, cancellationToken);
-                items.Add(new VoiceFollowUpRecoveryItem(id, string.Empty, 0, 0, null, result.Class.ToString(), false, false, result.Outcome.ToString(), result.AssignedEmployeeId));
-                if (!dryRun && result.Outcome is VoiceReconcileOutcome.AssignedRoundRobin or VoiceReconcileOutcome.LeftUnassignedForFollowUp)
+                items.Add(new VoiceFollowUpRecoveryItem(id, string.Empty, 0, 0, null, result.Class.ToString(), false, false, result.Outcome.ToString(), result.AssignedEmployeeId, Classify(result.Outcome).ToString()));
+                if (!dryRun && Classify(result.Outcome) is VoiceFollowUpRecoveryKind.Assigned or VoiceFollowUpRecoveryKind.Queued)
                 {
                     logger.LogInformation("Voice follow-up recovery: ticket #{TicketId} routed to the Call Center ({Outcome}).", id, result.Outcome);
                 }
@@ -142,13 +173,10 @@ public sealed class VoiceFollowUpRecoveryService(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "Voice follow-up recovery FAILED for ticket #{TicketId}; nothing was kept for it. Re-run is safe.", id);
-                items.Add(new VoiceFollowUpRecoveryItem(id, string.Empty, 0, 0, null, "Failed", false, false, "Failed", null));
+                items.Add(new VoiceFollowUpRecoveryItem(id, string.Empty, 0, 0, null, "Failed", false, false, "Failed", null, nameof(VoiceFollowUpRecoveryKind.Failed)));
             }
         }
 
-        var routed = items.Count(i => i.Outcome is nameof(VoiceReconcileOutcome.AssignedRoundRobin) or nameof(VoiceReconcileOutcome.LeftUnassignedForFollowUp));
-        return new VoiceFollowUpRecoveryResult(
-            dryRun, items.Count, items.Count(i => i.Outcome == nameof(VoiceReconcileOutcome.WouldAct)), routed, items,
-            dryRun ? "Dry run - nothing was written." : null);
+        return Summarise(dryRun, items, dryRun ? "Dry run - nothing was written." : null);
     }
 }

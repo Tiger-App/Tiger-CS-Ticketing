@@ -23,7 +23,7 @@
         }
         else if (TicketDisplay.IsDepartmentQueue(t.CurrentOwnerEmployeeId))
         {
-            <span class="text-secondary">@TicketDisplay.AssignedToLabel(t.CurrentOwnerEmployeeId, null, t.CurrentDepartmentId, Model.DepartmentName, isActive: t.TicketStatus != "Resolved", isAiVirtualAgent: t.IsAiVirtualAgent)</span>
+            <span class="text-secondary">@TicketDisplay.AssignedToLabel(t.CurrentOwnerEmployeeId, null, t.CurrentDepartmentId, Model.DepartmentName, isActive: t.TicketStatus != "Resolved", isAiVirtualAgent: t.IsAiVirtualAgent, isPendingHumanAssignment: t.IsPendingHumanAssignment)</span>
         }
         else
         {

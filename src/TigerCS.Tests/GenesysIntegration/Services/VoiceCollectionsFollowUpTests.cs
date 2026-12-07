@@ -4,10 +4,14 @@ using Microsoft.Extensions.Options;
 using TigerCS.Application.Modules.GenesysIntegration.Dto;
 using TigerCS.Application.Modules.GenesysIntegration.Services;
 using TigerCS.Application.Modules.Ticketing.Abstractions;
+using TigerCS.Application.Modules.Ticketing.Dto;
+using TigerCS.Application.Modules.Ticketing.Services;
 using TigerCS.Domain.Modules.IdentityAndAccess;
+using TigerCS.Tests.IdentityAndAccess.Fakes;
 using TigerCS.Domain.Modules.Ticketing;
 using TigerCS.Infrastructure.BackgroundJobs;
 using TigerCS.Tests.GenesysIntegration.Fakes;
+using TigerCS.Tests.Ticketing.Fakes;
 
 namespace TigerCS.Tests.GenesysIntegration.Services;
 
@@ -366,6 +370,102 @@ public class VoiceCollectionsFollowUpTests
         Assert.Equal(0, result.Routed);
         Assert.Equal(w.Agents[1].Id, w.Ticket(answered.TicketId).CurrentOwnerEmployeeId);     // the human who answered keeps the ticket
     }
+
+    // ---- pending human assignment (display) ------------------------------------------------------------------------------------------
+
+    private static TicketQueryAppService Query(World w) =>
+        new(w.F.Tickets, w.F.DepartmentAssignments, w.F.Resolutions, w.F.StatusHistory, TigerCS.Application.Modules.Ticketing.Services.ReopenPolicy.Default, TimeProvider.System,
+            handlerRepository: FakeTicketInteractionHandlerRepository.Permissive(), ticketAssignmentRepository: w.F.TicketAssignments,
+            unassignedWorkRepository: new VoiceCallReconcilerTests.FixtureEvidence(w.F));
+
+    private static async Task<TicketDetailDto> DetailAsync(World w, Call c)
+    {
+        var result = await Query(w).GetDetailAsync(Guid.NewGuid(), [Roles.CsManager], c.TicketId);
+        Assert.Equal(TicketQueryOutcome.Success, result.Outcome);
+        return result.Response!;
+    }
+
+    [Fact]
+    public async Task WithNoEligibleCallCenterAgent_TheTicketShowsPendingHumanAssignment_NotActiveAi_AndTheAiHistoryIsKept()
+    {
+        var w = NewWorld(agents: 0);
+        var call = await CollectionsCallAsync(w, "c-pending");
+        var duringCall = await DetailAsync(w, call);
+        Assert.True(duringCall.IsAiVirtualAgent);                                               // a live call really is the virtual agent's
+        Assert.False(duringCall.IsPendingHumanAssignment);
+
+        await EndAsync(w, call);
+        PassTheWindow(w);
+        Assert.Equal(VoiceReconcileOutcome.LeftUnassignedForFollowUp, (await RunAsync(w, call)).Outcome);
+
+        var detail = await DetailAsync(w, call);
+        Assert.True(detail.IsPendingHumanAssignment);
+        Assert.False(detail.IsAiVirtualAgent);                                                  // never misleading active-AI ownership
+        Assert.Null(detail.CurrentOwnerEmployeeId);
+        Assert.Equal(w.F.CallCenter!.DepartmentId, detail.CurrentDepartmentId);                // in the Call Center queue
+        Assert.NotNull(w.Ticket(call.TicketId).AiAgentOwnerEmployeeId);                         // AI history preserved
+        Assert.True(w.F.InteractionFor(call.ConversationId)!.RequiresHumanFollowUp);
+
+        var hire = w.F.AddAgent("g-hire", "Hire");                                              // once a person owns it, the flag clears
+        await RunAsync(w, call);
+        var owned = await DetailAsync(w, call);
+        Assert.False(owned.IsPendingHumanAssignment);
+        Assert.Equal(hire, owned.CurrentOwnerEmployeeId);
+    }
+
+    // ---- recovery reports only what actually happened ---------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Recovery_ReportsRoutedOnlyWhenRoutingWasWritten_AndDistinguishesAssignedQueuedUnchangedSkippedAndFailed()
+    {
+        var w = NewWorld(agents: 0);
+        var queued = await StuckCollectionsTicketAsync(w, "c-r-queued");
+        var skipped = await CollectionsCallAsync(w, "c-r-live");                                  // live call: not eligible
+        var (service, provider) = Recovery(w);
+        await using var _ = provider;
+
+        var dry = await service.RecoverAsync([queued.TicketId, skipped.TicketId], dryRun: true);
+        Assert.Equal(0, dry.Routed);                                                              // a dry run routes nothing, ever
+        Assert.Equal(1, dry.WouldRoute);
+        Assert.Contains(dry.Items, i => i.TicketId == skipped.TicketId && i.Result == nameof(VoiceFollowUpRecoveryKind.Skipped));
+
+        var first = await service.RecoverAsync([queued.TicketId, skipped.TicketId, 987654], dryRun: false);
+        Assert.Equal(1, first.Queued);                                                           // moved to the Call Center queue: nobody eligible yet
+        Assert.Equal(0, first.Assigned);
+        Assert.Equal(1, first.Routed);
+        Assert.Equal(2, first.Skipped);                                                          // the live call and the unknown ticket id
+        Assert.Equal(0, first.Failed);
+        Assert.Equal(w.F.CallCenter!.DepartmentId, w.Ticket(queued.TicketId).CurrentDepartmentId);
+
+        var second = await service.RecoverAsync([queued.TicketId], dryRun: false);               // nothing eligible, nothing written: NOT routed again
+        Assert.Equal(0, second.Routed);
+        Assert.Equal(1, second.Unchanged);
+
+        w.F.AddAgent("g-recovery-hire", "Hire");
+        var third = await service.RecoverAsync([queued.TicketId], dryRun: false);
+        Assert.Equal(1, third.Assigned);
+        Assert.Equal(1, third.Routed);
+        Assert.Equal(0, third.Queued);
+        Assert.Equal(VoiceFollowUpRecoveryKind.Assigned.ToString(), Assert.Single(third.Items).Result);
+
+        var fourth = await service.RecoverAsync([queued.TicketId], dryRun: false);               // already handled: unchanged, not routed
+        Assert.Equal(0, fourth.Routed);
+        Assert.Equal(1, fourth.Skipped + fourth.Unchanged);
+    }
+
+    [Theory]
+    [InlineData(VoiceReconcileOutcome.AssignedRoundRobin, VoiceFollowUpRecoveryKind.Assigned)]
+    [InlineData(VoiceReconcileOutcome.AssignedToAnsweringAgent, VoiceFollowUpRecoveryKind.Assigned)]
+    [InlineData(VoiceReconcileOutcome.AssignedToLastOfferedAgent, VoiceFollowUpRecoveryKind.Assigned)]
+    [InlineData(VoiceReconcileOutcome.LeftUnassignedForFollowUp, VoiceFollowUpRecoveryKind.Queued)]
+    [InlineData(VoiceReconcileOutcome.QueuedNoEligibleAgent, VoiceFollowUpRecoveryKind.Unchanged)]
+    [InlineData(VoiceReconcileOutcome.FlaggedMappingPending, VoiceFollowUpRecoveryKind.Unchanged)]
+    [InlineData(VoiceReconcileOutcome.Skipped, VoiceFollowUpRecoveryKind.Skipped)]
+    [InlineData(VoiceReconcileOutcome.NoLongerApplicable, VoiceFollowUpRecoveryKind.Skipped)]
+    [InlineData(VoiceReconcileOutcome.LostRace, VoiceFollowUpRecoveryKind.Skipped)]
+    [InlineData(VoiceReconcileOutcome.WouldAct, VoiceFollowUpRecoveryKind.WouldRoute)]
+    public void RecoveryKind_MapsEveryReconcilerOutcome(VoiceReconcileOutcome outcome, VoiceFollowUpRecoveryKind expected) =>
+        Assert.Equal(expected, VoiceFollowUpRecoveryService.Classify(outcome));
 
     // ---- routing diagnostics --------------------------------------------------------------------------------------------------------
 

@@ -36,6 +36,15 @@ public sealed class AssignedToDisplayAndOwnerNameTests : IDisposable
         Assert.True(AiVirtualAgentRule.IsActive(Evidence(status), Now));
 
     [Fact]
+    public void PendingHumanAssignment_WinsOverTheAiLabel_OnlyForAnActiveUnownedTicket()
+    {
+        Assert.Equal("Pending Human Assignment", TicketDisplay.AssignedToLabel(null, null, 1, "CC", isActive: true, isAiVirtualAgent: true, isClosed: false, isPendingHumanAssignment: true));
+        Assert.Equal(string.Empty, TicketDisplay.AssignedToLabel(null, null, 1, "CC", isActive: false, isAiVirtualAgent: false, isClosed: true, isPendingHumanAssignment: true));
+        Assert.Equal("Agent A", TicketDisplay.AssignedToLabel(Guid.NewGuid(), "Agent A", 1, "CC", isPendingHumanAssignment: true));
+        Assert.Equal("AI (virtual agent)", TicketDisplay.AssignedToLabel(null, null, 1, "CC", isActive: true, isAiVirtualAgent: true, isPendingHumanAssignment: false));
+    }
+
+    [Fact]
     public void ExactlySixHoursOfSilence_StillCounts_ButMoreDoesNot()
     {
         Assert.True(AiVirtualAgentRule.IsActive(Evidence(silent: TimeSpan.FromHours(6)), Now));

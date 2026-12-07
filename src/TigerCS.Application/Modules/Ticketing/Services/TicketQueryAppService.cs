@@ -156,12 +156,13 @@ public sealed class TicketQueryAppService(
         Guid? Historical(Ticket t) => t.TicketStatus != TicketStatus.Closed ? null : lastAssigned.TryGetValue(t.TicketId, out var e) ? e : t.AiAgentOwnerEmployeeId;
 
         var names = await ResolveOwnerNamesAsync(tickets.Select(t => t.CurrentOwnerEmployeeId).Concat(tickets.Select(Historical)), cancellationToken);
-        var aiTicketIds = await ResolveAiVirtualAgentTicketIdsAsync(tickets, cancellationToken);
+        var (aiTicketIds, pendingHumanIds) = await ResolveAiAndPendingHumanTicketIdsAsync(tickets, cancellationToken);
         return tickets
             .Select(t => ToSummaryDto(t) with
             {
                 CurrentOwnerName = t.CurrentOwnerEmployeeId is { } id ? names.GetValueOrDefault(id) : null,
                 IsAiVirtualAgent = aiTicketIds.Contains(t.TicketId),
+                IsPendingHumanAssignment = pendingHumanIds.Contains(t.TicketId),
                 LastResponsibleEmployeeId = Historical(t),
                 LastResponsibleName = Historical(t) is { } historical ? names.GetValueOrDefault(historical) : null
             })
@@ -189,28 +190,49 @@ public sealed class TicketQueryAppService(
         return names;
     }
 
-    private async Task<HashSet<long>> ResolveAiVirtualAgentTicketIdsAsync(IEnumerable<Ticket> tickets, CancellationToken cancellationToken)
+    /// <summary>
+    /// Which unowned active tickets are really served by the AI virtual agent, and which are PENDING HUMAN ASSIGNMENT: the AI conversation ended (or a person was
+    /// requested) without resolution, so the ticket waits in the Call Center queue for a person. A flagged ticket is never shown as active AI even though the AI
+    /// Agent stays recorded as owner for history. Display only - nothing is assigned or changed.
+    /// </summary>
+    private async Task<(HashSet<long> Ai, HashSet<long> PendingHuman)> ResolveAiAndPendingHumanTicketIdsAsync(IEnumerable<Ticket> tickets, CancellationToken cancellationToken)
     {
         if (unassignedWorkRepository is null)
         {
-            return [];
+            return ([], []);
         }
 
         var active = tickets.Where(t => t.CurrentOwnerEmployeeId is null && (t.TicketStatus is TicketStatus.Open or TicketStatus.InProgress)).ToList();
-
-        // A ticket the AI Agent actually owns IS the virtual agent's - no inference, no staleness window. Tickets from before AI ownership was
-        // persisted (no owner stored) keep the evidence-based rule below.
-        var owned = active.Where(t => t.AiAgentOwnerEmployeeId is not null).Select(t => t.TicketId).ToHashSet();
-        var candidates = active.Where(t => t.AiAgentOwnerEmployeeId is null).Select(t => t.TicketId).ToList();
-        if (candidates.Count == 0)
+        if (active.Count == 0)
         {
-            return owned;
+            return ([], []);
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var evidence = await unassignedWorkRepository.ListEvidenceAsync(candidates, cancellationToken);
-        owned.UnionWith(evidence.Where(e => AiVirtualAgentRule.IsActive(e, now)).Select(e => e.TicketId));
-        return owned;
+        var evidence = (await unassignedWorkRepository.ListEvidenceAsync([.. active.Select(t => t.TicketId)], cancellationToken)).ToDictionary(e => e.TicketId);
+
+        var pending = evidence.Values
+            .Where(e => e.RequiresHumanFollowUp && !e.HumanAnswered && e.AnsweringEmployeeId is null && !e.OpenHandoff)
+            .Select(e => e.TicketId).ToHashSet();
+
+        // A ticket the AI Agent actually owns IS the virtual agent's - unless it needs a person (pending human assignment). Tickets from before AI ownership was
+        // persisted (no owner stored) keep the evidence-based rule.
+        var ai = new HashSet<long>();
+        foreach (var t in active)
+        {
+            if (pending.Contains(t.TicketId))
+            {
+                continue;
+            }
+
+            if (t.AiAgentOwnerEmployeeId is not null
+                || (evidence.TryGetValue(t.TicketId, out var e) && AiVirtualAgentRule.IsActive(e, now)))
+            {
+                ai.Add(t.TicketId);
+            }
+        }
+
+        return (ai, pending);
     }
 
     public async Task<TicketQueryResultDto<TicketDetailDto>> GetDetailAsync(
@@ -276,7 +298,8 @@ public sealed class TicketQueryAppService(
         detail = detail with
         {
             CurrentOwnerName = ticket.CurrentOwnerEmployeeId is { } ownerId ? ownerNames.GetValueOrDefault(ownerId) : null,
-            IsAiVirtualAgent = (await ResolveAiVirtualAgentTicketIdsAsync([ticket], cancellationToken)).Contains(ticket.TicketId),
+            IsAiVirtualAgent = (await ResolveAiAndPendingHumanTicketIdsAsync([ticket], cancellationToken)).Ai.Contains(ticket.TicketId),
+            IsPendingHumanAssignment = (await ResolveAiAndPendingHumanTicketIdsAsync([ticket], cancellationToken)).PendingHuman.Contains(ticket.TicketId),
             CanCorrectClassification = ticket.TicketStatus != TicketStatus.Closed
                 && accessLevel == TicketAccessLevel.Full
                 && ticket.CurrentOwnerEmployeeId == callerEmployeeId

@@ -81,6 +81,7 @@ public sealed record TicketListRequestDto(
 /// <param name="IsAiVirtualAgent">Display only: the ticket is unowned and its Genesys conversation is still live AI with activity inside the last 6 hours (<c>AiVirtualAgentRule</c>). Not an assignment.</param>
 /// <param name="LastResponsibleEmployeeId">Closed tickets only: the employee on the last assignment, else the AI Agent that owned it - history, never an assignment.</param>
 /// <param name="LastResponsibleName">That employee's display name.</param>
+/// <param name="IsPendingHumanAssignment">Display only: the AI conversation ended without resolution and the ticket needs a person but none owns it yet (queued in the Call Center). Shown as "Pending Human Assignment" - never as active AI. The AI Agent stays on the history; nothing is assigned or changed by this flag.</param>
 public sealed record TicketSummaryDto(
     long TicketId,
     string TicketNumber,
@@ -95,7 +96,8 @@ public sealed record TicketSummaryDto(
     string? CurrentOwnerName = null,
     bool IsAiVirtualAgent = false,
     Guid? LastResponsibleEmployeeId = null,
-    string? LastResponsibleName = null);
+    string? LastResponsibleName = null,
+    bool IsPendingHumanAssignment = false);
 
 /// <summary>One page of the ticket queue.</summary>
 /// <param name="Items">This page's tickets.</param>
@@ -182,6 +184,7 @@ public sealed record TicketListResultDto(IReadOnlyList<TicketSummaryDto> Items, 
 /// <param name="LastResponsibleEmployeeId">Closed tickets only (every channel): the employee on the ticket's last assignment, else the AI Agent that owned it. Display / reporting only - a closed ticket has no owner and this creates no assignment and changes nothing.</param>
 /// <param name="LastResponsibleName">That employee's display name.</param>
 /// <param name="IsAiVirtualAgent">Display only: unowned, Open/In Progress, Genesys conversation still live AI with activity in the last 6 hours. Not an assignment.</param>
+/// <param name="IsPendingHumanAssignment">Display only: the AI conversation ended without resolution and the ticket needs a person but none owns it yet (Call Center queue). Shown as "Pending Human Assignment"; the AI Agent stays in the history. Not an assignment.</param>
 public sealed record TicketDetailDto(
     long TicketId,
     string TicketNumber,
@@ -243,6 +246,7 @@ public sealed record TicketDetailDto(
     bool CanAssignInCollections = false,
     string? CurrentOwnerName = null,
     bool IsAiVirtualAgent = false,
+    bool IsPendingHumanAssignment = false,
     bool ViewerCanTransferAnyTicket = false,
     Guid? LastResponsibleEmployeeId = null,
     string? LastResponsibleName = null,
