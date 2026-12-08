@@ -160,7 +160,7 @@ public sealed class ReceivablesModel(CollectionsApiClient api) : PageModel
                 }
             }
         }
-        var bytes = ReceivablesWorkbook.Write(units);
+        var bytes = ReceivablesWorkbook.Write(ReceivablesWorkbook.InterleaveByMobile(units));   // export ordering only: the page itself keeps its order
         Response.Headers.CacheControl = "no-store";
         return File(bytes, ReceivablesWorkbook.ContentType, ExportFileName());
     }
