@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using TigerCS.Domain.Modules.Collections;
 
 namespace TigerCS.Web.Pages.Collections;
 
@@ -23,6 +24,41 @@ public static class ReceivablesWorkbook
 
     /// <summary>The page shows a dash for a missing mobile / email; a spreadsheet cell stays empty instead.</summary>
     public static string Cell(string? value) => string.IsNullOrWhiteSpace(value) || value.Trim() == "—" ? "" : value.Trim();
+
+    /// <summary>
+    /// Export ordering only (the page keeps its own order): interleaves the units across mobile numbers so rows sharing a number are not consecutive. Units are grouped by normalized mobile and dealt out
+    /// round-robin, the group with the most units left first (ties: the group whose next unit comes first in the page order), never the number just written while another is available. That avoids
+    /// consecutive rows with the same number whenever it is possible at all. Nothing is removed, merged or changed: the result is a permutation of the input, and units of one number keep their relative order.
+    /// A unit without a usable mobile is never grouped with another.
+    /// </summary>
+    public static IReadOnlyList<ReceivablesModel.UnitLine> InterleaveByMobile(IReadOnlyList<ReceivablesModel.UnitLine> units)
+    {
+        var groups = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
+        for (var i = 0; i < units.Count; i++)
+        {
+            var phone = CollectionsContactNormalizer.NormalizePhone(Cell(units[i].Phone));
+            var key = phone.Length > 0 ? "p:" + phone : "u:" + i;
+            if (!groups.TryGetValue(key, out var queue)) groups[key] = queue = new Queue<int>();
+            queue.Enqueue(i);
+        }
+        if (groups.Count == units.Count || groups.Count <= 1) return units;   // nothing shares a number (or everything does): nothing to interleave
+
+        var pending = new PriorityQueue<Queue<int>, (int Remaining, int Next)>();
+        foreach (var queue in groups.Values) pending.Enqueue(queue, (-queue.Count, queue.Peek()));
+        var ordered = new List<ReceivablesModel.UnitLine>(units.Count);
+        Queue<int>? last = null;
+        while (pending.Count > 0)
+        {
+            var group = pending.Dequeue();
+            Queue<int>? held = null;
+            if (ReferenceEquals(group, last) && pending.Count > 0) { held = group; group = pending.Dequeue(); }
+            ordered.Add(units[group.Dequeue()]);
+            last = group;
+            if (group.Count > 0) pending.Enqueue(group, (-group.Count, group.Peek()));
+            if (held is not null) pending.Enqueue(held, (-held.Count, held.Peek()));
+        }
+        return ordered;
+    }
 
     public static byte[] Write(IReadOnlyList<ReceivablesModel.UnitLine> units)
     {
