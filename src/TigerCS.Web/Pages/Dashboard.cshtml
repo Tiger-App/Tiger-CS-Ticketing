@@ -81,7 +81,7 @@
         .Count(v => v is not null && !(v is string str && string.IsNullOrWhiteSpace(str)));
 }
 
-<div class="page dashboard-workspace">
+<div class="page dashboard-workspace dashboard-compact">
     @{ var hf = Model.Overview?.Filters; }
     <div class="page-header dash-head">
         <div class="dash-head__title">
@@ -171,6 +171,9 @@
         @* ---- Closed in Selected Period: one total, then two compact groups (Ticket Reviews / Closed By); each count keeps its drill-down. ---- *@
         @if (Model.Closure is { } closure)
         {
+        // Share of the section's own total, display only: Human Agent and AI Agent are shown against Total Closed exactly as the counts arrive.
+        string SharePct(string value) => closure.Total > 0 && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)
+            ? (n * 100.0 / closure.Total).ToString("0.0", CultureInfo.InvariantCulture) + "%" : "";
         <section class="dash-closure" aria-labelledby="closureHeading">
             <h2 class="dash-closure__heading" id="closureHeading" data-closure-total><span class="dash-closure__count">@closure.CountText</span> <span class="dash-closure__heading-text">@closure.TitleText</span></h2>
             <div class="dash-closure__groups">
@@ -188,8 +191,8 @@
                                         <span class="dash-closure__label">@row.Label</span>
                                         @if (row.Rating is not null)
                                         {
-                                            var scoreTag = row.Href is null ? "span" : "a";
-                                            <@scoreTag class="dash-closure__link dash-closure__link--score" href="@row.Href" data-reviewed-modal="@row.ModalHref" data-stat="review-score">
+                                            @* A rating only exists together with its drill-down href (see BuildClosureSummary), so this is always a link. *@
+                                            <a class="dash-closure__link dash-closure__link--score" href="@row.Href" data-reviewed-modal="@row.ModalHref" data-stat="review-score">
                                             <span class="dash-stars" role="img" aria-label="@row.StarsLabel" data-rating="@row.Rating.Value.ToString("0.0", CultureInfo.InvariantCulture)">
                                                 @for (var star = 0; star < ClosureRow.StarCount; star++)
                                                 {
@@ -205,7 +208,7 @@
                                                 }
                                             </span>
                                             <strong class="dash-closure__score">@row.Value</strong>
-                                            </@scoreTag>
+                                            </a>
                                         }
                                         else
                                         {
@@ -225,12 +228,12 @@
                                             }
                                             else
                                             {
-                                                <a class="dash-closure__link" href="@row.Href"><span class="dash-closure__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ClosureIcon(row.Key))</svg></span><strong class="dash-closure__value">@row.Value</strong><span class="dash-closure__label">@row.Label</span></a>
+                                                <a class="dash-closure__link" href="@row.Href"><span class="dash-closure__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ClosureIcon(row.Key))</svg></span><strong class="dash-closure__value">@row.Value</strong><span class="dash-closure__label">@row.Label</span>@if (group.Title == "Closed By"){<span class="dash-closure__pct">@SharePct(row.Value)</span>}</a>
                                             }
                                         }
                                         else
                                         {
-                                            <span class="dash-closure__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ClosureIcon(row.Key))</svg></span><strong class="dash-closure__value">@row.Value</strong><span class="dash-closure__label">@row.Label</span>
+                                            <span class="dash-closure__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ClosureIcon(row.Key))</svg></span><strong class="dash-closure__value">@row.Value</strong><span class="dash-closure__label">@row.Label</span>@if (group.Title == "Closed By"){<span class="dash-closure__pct">@SharePct(row.Value)</span>}
                                         }
                                     </li>
                                 }

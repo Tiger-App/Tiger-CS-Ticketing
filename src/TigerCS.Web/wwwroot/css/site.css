@@ -4045,3 +4045,104 @@ a.mgmt-score__link:focus-visible { outline: 2px solid var(--color-accent-ink); o
   .mgmt-unclassified__text { flex: 1 1 calc(100% - 40px); }
   .mgmt-unclassified__action { margin-left: 32px; }
 }
+
+/* ---- Dashboard (operational) compact redesign ----
+   Scoped to .dashboard-compact so the Management Dashboard company page, which shares the same partials and .dashboard-workspace rules, is untouched.
+   White cards with a subtle border and no shadow on a neutral page; one KPI row; a one-row, three-column Closed section; equal-height Status / Channel. */
+.dashboard-compact {
+  --dash-gap: 10px;
+  --dash-radius: 8px;
+  --dash-shadow: none;
+  --dash-shadow-hover: 0 1px 4px rgba(16, 24, 40, 0.08);
+}
+.dashboard-compact .dash-head { margin-bottom: var(--dash-gap); }
+.dashboard-compact .dash-head .btn,
+.dashboard-compact .dash-hero .btn { height: 32px; border-color: var(--dash-border); box-shadow: none; }
+.dashboard-compact .dash-head .btn-gold { border-color: var(--color-gold); }
+.dashboard-compact .dash-head .btn-gold:hover { border-color: var(--color-gold-dark); }
+.dashboard-compact .dash-head .btn:hover,
+.dashboard-compact .dash-hero .btn:hover { border-color: var(--color-border-strong, #CBD0D8); }
+.dashboard-compact .dash-range { height: 32px; border: 1px solid var(--dash-border); }
+.dashboard-compact .dash-range .field-input { height: 26px; width: 120px; }
+.dashboard-compact .dash-range .btn-sm { height: 24px; border: 0; }
+.dashboard-compact .dash-hero { margin-bottom: var(--dash-gap); }
+.dashboard-compact .workspace-search__form svg { width: 32px; height: 32px; padding: 8px; }
+.dashboard-compact .workspace-search__input { height: 32px; border-color: var(--dash-border); }
+.dashboard-compact .dash-shortcut { height: 32px; }
+.dashboard-compact .dash-shortcut__icon { width: 26px; height: 26px; }
+
+.dashboard-compact .dash-kpi-panel { gap: var(--dash-gap); margin-bottom: var(--dash-gap); }
+.dashboard-compact .dash-kpi-panel .kpi-card { min-height: 64px; padding: 10px 12px; gap: 10px; border: 1px solid var(--dash-border); align-items: center; }
+.dashboard-compact .dash-kpi-panel .kpi-card strong { font-size: 22px; line-height: 1.1; }
+.dashboard-compact .dash-kpi-panel .kpi-card__icon { width: 34px; height: 34px; }
+.dashboard-compact .dash-kpi-panel a.kpi-card:hover { border-color: color-mix(in srgb, var(--kc, #6B7280) 45%, #fff); }
+.dashboard-compact .dash-kpi-panel .kpi-card--critical { border-color: color-mix(in srgb, #DC4C45 35%, #fff); background: color-mix(in srgb, #DC4C45 3%, #fff); }
+.dashboard-compact .dash-kpi-panel .kpi-card--critical span { color: #B42318; }
+
+/* Tickets Closed: one horizontal card, three columns split by hairlines (Total | Ticket Reviews | Closed By). */
+.dashboard-compact .dash-closure { display: grid; grid-template-columns: minmax(190px, .8fr) minmax(0, 1.3fr) minmax(0, 1.3fr); align-items: stretch; margin: 0; padding: 0; border: 1px solid var(--dash-border); }
+.dashboard-compact .dash-closure__heading { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; margin: 0; padding: 18px 20px; }
+.dashboard-compact .dash-closure__count { font-size: 40px; line-height: 1; }
+.dashboard-compact .dash-closure__heading-text { font-size: var(--text-xs); font-weight: var(--weight-strong); line-height: 1.3; }
+.dashboard-compact .dash-closure__groups { display: contents; }
+.dashboard-compact .dash-closure__heading { grid-column: 1; grid-row: 1; }
+.dashboard-compact .dash-closure__group:nth-child(1) { grid-column: 2; grid-row: 1; }
+.dashboard-compact .dash-closure__group:nth-child(2) { grid-column: 3; grid-row: 1; }
+.dashboard-compact .dash-closure__group { display: flex; flex-direction: column; justify-content: center; padding: 18px 20px; border-left: 1px solid var(--dash-border); }
+.dashboard-compact .dash-closure__title { margin: 0 0 8px; }
+.dashboard-compact .dash-closure__rows { gap: 8px 28px; }
+.dashboard-compact .dash-closure__row--score { gap: 8px; padding-top: 6px; border-top: 1px solid var(--dash-track); }
+.dashboard-compact .dash-closure__row--score .dash-closure__label { font-size: var(--text-xs); color: var(--color-text-secondary); }
+.dashboard-compact .dash-closure__link { padding: 2px 6px; margin: -2px -6px; }
+.dashboard-compact .dash-closure__link--score { margin: -2px -6px; }
+.dashboard-compact .dash-closure__pct { font-size: var(--text-xs); font-variant-numeric: tabular-nums; font-weight: var(--weight-strong); color: var(--color-text-secondary); }
+.dashboard-compact .dash-closure__label { white-space: nowrap; }
+.dashboard-compact .dash-stars__star { width: 16px; height: 16px; }
+
+/* Filters: a slim, collapsed-by-default toggle; opened, the fields share one wrapping row. */
+.dashboard-compact .filter-disclosure { margin-bottom: var(--dash-gap); }
+.dashboard-compact .filter-disclosure > summary { height: 30px; border: 1px solid var(--dash-border); box-shadow: none; }
+.dashboard-compact .filter-bar { gap: 8px 10px; padding: 10px 12px; border: 1px solid var(--dash-border); box-shadow: none; }
+.dashboard-compact .dash-filters .field-group { flex: 1 1 150px; min-width: 0; }
+.dashboard-compact .dash-filters .field-select,
+.dashboard-compact .dash-filters .field-input { width: 100%; min-width: 0; height: 32px; }
+.dashboard-compact .dash-filters .filter-bar__submit { flex: none; align-self: flex-end; }
+
+/* Cards: subtle border instead of shadow; breakdown rows share heights. */
+.dashboard-compact .dash-grid { align-items: stretch; }
+.dashboard-compact .panel { border: 1px solid var(--dash-border); }
+.dashboard-compact .panel__header { padding: 10px 14px 6px; }
+.dashboard-compact .panel__icon { width: 30px; height: 30px; border-radius: 8px; }
+.dashboard-compact .panel__icon svg { width: 16px; height: 16px; }
+.dashboard-compact .panel__lead { gap: 10px; }
+
+/* Status + Volume by Channel: side by side, equal heights, aligned two-column legends. */
+.dashboard-compact .dash-side { align-items: stretch; }
+.dashboard-compact .dash-card--summary { display: flex; flex-direction: column; }
+.dashboard-compact .dash-card--summary .summary-bar { flex: none; margin: 0 14px; }
+.dashboard-compact .dash-card--summary .summary-legend,
+.dashboard-compact .dash-card--summary .channel-legend { flex: 1 1 auto; align-content: start; }
+.dashboard-compact .summary-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; padding: 8px 14px 12px; }
+.dashboard-compact .summary-legend__row { grid-template-columns: 8px minmax(0, 1fr) 3.2em 3.6em; padding: 4px 0; }
+.dashboard-compact .channel-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; padding: 6px 8px 10px; }
+.dashboard-compact .channel-legend__row { padding: 5px 6px; gap: 8px; }
+.dashboard-compact .channel-icon { width: 28px; height: 28px; }
+.dashboard-compact .channel-legend__text { flex: 1 1 auto; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px; }
+.dashboard-compact .channel-legend__label { min-width: 0; }
+.dashboard-compact .channel-legend__figures { white-space: nowrap; text-align: right; }
+
+@media (max-width: 1100px) {
+  .dashboard-compact .dash-closure { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dashboard-compact .dash-closure__heading { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--dash-border); }
+  .dashboard-compact .dash-closure__heading { grid-row: 1; }
+  .dashboard-compact .dash-closure__group { border-left: 0; padding: 12px 16px; }
+  .dashboard-compact .dash-closure__group:nth-child(1) { grid-column: 1; grid-row: 2; }
+  .dashboard-compact .dash-closure__group:nth-child(2) { grid-column: 2; grid-row: 2; border-left: 1px solid var(--dash-border); }
+}
+@media (max-width: 720px) {
+  .dashboard-compact .dash-closure { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-compact .dash-closure__group:nth-child(1),
+  .dashboard-compact .dash-closure__group:nth-child(2) { grid-column: 1; grid-row: auto; border-left: 0; border-top: 1px solid var(--dash-border); }
+  .dashboard-compact .summary-legend,
+  .dashboard-compact .channel-legend { grid-template-columns: minmax(0, 1fr); }
+}
