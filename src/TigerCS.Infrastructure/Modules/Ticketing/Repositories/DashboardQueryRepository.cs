@@ -65,7 +65,8 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
             await closureScope.InClosureCategory(dbContext, TicketClosureCategory.NotReviewed, testReviews).CountAsync(cancellationToken),
             await closureScope.InClosureCategory(dbContext, TicketClosureCategory.ClosedByAi, testReviews).CountAsync(cancellationToken),
             await closureScope.InClosureCategory(dbContext, TicketClosureCategory.ClosedByAgent, testReviews).CountAsync(cancellationToken),
-            averageRating);
+            averageRating,
+            await closureScope.InClosureCategory(dbContext, TicketClosureCategory.ClosedBySystem, testReviews).CountAsync(cancellationToken));
 
         // ---- Volume breakdowns (date range) ----
         var statusCounts = await volume

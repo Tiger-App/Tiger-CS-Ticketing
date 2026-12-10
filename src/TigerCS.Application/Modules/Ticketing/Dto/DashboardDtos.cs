@@ -243,6 +243,7 @@ public sealed record DashboardAppliedFiltersDto(
 /// <param name="ClosedByAiTickets">Distinct Closed tickets whose latest closure was audited as <c>AutoCloseByAi</c>. Same range (latest closure date).</param>
 /// <param name="ReviewsAreTestMode">True while customer notifications run in test mode: Reviewed / Not Reviewed then evaluate Test-mode reviews (so UAT can validate them); production satisfaction statistics never include those.</param>
 /// <param name="AverageReviewRating">Mean customer rating (1-5 scale, one decimal) over exactly the <c>ReviewedTickets</c>; null when there are none.</param>
+/// <param name="ClosedBySystemTickets">"System / Other": Distinct Closed tickets that are neither <c>ClosedByAiTickets</c> nor <c>ClosedByAgentTickets</c> (inactivity, document delivery, AI-only timeout, unattributed Queueing System closures, no closing audit entry). Same range; ClosedByAgent + ClosedByAi + ClosedBySystem = Reviewed + NotReviewed.</param>
 /// <param name="ClosedByAgentTickets">Distinct Closed tickets whose latest closure was audited as <c>Close</c> (a person). Same range (latest closure date).</param>
 public sealed record DashboardKpisDto(
     int OpenTickets,
@@ -259,7 +260,8 @@ public sealed record DashboardKpisDto(
     int ClosedByAiTickets = 0,
     int ClosedByAgentTickets = 0,
     bool ReviewsAreTestMode = false,
-    double? AverageReviewRating = null);
+    double? AverageReviewRating = null,
+    int ClosedBySystemTickets = 0);
 
 /// <summary>One bar row of a breakdown widget.</summary>
 /// <param name="Key">The dimension value the drill-down filters on (a channel/request type/department/priority id, a status name, or an age bucket name); null when the value is not recorded on the ticket, in which case the row is informational and not a drill-down.</param>
