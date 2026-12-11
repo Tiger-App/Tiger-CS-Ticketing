@@ -138,11 +138,10 @@ public sealed record DashboardOverviewSnapshot(
 /// The four closure KPIs (see <see cref="TicketClosureCategory"/>): distinct
 /// Closed tickets in scope whose latest closure falls within the query's date range.
 /// Reviewed + NotReviewed is every such closed ticket; ClosedByAi +
-/// ClosedByAgent is at most that, because inactivity and document-delivery
-/// closures are neither.
+/// ClosedByAgent + ClosedBySystem ("System / Other", the complement) is the same set.
 /// </summary>
 /// <remarks><c>AverageReviewRating</c> is the mean 1-5 rating over exactly the Reviewed tickets (one review per ticket - the current cycle's, of the notification mode's kind); null when none.</remarks>
-public sealed record DashboardClosureCounts(int Reviewed, int NotReviewed, int ClosedByAi, int ClosedByAgent, double? AverageReviewRating = null);
+public sealed record DashboardClosureCounts(int Reviewed, int NotReviewed, int ClosedByAi, int ClosedByAgent, double? AverageReviewRating = null, int ClosedBySystem = 0);
 
 /// <summary>A filter option: the id the filter sends back and the label the picker shows. <see cref="GroupId"/> groups request types under their department.</summary>
 public sealed record DashboardOptionRow<TKey>(TKey Id, string Label, int? GroupId = null, bool IsActive = true);
