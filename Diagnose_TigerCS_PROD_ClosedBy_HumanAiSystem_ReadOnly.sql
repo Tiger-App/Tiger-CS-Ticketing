@@ -22,7 +22,10 @@
    1  Reconciliation: Total closed, Human, AI, System / Other and the difference (must be 0).
    2  System / Other broken down by actual closure reason (action, and for the queueing system whether an employee was named), with share.
    3  Sample of up to 50 System / Other tickets per reason, for inspection.
-   4  Cross-check against the Status card: Closed tickets CREATED in the period vs closed IN the period, and the overlap.
+   3b EVERY closed ticket with no closing audit row at all (not a sample), with how many other audit rows it has and its last audit action.
+ 4  Cross-check against the Status card: Closed tickets CREATED in the period vs closed IN the period, and the overlap.
+ 5  Performance guard: AuditEntries row count and whether an (EntityType, EntityId, ...) index exists. The Human / AI / System-Other counts look up each
+    closed ticket's audit rows; without that index (Optional_TigerCS_PROD_AuditEntries_EntityIndex.sql) each lookup scans the table.
 ================================================================================
 */
 SET NOCOUNT ON;
@@ -110,6 +113,14 @@ FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY Reason ORDER BY LatestClosedAtUt
 WHERE rn <= 50
 ORDER BY Reason, LatestClosedAtUtc DESC;
 
+-- 3b. Closed tickets with NO closing audit row (all of them): these cannot be attributed to a person or the AI by any rule.
+SELECT c.TicketNumber, c.CurrentDepartmentId, c.CreatedAtUtc, c.LatestClosedAtUtc,
+       OtherAuditRowsOnTicket = (SELECT COUNT(*) FROM dbo.AuditEntries ae WHERE ae.EntityType = N'Ticket' AND ae.EntityId = CAST(c.TicketId AS nvarchar(100))),
+       LastAuditAction = (SELECT TOP (1) ae.Action FROM dbo.AuditEntries ae WHERE ae.EntityType = N'Ticket' AND ae.EntityId = CAST(c.TicketId AS nvarchar(100)) ORDER BY ae.AuditEntryId DESC)
+FROM   #Classified c
+WHERE  c.Reason = N'NO_CLOSING_AUDIT_ROW'
+ORDER BY c.LatestClosedAtUtc DESC;
+
 -- 4. Status card vs closure card: the Status card counts tickets CREATED in the period (grouped by current status);
 --    Total Closed counts tickets CLOSED in the period whatever their creation date.
 SELECT
@@ -119,5 +130,15 @@ SELECT
     ClosedInPeriod           = (SELECT COUNT(*) FROM #ClosedInPeriod),                                       -- Total Closed
     ClosedInPeriodCreatedEarlier = (SELECT COUNT(*) FROM #ClosedInPeriod WHERE CreatedAtUtc < @StartUtc),
     ClosedInPeriodCreatedInPeriod = (SELECT COUNT(*) FROM #ClosedInPeriod WHERE CreatedAtUtc >= @StartUtc AND CreatedAtUtc < @EndUtc);
+
+-- 5. Index / size check for the closure counts' audit lookups.
+SELECT AuditEntryRows = (SELECT COUNT_BIG(*) FROM dbo.AuditEntries),
+       HasEntityIndex = CASE WHEN EXISTS (
+            SELECT 1 FROM sys.indexes i
+            JOIN sys.index_columns ic1 ON ic1.object_id = i.object_id AND ic1.index_id = i.index_id AND ic1.key_ordinal = 1
+            JOIN sys.columns c1 ON c1.object_id = ic1.object_id AND c1.column_id = ic1.column_id AND c1.name = N'EntityType'
+            JOIN sys.index_columns ic2 ON ic2.object_id = i.object_id AND ic2.index_id = i.index_id AND ic2.key_ordinal = 2
+            JOIN sys.columns c2 ON c2.object_id = ic2.object_id AND c2.column_id = ic2.column_id AND c2.name = N'EntityId'
+            WHERE i.object_id = OBJECT_ID(N'dbo.AuditEntries')) THEN N'YES' ELSE N'NO - see Optional_TigerCS_PROD_AuditEntries_EntityIndex.sql' END;
 
 DROP TABLE #Classified; DROP TABLE #LatestClosure; DROP TABLE #ClosedInPeriod;
