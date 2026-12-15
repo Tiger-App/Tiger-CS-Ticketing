@@ -441,7 +441,10 @@ public enum TicketMutationOutcome
     DefaultClassificationNotConfigured,
 
     /// <summary>Assign: the chosen employee already owns the ticket, so there is nothing to reassign. Appended last so no existing outcome changes its numeric value.</summary>
-    AlreadyAssignedToEmployee
+    AlreadyAssignedToEmployee,
+
+    /// <summary>Assign / Transfer / Reassign: the chosen employee is a service or integration account (Genesys, Collections integration, the Queueing System), which never owns a ticket. Appended last so no existing outcome changes its numeric value.</summary>
+    EmployeeNotAssignable
 }
 
 public sealed record TicketMutationResult(TicketMutationOutcome Outcome, TicketDetailDto? Response = null)

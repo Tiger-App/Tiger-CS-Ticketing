@@ -18,10 +18,16 @@ public sealed class UsersApiClient(HttpClient httpClient, ILogger<UsersApiClient
     /// for one specific employee id.
     /// </summary>
     public Task<ApiResult<PagedResultDto<DepartmentUserDto>>> GetDepartmentUsersAsync(
-        int departmentId, int page, int pageSize, CancellationToken cancellationToken)
+        int departmentId, int page, int pageSize, CancellationToken cancellationToken, bool assignableOnly = false)
     {
         var query = HttpUtility.ParseQueryString(string.Empty);
         query["activeOnly"] = "true";
+        if (assignableOnly)
+        {
+            // An assignment dropdown never offers a service / integration account (the Api enforces the same rule on every assignment).
+            query["assignableOnly"] = "true";
+        }
+
         query["page"] = page.ToString();
         query["pageSize"] = pageSize.ToString();
 

@@ -1296,6 +1296,12 @@ public class TicketsController(
             detail: "The assignee is not an active member of the ticket's resulting department (its current department for Assign; the target department for a transfer with assignToEmployeeId).",
             statusCode: StatusCodes.Status422UnprocessableEntity),
 
+        TicketMutationOutcome.EmployeeNotAssignable => Problem(
+            type: "https://tigercs.internal/problems/employee-not-assignable",
+            title: "Employee cannot be assigned tickets",
+            detail: "The chosen account is a service / integration account (for example the Queueing System or Genesys integration user). It authenticates integrations and is never a ticket owner. Choose a team member.",
+            statusCode: StatusCodes.Status422UnprocessableEntity),
+
         TicketMutationOutcome.AssignmentTargetRequired => Problem(
             type: "https://tigercs.internal/problems/assignment-target-required",
             title: "Choose an employee or another department",

@@ -52,7 +52,8 @@ public sealed class CollectionsTicketRoutingService(
     ITicketAssignmentHistoryRepository history,
     IAuditEntryWriter auditWriter,
     CollectionsOptions options,
-    IOutboxWriter? outboxWriter = null)
+    IOutboxWriter? outboxWriter = null,
+    TigerCS.Application.Authorization.IServiceIdentityRegistry? serviceIdentities = null)
 {
     private readonly TicketNotificationEvents? _notificationEvents = TicketNotificationEvents.CreateOrNull(outboxWriter, auditWriter);
 
@@ -86,6 +87,11 @@ public sealed class CollectionsTicketRoutingService(
         if (row is null)
             return await LeftInQueueAsync(ticket, CollectionsRoutingOutcome.NoActiveAssignment,
                 $"Tower {tower.TowerCode} has no active collector for {year}-{month:00}.", fromCallCenter, nowUtc, correlationId, cancellationToken);
+
+        // A service / integration account is never a collector, whatever the monthly mapping says: the ticket waits in the Collections queue.
+        if (serviceIdentities?.IsAssignmentExcluded(row.EmployeeId) == true)
+            return await LeftInQueueAsync(ticket, CollectionsRoutingOutcome.CollectorUnavailable,
+                $"The collector of tower {tower.TowerCode} for {year}-{month:00} is a service account, which is never assigned tickets.", fromCallCenter, nowUtc, correlationId, cancellationToken);
 
         if (!await team.IsActiveMemberAsync(row.EmployeeId, ticket.CurrentDepartmentId, cancellationToken))
             return await LeftInQueueAsync(ticket, CollectionsRoutingOutcome.CollectorUnavailable,

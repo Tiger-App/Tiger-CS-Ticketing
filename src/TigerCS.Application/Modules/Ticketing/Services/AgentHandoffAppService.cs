@@ -48,7 +48,8 @@ public sealed class AgentHandoffAppService(
     TimeProvider timeProvider,
     ITicketNoteRepository? ticketNoteRepository = null,
     IOutboxWriter? outboxWriter = null,
-    ITicketInteractionHandlerRepository? handlerRepository = null)
+    ITicketInteractionHandlerRepository? handlerRepository = null,
+    TigerCS.Application.Authorization.IServiceIdentityRegistry? serviceIdentities = null)
 {
     private readonly TicketNotificationEvents? _notificationEvents = TicketNotificationEvents.CreateOrNull(outboxWriter, auditWriter);
 
@@ -162,6 +163,12 @@ public sealed class AgentHandoffAppService(
         if (handoff is null)
         {
             return AgentHandoffResult.Failure(AgentHandoffOutcome.NotFound);
+        }
+
+        // Accepting makes the caller the ticket's owner; a service / integration account is never an owner.
+        if (serviceIdentities?.IsAssignmentExcluded(callerEmployeeId) == true)
+        {
+            return AgentHandoffResult.Failure(AgentHandoffOutcome.Forbidden);
         }
 
         // Same authority as every other action on this work list: ordinary

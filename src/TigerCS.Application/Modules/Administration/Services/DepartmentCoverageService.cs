@@ -100,7 +100,7 @@ public sealed class DepartmentCoverageService(
 
     private async Task<bool> IsAssignableAsync(Guid employeeId, bool callCenter, CancellationToken cancellationToken)
     {
-        if (serviceIdentities?.IsServiceIdentity(employeeId) == true)
+        if (serviceIdentities?.IsAssignmentExcluded(employeeId) == true)
         {
             return false;
         }

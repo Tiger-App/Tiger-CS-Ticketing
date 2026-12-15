@@ -224,6 +224,13 @@ public sealed class TicketAssignmentAppService(
             return TicketMutationResult.Failure(TicketMutationOutcome.TransferReasonRequired);
         }
 
+        // A service / integration account (the Queueing System, Genesys, Collections integration) is never a ticket owner: refused here, in the
+        // backend, whoever calls (UI, API, another service) and before any write, so a ticket can never be parked on an account nobody reads.
+        if (serviceIdentities?.IsAssignmentExcluded(request.AssignedEmployeeId) == true)
+        {
+            return TicketMutationResult.Failure(TicketMutationOutcome.EmployeeNotAssignable);
+        }
+
         // MVP-API-Contracts.md §3.5's own validation: AssignedEmployeeId
         // must be an active member of the ticket's CurrentDepartmentId —
         // checked against the department the assignment target actually
@@ -586,6 +593,12 @@ public sealed class TicketAssignmentAppService(
         // the ticket's (resulting) department" rule AssignAsync enforces,
         // checked against the target rather than the source, and checked
         // before any write so a wrong choice changes nothing.
+        if (request.AssignToEmployeeId is { } serviceCandidate && serviceIdentities?.IsAssignmentExcluded(serviceCandidate) == true)
+        {
+            // Same rule as Assign: a service / integration account never owns a ticket (checked before any write).
+            return TicketMutationResult.Failure(TicketMutationOutcome.EmployeeNotAssignable);
+        }
+
         if (request.AssignToEmployeeId is { } assignee
             && !await IsActiveDepartmentMemberAsync(assignee, request.TargetDepartmentId, cancellationToken))
         {

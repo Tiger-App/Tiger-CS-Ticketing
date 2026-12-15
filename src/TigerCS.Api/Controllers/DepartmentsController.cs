@@ -36,6 +36,7 @@ public class DepartmentsController(
     /// <param name="activeOnly">When true (the default), excludes deactivated users.</param>
     /// <param name="page">1-based page number. Values below 1 are raised to 1.</param>
     /// <param name="pageSize">Page size. Clamped to the range 1-100.</param>
+    /// <param name="assignableOnly">When true, leaves out service / integration accounts (never ticket owners): use it for any assignment dropdown. Default false (the full roster).</param>
     /// <response code="200">A page of department members, with the total count.</response>
     /// <response code="404">No such department.</response>
     [HttpGet("{departmentId:int}/users")]
@@ -46,12 +47,13 @@ public class DepartmentsController(
         [FromQuery] bool activeOnly = true,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] bool assignableOnly = false)
     {
         pageSize = Math.Clamp(pageSize, 1, 100);
         page = Math.Max(page, 1);
 
-        var result = await departmentUserAppService.ListAsync(departmentId, activeOnly, page, pageSize, cancellationToken);
+        var result = await departmentUserAppService.ListAsync(departmentId, activeOnly, page, pageSize, cancellationToken, assignableOnly);
         return result is null ? NotFound() : Ok(result);
     }
 }
