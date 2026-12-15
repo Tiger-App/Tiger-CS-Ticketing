@@ -53,6 +53,31 @@ public class ServiceAccountIdentificationScriptTests
     }
 
     [Fact]
+    public void TheOwnedTicketsReport_IsReadOnly_GuardedToProduction_TakesItsListOnlyFromThePaste_AndSelectsNoCustomerData()
+    {
+        var raw = Root("Report_TigerCS_ServiceAccountOwnedTickets_ReadOnly.sql");
+        var sql = Regex.Replace(raw, @"/\*.*?\*/|--[^\r\n]*", string.Empty, RegexOptions.Singleline);
+
+        // No write to any persistent object (the only INSERT is into the @ServiceIds table variable), no reassignment, no DDL, no EXEC.
+        Assert.DoesNotMatch(WriteStatement, sql);
+        Assert.DoesNotMatch(new Regex(@"\b(UPDATE|DELETE|MERGE|TRUNCATE|ALTER|DROP|CREATE|EXEC(UTE)?)\b", RegexOptions.IgnoreCase), sql);
+        Assert.DoesNotMatch(new Regex(@"INSERT\s+(INTO\s+)?(?!@ServiceIds)\S", RegexOptions.IgnoreCase), sql);
+        Assert.Contains("READ UNCOMMITTED", sql, StringComparison.Ordinal);
+        Assert.Contains("DB_NAME() <> @ExpectedDb", sql, StringComparison.Ordinal);
+
+        // The list of accounts is the operator's paste from configuration; it is never derived from the data (the evidence section only SHOWS candidates).
+        Assert.DoesNotMatch(new Regex(@"INSERT\s+@ServiceIds\s+(SELECT|EXEC)", RegexOptions.IgnoreCase), sql);
+
+        // It reports on the owner column, the assignment history, and says what it will not do.
+        Assert.Contains("CurrentOwnerEmployeeId", sql, StringComparison.Ordinal);
+        Assert.Contains("dbo.TicketAssignments", sql, StringComparison.Ordinal);
+        Assert.Contains("It does NOT reassign", raw, StringComparison.Ordinal);
+
+        // No customer name / phone / e-mail / address is selected.
+        Assert.DoesNotMatch(new Regex(@"\b(CustomerName|CustomerPhone|CustomerEmail|Phone|Email|MobileNumber)\b", RegexOptions.IgnoreCase), sql);
+    }
+
+    [Fact]
     public void TheLiveBackfillGate_IsStillInPlace_NothingWasRelaxed()
     {
         var sql = Root("Backfill_TigerCS_PUBLISHED_ClassificationAndAssignment.sql");
