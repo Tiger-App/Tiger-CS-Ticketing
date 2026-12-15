@@ -77,7 +77,7 @@ public sealed class TicketClaimPolicy(
         }
 
         // The operational off-switch (TicketClaimOptions): off means off for the list scope, the details flag and the endpoint alike.
-        if (options is { Enabled: false } || !HoldsClaimRole(callerRoles) || serviceIdentities?.IsServiceIdentity(callerEmployeeId) == true)
+        if (options is { Enabled: false } || !HoldsClaimRole(callerRoles) || serviceIdentities?.IsAssignmentExcluded(callerEmployeeId) == true)
         {
             return false;
         }

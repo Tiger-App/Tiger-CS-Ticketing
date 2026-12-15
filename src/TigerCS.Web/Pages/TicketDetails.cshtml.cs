@@ -721,7 +721,7 @@ public sealed class TicketDetailsModel(
         var members = new List<DepartmentUserDto>();
         for (var page = 1; page <= 20; page++)
         {
-            var result = await usersApiClient.GetDepartmentUsersAsync(departmentId, page, 100, cancellationToken);
+            var result = await usersApiClient.GetDepartmentUsersAsync(departmentId, page, 100, cancellationToken, assignableOnly: true);
             if (!result.IsSuccess || result.Value is null)
             {
                 return new JsonResult(new { ok = false, employees = Array.Empty<object>() });
@@ -1303,7 +1303,7 @@ public sealed class TicketDetailsModel(
         var slaTask = slaApiClient.GetSlaAsync(TicketId, cancellationToken);
         var notesTask = ticketsApiClient.GetNotesAsync(TicketId, 1, 50, cancellationToken);
         var escalationsTask = slaApiClient.GetEscalationsAsync(TicketId, cancellationToken);
-        var assignableTask = usersApiClient.GetDepartmentUsersAsync(Ticket.CurrentDepartmentId, 1, 100, cancellationToken);
+        var assignableTask = usersApiClient.GetDepartmentUsersAsync(Ticket.CurrentDepartmentId, 1, 100, cancellationToken, assignableOnly: true);
         // The whole directory is fetched only for viewers the Api lets assign
         // across departments; for everyone else the endpoint would answer 403
         // and the call is pointless.

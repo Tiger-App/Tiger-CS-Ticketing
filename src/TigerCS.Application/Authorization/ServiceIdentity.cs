@@ -30,4 +30,14 @@ public interface IServiceIdentityRegistry
     bool IsServiceIdentity(Guid employeeId);
 
     IReadOnlyCollection<Guid> ServiceIdentityIds { get; }
+
+    /// <summary>
+    /// True when the employee must NEVER be given a ticket: every configured service identity (the Genesys integration account, the Collections
+    /// integration accounts, <c>Authorization:ServiceIdentity:EmployeeIds</c>) plus the Queueing System's own integration account
+    /// (<c>QueueingIntegration:ServiceAccountEmployeeId</c>), whether or not it was also listed as a service identity. These accounts authenticate and
+    /// create / update tickets through the integration APIs; they are not people and never an owner. This is the single question every assignment
+    /// path (automatic, round robin, rule, fallback, manual assign, transfer, reassign, claim, hand-off) and every assignee list asks. It deliberately
+    /// does not widen <see cref="IsServiceIdentity"/>, which also confines an account to the integration surface and shapes its visibility.
+    /// </summary>
+    bool IsAssignmentExcluded(Guid employeeId) => IsServiceIdentity(employeeId);
 }

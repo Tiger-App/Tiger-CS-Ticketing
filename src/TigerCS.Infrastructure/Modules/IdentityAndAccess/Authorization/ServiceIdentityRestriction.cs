@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using TigerCS.Application.Authorization;
 using TigerCS.Application.Modules.Collections;
+using TigerCS.Application.Modules.QueueingIntegration;
 using TigerCS.Domain.Modules.IdentityAndAccess;
 
 namespace TigerCS.Infrastructure.Modules.IdentityAndAccess.Authorization;
@@ -29,12 +30,22 @@ public sealed class AllowReadOnlyCallerWriteAttribute : Attribute;
 /// <summary>Reads the configured service identities: <see cref="ServiceIdentityOptions"/> plus the Collections integration accounts.</summary>
 public sealed class ServiceIdentityRegistry(
     IOptions<ServiceIdentityOptions> options,
-    IOptions<CollectionsOptions> collectionsOptions) : IServiceIdentityRegistry
+    IOptions<CollectionsOptions> collectionsOptions,
+    IOptions<QueueingIntegrationOptions>? queueingOptions = null) : IServiceIdentityRegistry
 {
     public IReadOnlyCollection<Guid> ServiceIdentityIds =>
         [.. options.Value.EmployeeIds.Concat(collectionsOptions.Value.Authorization.IntegrationEmployeeIds).Distinct()];
 
     public bool IsServiceIdentity(Guid employeeId) => ServiceIdentityIds.Contains(employeeId);
+
+    /// <summary>
+    /// Every service identity, plus the Queueing System's integration account even when an environment forgot to list it under
+    /// <c>Authorization:ServiceIdentity:EmployeeIds</c>. Assignment exclusion only: the Queueing account's authentication, API permissions, visibility and
+    /// audit attribution are exactly as before (<see cref="IsServiceIdentity"/> is unchanged).
+    /// </summary>
+    public bool IsAssignmentExcluded(Guid employeeId) =>
+        employeeId != Guid.Empty
+        && (IsServiceIdentity(employeeId) || queueingOptions?.Value.ServiceAccountEmployeeId == employeeId);
 }
 
 /// <summary>

@@ -78,7 +78,7 @@ public sealed class GenesysAgentResolutionAppService(
                 GenesysAgentResolutionOutcome.Ambiguous, "More than one Ticketing user is mapped to this Genesys agent id.");
         }
 
-        if (serviceIdentities?.IsServiceIdentity(mapped.UserId) == true)
+        if (serviceIdentities?.IsAssignmentExcluded(mapped.UserId) == true)
         {
             logger?.LogWarning("Genesys User ID {GenesysUserId} is mapped to a service identity; it is never used as a handling agent.", value);
             return GenesysAgentResolutionResult.Failure(
@@ -158,7 +158,7 @@ public sealed class GenesysAgentResolutionAppService(
         }
 
         var user = matches[0];
-        if (serviceIdentities?.IsServiceIdentity(user.UserId) == true)
+        if (serviceIdentities?.IsAssignmentExcluded(user.UserId) == true)
         {
             return GenesysAgentResolutionResult.Failure(
                 GenesysAgentResolutionOutcome.ServiceAccount, "The Ticketing user matching this sender e-mail is a service account, not an agent.");

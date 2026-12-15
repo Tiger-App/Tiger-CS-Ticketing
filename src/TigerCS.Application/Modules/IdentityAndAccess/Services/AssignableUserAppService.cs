@@ -32,9 +32,9 @@ public sealed class AssignableUserAppService(
 {
     public async Task<IReadOnlyList<AssignableUserDto>> ListAsync(CancellationToken cancellationToken = default)
     {
-        // Configured service identities (the Genesys integration account) are not people: never offered as assignees.
+        // Service / integration accounts (Genesys, Collections integration, the Queueing System) are not people: never offered as assignees.
         var memberships = (await assignmentRepository.ListActiveMembershipsAsync(cancellationToken))
-            .Where(m => serviceIdentities is null || !serviceIdentities.IsServiceIdentity(m.EmployeeId))
+            .Where(m => serviceIdentities is null || !serviceIdentities.IsAssignmentExcluded(m.EmployeeId))
             .ToList();
 
         var result = new List<AssignableUserDto>();

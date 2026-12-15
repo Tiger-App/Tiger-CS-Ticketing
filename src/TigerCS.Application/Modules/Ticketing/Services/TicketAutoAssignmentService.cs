@@ -198,6 +198,15 @@ public sealed class TicketAutoAssignmentService(
                 $"Rule {rule.RequestTypeAssignmentRuleId} routes to the department queue", trigger, correlationId, cancellationToken);
         }
 
+        // A service / integration account (Genesys, Collections integration, the Queueing System) is never an assignee, whatever a rule names:
+        // a rule pointing at one degrades to the queue exactly like a stale assignee.
+        if (serviceIdentities?.IsAssignmentExcluded(primaryEmployeeId) == true)
+        {
+            return await QueueAsync(ticket, AutoAssignmentOutcome.ConfiguredAssigneeNotInDepartment,
+                $"Rule {rule.RequestTypeAssignmentRuleId}'s primary assignee is a service account, which is never assigned tickets",
+                trigger, correlationId, cancellationToken);
+        }
+
         // The configured target is re-validated at assignment time against
         // the ticket's actual current department — configuration that went
         // stale (the employee left the department) degrades to the queue.
@@ -1024,7 +1033,7 @@ public sealed class TicketAutoAssignmentService(
         var eligible = new List<Guid>();
         foreach (var id in candidateIds)
         {
-            if (serviceIdentities?.IsServiceIdentity(id) == true)
+            if (serviceIdentities?.IsAssignmentExcluded(id) == true)
             {
                 continue;
             }
@@ -1073,7 +1082,7 @@ public sealed class TicketAutoAssignmentService(
     public async Task<AnsweringAgentIssue> CheckAnsweringAgentAsync(
         Guid employeeId, int callCenterDepartmentId, CancellationToken cancellationToken = default)
     {
-        if (serviceIdentities?.IsServiceIdentity(employeeId) == true)
+        if (serviceIdentities?.IsAssignmentExcluded(employeeId) == true)
         {
             return AnsweringAgentIssue.ServiceAccount;
         }
@@ -1673,6 +1682,12 @@ public sealed class TicketAutoAssignmentService(
             || automaticOutcome is not (AutoAssignmentOutcome.NoRequestType
                 or AutoAssignmentOutcome.NoRuleConfigured
                 or AutoAssignmentOutcome.ConfiguredAssigneeNotInDepartment))
+        {
+            return false;
+        }
+
+        // An integration account that creates a ticket through the API never becomes its owner.
+        if (serviceIdentities?.IsAssignmentExcluded(creatorEmployeeId) == true)
         {
             return false;
         }
