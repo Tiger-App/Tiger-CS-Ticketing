@@ -506,10 +506,10 @@ public sealed class DashboardSqliteFixture : IDisposable
     }
 
     /// <summary>The closing audit row the lifecycle writes (<c>EntityType</c> Ticket, <c>EntityId</c> the ticket id) — same shape as <c>AuditEntryWriter</c>'s.</summary>
-    public void AddClosureAudit(TigerCsDbContext context, Ticket ticket, string action, Guid? actor = null)
+    public void AddClosureAudit(TigerCsDbContext context, Ticket ticket, string action, Guid? actor = null, string afterValue = "Closed")
     {
         context.AuditEntries.Add(new AuditEntry(
-            actor, action, "Ticket", ticket.TicketId.ToString(), "Resolved", "Closed", Guid.NewGuid(), Now.AddMinutes(-30)));
+            actor, action, "Ticket", ticket.TicketId.ToString(), "Resolved", afterValue, Guid.NewGuid(), Now.AddMinutes(-30)));
         context.SaveChanges();
     }
 

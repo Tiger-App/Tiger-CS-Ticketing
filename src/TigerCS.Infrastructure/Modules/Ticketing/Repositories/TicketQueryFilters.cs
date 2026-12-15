@@ -264,9 +264,16 @@ internal static class TicketQueryFilters
             TicketClosureCategory.ClosedByAi => closed.Where(LatestClosureIs(dbContext, TicketClosureAuditActions.ClosedByAi)),
             // A Queueing System closure counts as a Human Agent closure only when it named an identifiable employee; one it could not attribute stays a system closure.
             TicketClosureCategory.ClosedByAgent => closed.Where(LatestClosureIs(dbContext, TicketClosureAuditActions.ClosedByAgent, queueingClosuresByEmployee: true)),
+            // The exact complement of the two attributed categories, so Human + AI + System / Other is every closed ticket, once each.
+            TicketClosureCategory.ClosedBySystem => closed
+                .Where(Not(LatestClosureIs(dbContext, TicketClosureAuditActions.ClosedByAi)))
+                .Where(Not(LatestClosureIs(dbContext, TicketClosureAuditActions.ClosedByAgent, queueingClosuresByEmployee: true))),
             _ => closed.Where(_ => false)
         };
     }
+
+    private static Expression<Func<Ticket, bool>> Not(Expression<Func<Ticket, bool>> predicate) =>
+        Expression.Lambda<Func<Ticket, bool>>(Expression.Not(predicate.Body), predicate.Parameters);
 
     /// <summary>
     /// Closed tickets whose <b>latest closure</b> — the most recent time the

@@ -384,7 +384,8 @@ public sealed class DashboardModel(DashboardApiClient dashboardApiClient) : Page
                 new ClosureGroup("Closed By",
                 [
                     new ClosureRow("Human Agent", k.ClosedByAgentTickets.ToString(CultureInfo.InvariantCulture), "agent", DashboardLinks.ClosedByAgent(f), "Closed tickets closed by a person"),
-                    new ClosureRow("AI Agent", k.ClosedByAiTickets.ToString(CultureInfo.InvariantCulture), "ai", DashboardLinks.ClosedByAi(f), "Closed tickets whose closure was recorded as AI")
+                    new ClosureRow("AI Agent", k.ClosedByAiTickets.ToString(CultureInfo.InvariantCulture), "ai", DashboardLinks.ClosedByAi(f), "Closed tickets whose closure was recorded as AI"),
+                    new ClosureRow("System / Other", k.ClosedBySystemTickets.ToString(CultureInfo.InvariantCulture), "system", DashboardLinks.ClosedBySystem(f), "Closed tickets not attributed to a human or AI agent: customer-inactivity, document-delivery and AI-timeout closures, unattributed system closures, or no closing record")
                 ])
             ]);
     }

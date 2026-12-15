@@ -19,9 +19,17 @@ namespace TigerCS.Application.Modules.Ticketing.Abstractions;
 /// <b>ClosedByAi / ClosedByAgent</b> are decided by the ticket's most recent
 /// closing audit entry (see <see cref="TicketClosureAuditActions"/>):
 /// <c>AutoCloseByAi</c> is the Genesys AI closure, <c>Close</c> is a person
-/// closing the ticket. Every other closure — chatbot inactivity, document
-/// delivery — is neither, and a reopened ticket is judged by how it was
-/// closed the last time.
+/// closing the ticket. A reopened ticket is judged by how it was closed the
+/// last time.
+/// </para>
+///
+/// <para>
+/// <b>ClosedBySystem</b> ("System / Other") is every closed ticket that is
+/// neither ClosedByAi nor ClosedByAgent — chatbot inactivity, document
+/// delivery, AI-only timeout, an unattributed Queueing System closure, or a
+/// closed ticket with no closing audit entry. It is defined as the exact
+/// complement, so ClosedByAgent + ClosedByAi + ClosedBySystem always equals
+/// Reviewed + NotReviewed (every closed ticket in scope).
 /// </para>
 /// </summary>
 public enum TicketClosureCategory
@@ -29,7 +37,8 @@ public enum TicketClosureCategory
     Reviewed = 1,
     NotReviewed = 2,
     ClosedByAi = 3,
-    ClosedByAgent = 4
+    ClosedByAgent = 4,
+    ClosedBySystem = 5
 }
 
 /// <summary>

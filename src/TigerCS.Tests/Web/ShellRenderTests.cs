@@ -213,6 +213,49 @@ public sealed class ShellRenderTests : IDisposable
     }
 
     [Fact]
+    public async Task Dashboard_ClosedBy_ShowsHumanAiAndSystemOther_WithCountsSharesAndDrillDowns_ThatAddUpToTotalClosed()
+    {
+        var html = await DashboardWithKpisAsync(new DashboardKpisDto(42, 6, 11, 3, 4, 2,
+            ReviewedTickets: 28, NotReviewedTickets: 3189, ClosedByAiTickets: 1319, ClosedByAgentTickets: 1740, AverageReviewRating: 4.3, ClosedBySystemTickets: 158));
+
+        Assert.Contains("<span class=\"dash-closure__count\">3,217</span>", html, StringComparison.Ordinal);
+        var section = html[html.IndexOf("class=\"dash-closure\"", StringComparison.Ordinal)..html.IndexOf("id=\"reviewedModal\"", StringComparison.Ordinal)];
+        foreach (var (key, count, pct, category) in new[]
+        {
+            ("agent", "1740", "54.1%", "ClosedByAgent"),
+            ("ai", "1319", "41.0%", "ClosedByAi"),
+            ("system", "158", "4.9%", "ClosedBySystem"),
+        })
+        {
+            var row = section[section.IndexOf($"data-closure=\"{key}\"", StringComparison.Ordinal)..];
+            row = row[..row.IndexOf("</li>", StringComparison.Ordinal)];
+            Assert.Contains($"<strong class=\"dash-closure__value\">{count}</strong><span class=\"dash-closure__pct\">{pct}</span>", row, StringComparison.Ordinal);
+            Assert.Contains($"closureCategory={category}", row, StringComparison.Ordinal);
+            Assert.Contains("<a class=\"dash-closure__link\"", row, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("System / Other", section, StringComparison.Ordinal);
+        // Reviewed and Not Reviewed are still links, and so is the score.
+        Assert.Contains("closureCategory=Reviewed", section, StringComparison.Ordinal);
+        Assert.Contains("closureCategory=NotReviewed", section, StringComparison.Ordinal);
+        Assert.Contains("data-stat=\"review-score\"", section, StringComparison.Ordinal);
+        Assert.Equal(1740 + 1319 + 158, 28 + 3189);
+    }
+
+    [Fact]
+    public async Task Dashboard_StatusCard_IsNamedByWhatItCounts_AndLabelsItsDateBasis()
+    {
+        var html = await DashboardWithKpisAsync(new DashboardKpisDto(42, 6, 11, 3, 4, 2, ReviewedTickets: 1, NotReviewedTickets: 1));
+
+        Assert.Contains("<span class=\"panel__title\">Created Tickets by Current Status</span>", html, StringComparison.Ordinal);
+        Assert.Contains("<span class=\"panel__basis\">By creation date</span>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<span class=\"panel__title\">Status</span>", html, StringComparison.Ordinal);
+        Assert.Contains("class=\"dash-closure__basis\">by closure date</span>", html, StringComparison.Ordinal);
+        // The calculation is untouched: the card still links by creation date.
+        Assert.Contains("createdFrom=", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Dashboard_ClosureSection_ShowsTheProminentTotal_TheOriginalIcons_AndOneGoldStarForAOnePointZeroScore()
     {
         var html = await DashboardWithKpisAsync(new DashboardKpisDto(42, 6, 11, 3, 4, 2,

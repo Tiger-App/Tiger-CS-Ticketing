@@ -563,7 +563,7 @@ public sealed class DashboardUiTests
         Assert.Equal("116 Tickets Closed in Selected Period", closure.Heading);
         Assert.Equal(["Ticket Reviews", "Closed By"], closure.Groups.Select(g => g.Title).ToArray());
         Assert.Equal(
-            ["Reviewed=1", "Not Reviewed=115", "Average Review Score=1.0 / 5", "Human Agent=116", "AI Agent=0"],
+            ["Reviewed=1", "Not Reviewed=115", "Average Review Score=1.0 / 5", "Human Agent=116", "AI Agent=0", "System / Other=0"],
             ClosureRowValues(closure));
         Assert.Equal(6, model.Cards.Count); // the six operational cards are untouched
     }

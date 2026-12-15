@@ -91,6 +91,8 @@ public static class DashboardLinks
 
     public static string ClosedByAgent(DashboardAppliedFiltersDto f) => Closure(f, nameof(TicketClosureCategory.ClosedByAgent));
 
+    public static string ClosedBySystem(DashboardAppliedFiltersDto f) => Closure(f, nameof(TicketClosureCategory.ClosedBySystem));
+
     private static string Closure(DashboardAppliedFiltersDto f, string category) =>
         Build(f with { TicketStatus = nameof(TicketStatus.Closed) }, includeDates: false,
             (TicketsViews.QueryKey, TicketsView.Closed.Key()),

@@ -361,6 +361,7 @@ public static class TicketDisplay
         "NotReviewed" => "Closed: not reviewed",
         "ClosedByAi" => "Closed by AI",
         "ClosedByAgent" => "Closed by agent",
+        "ClosedBySystem" => "Closed by system / other",
         _ => category
     };
 
