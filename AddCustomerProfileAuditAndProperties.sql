@@ -202,7 +202,7 @@ IF NOT EXISTS (
 )
 BEGIN
     INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-    VALUES (N'20261119081103_AddCustomerProfileAuditAndProperties', N'10.0.11');
+    VALUES (N'20261119081103_AddCustomerProfileAuditAndProperties', N'10.0.16');
 END;
 
 COMMIT;
