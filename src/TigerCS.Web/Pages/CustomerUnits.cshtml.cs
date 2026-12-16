@@ -13,37 +13,41 @@ namespace TigerCS.Web.Pages;
 /// </summary>
 public sealed class CustomerUnitsModel(CustomerUnitsApiClient client) : PageModel
 {
-    public static readonly IReadOnlyList<string> StatusOptions = ["All", "Booked", "Sold"];
-
     public int? ProjectId { get; private set; }
     public string? Unit { get; private set; }
     public string? Phone { get; private set; }
-    public string Status { get; private set; } = "All";
+    /// <summary>The selected CRM status id; null = All Statuses (the default).</summary>
+    public int? LeadStatus { get; private set; }
     public int PageNumber { get; private set; } = 1;
     public int PageSize => CustomerUnitsAppService.DefaultPageSize;
 
     public ApiOutcome Outcome { get; private set; } = ApiOutcome.Success;
     public IReadOnlyList<CustomerUnitRowDto> Rows { get; private set; } = [];
     public IReadOnlyList<CustomerUnitProjectDto> Projects { get; private set; } = [];
+    /// <summary>The CRM statuses present in the snapshot - the dropdown is built from them, never hard-coded.</summary>
+    public IReadOnlyList<CustomerUnitStatusDto> Statuses { get; private set; } = [];
     public int TotalCount { get; private set; }
     public CustomerUnitsDataStateDto? Data { get; private set; }
 
     public int TotalPages => TotalCount == 0 ? 1 : (int)Math.Ceiling(TotalCount / (double)PageSize);
-    public bool HasFilters => ProjectId is not null || !string.IsNullOrWhiteSpace(Unit) || !string.IsNullOrWhiteSpace(Phone) || Status != "All";
+    public bool HasFilters => ProjectId is not null || !string.IsNullOrWhiteSpace(Unit) || !string.IsNullOrWhiteSpace(Phone) || LeadStatus is not null;
 
     // "page" is a reserved Razor Pages route value (the page name), so it is bound from the query string explicitly.
-    public async Task OnGetAsync(int? projectId, string? unit, string? phone, string? status, [FromQuery(Name = "page")] int page, CancellationToken cancellationToken)
+    public async Task OnGetAsync(int? projectId, string? unit, string? phone, int? leadStatus, [FromQuery(Name = "page")] int page, CancellationToken cancellationToken)
     {
         ProjectId = projectId;
         Unit = string.IsNullOrWhiteSpace(unit) ? null : unit.Trim();
         Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
-        Status = StatusOptions.FirstOrDefault(o => string.Equals(o, status, StringComparison.OrdinalIgnoreCase)) ?? "All";
+        LeadStatus = leadStatus;
         PageNumber = page < 1 ? 1 : page;
 
         var projects = await client.ListProjectsAsync(cancellationToken);
         if (projects.IsSuccess && projects.Value is not null) Projects = projects.Value.Projects;
 
-        var result = await client.ListAsync(new CustomerUnitsListRequestDto(ProjectId, Unit, Phone, Status == "All" ? null : Status, PageNumber), cancellationToken);
+        var statuses = await client.ListStatusesAsync(cancellationToken);
+        if (statuses.IsSuccess && statuses.Value is not null) Statuses = statuses.Value.Statuses;
+
+        var result = await client.ListAsync(new CustomerUnitsListRequestDto(ProjectId, Unit, Phone, LeadStatus, PageNumber), cancellationToken);
         Outcome = result.Outcome;
         if (result.IsSuccess && result.Value is not null)
         {
@@ -63,7 +67,7 @@ public sealed class CustomerUnitsModel(CustomerUnitsApiClient client) : PageMode
         if (ProjectId is { } projectId) query["projectId"] = projectId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (Unit is not null) query["unit"] = Unit;
         if (Phone is not null) query["phone"] = Phone;
-        if (Status != "All") query["status"] = Status;
+        if (LeadStatus is { } leadStatus) query["leadStatus"] = leadStatus.ToString(System.Globalization.CultureInfo.InvariantCulture);
         query["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return $"/Customers/Units?{query}";
     }

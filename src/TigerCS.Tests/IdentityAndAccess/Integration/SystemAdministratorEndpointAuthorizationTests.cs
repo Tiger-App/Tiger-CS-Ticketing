@@ -970,13 +970,17 @@ public class SystemAdministratorEndpointAuthorizationTests : IClassFixture<Tiger
         var (client, _) = await CreateAdministratorAsync();
 
         // This host has no CRM owner snapshot (off, or no receivables database): the endpoint reports that as data, never a 500 - the administrator got past authorization.
-        var list = await client.GetAsync("/api/customer-units?status=All&page=1");
+        var list = await client.GetAsync("/api/customer-units?leadStatus=4&page=1");
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
         Assert.Contains((await list.Content.ReadFromJsonAsync<CustomerUnitsListResultDto>())!.Data.Status, new[] { "NotConfigured", "Unavailable" });
 
         var projects = await client.GetAsync("/api/customer-units/projects");
         Assert.Equal(HttpStatusCode.OK, projects.StatusCode);
         Assert.Contains((await projects.Content.ReadFromJsonAsync<CustomerUnitProjectsResultDto>())!.Data.Status, new[] { "NotConfigured", "Unavailable" });
+
+        var statuses = await client.GetAsync("/api/customer-units/statuses");
+        Assert.Equal(HttpStatusCode.OK, statuses.StatusCode);
+        Assert.Contains((await statuses.Content.ReadFromJsonAsync<CustomerUnitStatusesResultDto>())!.Data.Status, new[] { "NotConfigured", "Unavailable" });
     }
 
     [Fact]
