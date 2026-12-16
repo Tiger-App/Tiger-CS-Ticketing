@@ -110,6 +110,8 @@ builder.Services.AddHttpClient<CustomerHistoryApiClient>(client => client.BaseAd
     .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<CustomersApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
+builder.Services.AddHttpClient<CustomerUnitsApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
+    .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<CustomerContactApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<ProjectCatalogApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
