@@ -65,7 +65,8 @@ public sealed class QueueingEventProcessor(
     IUserRoleReader roleReader,
     IAuditEntryWriter auditWriter,
     ITicketInteractionRepository interactionRepository,
-    ILogger<QueueingEventProcessor> logger)
+    ILogger<QueueingEventProcessor> logger,
+    TigerCS.Application.Authorization.IServiceIdentityRegistry? serviceIdentities = null)
 {
     private const string SourceLabel = "Queueing System";
 
@@ -995,7 +996,9 @@ public sealed class QueueingEventProcessor(
                 $"Queue user '{externalUserId}' is not mapped to a TigerCS employee. Add it to QueueingUserMappings; the event is retried automatically. The ticket was not assigned to anyone.");
         }
 
-        if (employeeId == serviceAccount)
+        // The integration's own account, and any other service / integration account (Genesys, Collections integration) a queue user might be mapped to:
+        // never a ticket assignee. Reported exactly like the integration account; the event is not applied and nothing is assigned.
+        if (employeeId == serviceAccount || serviceIdentities?.IsAssignmentExcluded(employeeId.Value) == true)
         {
             return (null, QueueingOutcomeCodes.UserNotMapped,
                 $"Queue user '{externalUserId}' resolves to the integration account, which is never a ticket assignee.");
@@ -1192,6 +1195,8 @@ public sealed class QueueingEventProcessor(
         {
             TicketMutationOutcome.EmployeeNotInDepartment => (QueueingOutcomeCodes.UserNotInDepartment,
                 "The receiving employee is not an active member of the ticket's department. Add them to the department; the event is retried automatically. The ticket was not assigned to anyone else."),
+            TicketMutationOutcome.EmployeeNotAssignable => (QueueingOutcomeCodes.UserNotMapped,
+                "The receiving employee is a service / integration account, which is never a ticket assignee. Map the queue user to a team member; the event is retried automatically. The ticket was not assigned."),
             TicketMutationOutcome.ConcurrencyConflict => (QueueingOutcomeCodes.ConcurrentUpdate,
                 "The ticket was changed by another request while this event was being applied. It will be retried."),
             _ => (QueueingOutcomeCodes.NotEligible, $"TigerCS refused the change ({outcome}). The event is kept and retried.")

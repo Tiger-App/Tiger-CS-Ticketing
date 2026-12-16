@@ -64,7 +64,7 @@ public class CollectionsTowerAssignmentTests
         public CollectionsOptions Options = new();
         public TicketAutoAssignmentService AutoAssignment = null!;
 
-        public static Fixture Create()
+        public static Fixture Create(TigerCS.Application.Authorization.IServiceIdentityRegistry? serviceIdentities = null)
         {
             var f = new Fixture();
             f.CallCenter = f.Departments.AddDepartment("Call Center", "CC");
@@ -94,14 +94,14 @@ public class CollectionsTowerAssignmentTests
                 new CrmBuyerLookupAppService(f.Crm, NullLogger<CrmBuyerLookupAppService>.Instance), f.Pact, f.ProjectMap, f.Catalog, new FakeIntakeRecordRepository(), f.Interactions, f.SelectionStore);
             f.Guard = new CollectionsTransferGuard(f.Team, f.Selection);
             var resolver = new CollectionsTicketTowerResolver(f.ProjectMap, f.Catalog, f.SelectionStore);
-            f.Routing = new CollectionsTicketRoutingService(f.Team, resolver, f.TowerRows, f.TicketAssignments, f.History, f.Audit, f.Options);
+            f.Routing = new CollectionsTicketRoutingService(f.Team, resolver, f.TowerRows, f.TicketAssignments, f.History, f.Audit, f.Options, serviceIdentities: serviceIdentities);
             var auto = new TicketAutoAssignmentService(
                 new FakeRequestTypeAssignmentRuleRepository(), workflowSettings, f.Members, f.TicketAssignments, f.Audit, departmentRepository: f.Departments, collectionsOptions: f.Options);
             f.AutoAssignment = auto;
             f.Assignments = new TicketAssignmentAppService(
                 f.Tickets, f.TicketAssignments, f.Members, f.Departments, f.UnitOfWork, f.Audit, f.Clock, workflowSettings, auto,
                 collectionsTeam: f.Team, collectionsRouting: f.Routing, collectionsTowerResolver: resolver, assignmentHistory: f.History, collectionsGuard: f.Guard,
-                permissionOverrides: f.Overrides, transferDepartments: f.TransferLists);
+                permissionOverrides: f.Overrides, transferDepartments: f.TransferLists, serviceIdentities: serviceIdentities);
             f.Towers = new CollectionsTowerAssignmentAppService(f.Team, f.TowerRows, f.Catalog, f.Employees, f.UnitOfWork, f.Audit, f.Clock);
             return f;
         }
@@ -141,6 +141,43 @@ public class CollectionsTowerAssignmentTests
     }
 
     private sealed record TowerSaveResult(CollectionsOutcome Outcome);
+
+    // Service accounts ---------------------------------------------------------------------------------------------------------------
+    private sealed class SingleServiceAccount(Guid id) : TigerCS.Application.Authorization.IServiceIdentityRegistry
+    {
+        public bool IsServiceIdentity(Guid employeeId) => employeeId == id;
+        public IReadOnlyCollection<Guid> ServiceIdentityIds => [id];
+    }
+
+    [Fact]
+    public async Task ACollectorThatIsAServiceAccount_NeverReceivesTheTicket_ItWaitsInTheCollectionsQueue()
+    {
+        var alice = Guid.NewGuid();
+        var f = Fixture.Create(new SingleServiceAccount(alice));
+        f.AddMember(alice, "Alice", f.Collections.DepartmentId);
+        await f.ActivateAsync(alice, 2026, 11, 1);                    // the monthly mapping names the service account for tower 140
+
+        var ticket = await f.CallCenterTicketAsync();
+        var result = await f.TransferToCollectionsAsync(ticket);
+
+        Assert.Equal(TicketMutationOutcome.Success, result.Outcome);   // the transfer itself still works
+        Assert.Equal(f.Collections.DepartmentId, ticket.CurrentDepartmentId);
+        Assert.Null(ticket.CurrentOwnerEmployeeId);                    // ... but nobody is auto-assigned: never the service account
+    }
+
+    [Fact]
+    public async Task ARealCollector_StillReceivesTheTicket_WhenAnotherCollectorIsAServiceAccount()
+    {
+        var service = Guid.NewGuid();
+        var f = Fixture.Create(new SingleServiceAccount(service));
+        f.AddMember(service, "Integration", f.Collections.DepartmentId);
+        await f.ActivateAsync(f.Alice, 2026, 11, 1);
+
+        var ticket = await f.CallCenterTicketAsync();
+        await f.TransferToCollectionsAsync(ticket);
+
+        Assert.Equal(f.Alice, ticket.CurrentOwnerEmployeeId);
+    }
 
     // 1 -------------------------------------------------------------------------------------------------------------------------------
     [Fact]
