@@ -43,7 +43,7 @@ public sealed class CustomerProfileWithoutTicketsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_Sold_or_Booked_customer_with_no_ticket_opens_with_every_unit_and_the_contact_from_the_snapshot()
+    public async Task A_Sold_or_Contract_customer_with_no_ticket_opens_with_every_unit_and_the_contact_from_the_snapshot()
     {
         var store = await StoreAsync(Row(435021, "140", "101", 1), Row(435021, "124", "202", 2, status: 9), Row(7, "140", "103", 3, name: "Someone Else"));
         var result = await ProfileAsync("crm:435021", store);

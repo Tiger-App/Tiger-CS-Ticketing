@@ -138,7 +138,7 @@ public sealed class CustomerDirectoryAppService(
 
         if (profile is null && identity.Kind == CustomerIdentityKind.Crm && identity.CrmBuyerCustomerId is { } crmId)
         {
-            // A CRM customer with no (visible) ticket: the Customer Units page lists every Sold / Booked customer, so its link must open. The profile is built from the same
+            // A CRM customer with no (visible) ticket: the Customer Units page lists every Sold / Contract customer, so its link must open. The profile is built from the same
             // local CRM owner snapshot - same identity (crm:{id}), no new customer record, never matched by phone - and carries no tickets or interactions.
             profile = await TryBuildCrmOnlyProfileAsync(identity, crmId, cancellationToken);
         }

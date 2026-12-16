@@ -7,13 +7,13 @@ using TigerCS.Web.Services.Api;
 namespace TigerCS.Web.Pages;
 
 /// <summary>
-/// Customer Units (<c>/Customers/Units</c>): every CRM customer with a Sold or Booked unit, one row per customer-unit relationship, ticket or no ticket. The list is one server-side page
+/// Customer Units (<c>/Customers/Units</c>): every CRM customer with a Sold or Contract unit, one row per customer-unit relationship, ticket or no ticket. The list is one server-side page
 /// (50 rows) of the local CRM snapshot; nothing about tickets, interactions, payments or documents is loaded here - the customer name opens the existing Customer Details
 /// (<c>/Customers/crm%3A{id}</c>), which loads those only then.
 /// </summary>
 public sealed class CustomerUnitsModel(CustomerUnitsApiClient client) : PageModel
 {
-    public static readonly IReadOnlyList<string> StatusOptions = ["All", "Booked", "Sold"];
+    public static readonly IReadOnlyList<string> StatusOptions = ["All", "Sold", "Contract"];
 
     public int? ProjectId { get; private set; }
     public string? Unit { get; private set; }

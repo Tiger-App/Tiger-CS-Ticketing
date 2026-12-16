@@ -1,7 +1,7 @@
 namespace TigerCS.Application.Modules.Ticketing.Dto;
 
 /// <summary>
-/// The Customer Units filters. <c>Status</c> is <c>All</c> (default), <c>Booked</c> or <c>Sold</c>. <c>Phone</c> may be written in any international or local form
+/// The Customer Units filters. <c>Status</c> is <c>All</c> (default), <c>Sold</c> or <c>Contract</c>. <c>Phone</c> may be written in any international or local form
 /// ("+971 50 123 4567", "00971501234567", "0501234567"); a partial number matches by its digits. <c>Unit</c> is a unit number or a unit code.
 /// </summary>
 public sealed record CustomerUnitsListRequestDto(int? ProjectId = null, string? Unit = null, string? Phone = null, string? Status = null, int Page = 1, int PageSize = 50);

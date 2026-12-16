@@ -11,7 +11,7 @@
     <div class="page-header">
         <div>
             <h1 class="page-title">Customer Units</h1>
-            <p class="page-subtitle">CRM customers with a Booked or Sold unit, one row per customer and unit — with or without tickets.</p>
+            <p class="page-subtitle">CRM customers with a Sold or Contract unit, one row per customer and unit — with or without tickets.</p>
         </div>
     </div>
 
@@ -76,7 +76,7 @@
         else if (Model.Rows.Count == 0)
         {
             <div class="empty-state" data-state="empty">
-                <p class="empty-state__title">@(Model.HasFilters ? "No units match these filters." : "No Booked or Sold units.")</p>
+                <p class="empty-state__title">@(Model.HasFilters ? "No units match these filters." : "No Sold or Contract units.")</p>
                 @if (Model.HasFilters) { <a class="btn btn-sm" href="/Customers/Units">Reset</a> }
             </div>
         }

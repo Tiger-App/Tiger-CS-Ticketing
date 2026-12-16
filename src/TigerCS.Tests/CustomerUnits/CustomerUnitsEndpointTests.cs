@@ -39,7 +39,7 @@ public sealed class CustomerUnitsEndpointTests
     }
 
     [Fact]
-    public async Task The_list_is_authenticated_and_returns_the_Sold_and_Booked_rows_with_the_directory_key()
+    public async Task The_list_is_authenticated_and_returns_the_Sold_and_Contract_rows_with_the_directory_key()
     {
         using var factory = await FactoryAsync();
         Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().GetAsync("/api/customer-units")).StatusCode);
@@ -54,7 +54,7 @@ public sealed class CustomerUnitsEndpointTests
         Assert.Equal(50, list.PageSize);
         Assert.Equal("Ready", list.Data.Status);
 
-        var booked = (await (await agent.GetAsync("/api/customer-units?status=Booked")).Content.ReadFromJsonAsync<CustomerUnitsListResultDto>())!;
+        var booked = (await (await agent.GetAsync("/api/customer-units?status=Contract")).Content.ReadFromJsonAsync<CustomerUnitsListResultDto>())!;
         Assert.Equal("Omar Khan", Assert.Single(booked.Items).CustomerName);
         var projects = (await (await agent.GetAsync("/api/customer-units/projects")).Content.ReadFromJsonAsync<CustomerUnitProjectsResultDto>())!;
         Assert.Equal("Al Ghaf", Assert.Single(projects.Projects).Name);

@@ -9,7 +9,7 @@ using TigerCS.Tests.Collections.Crm;
 namespace TigerCS.Tests.CustomerUnits;
 
 /// <summary>
-/// Customer Units: which CRM sale relations appear (Sold / Booked only - CRM Sold = 8, Contract = 9 shown as Booked), one row per customer-unit relationship, the combined filters,
+/// Customer Units: which CRM sale relations appear (Sold / Contract only - CRM Sold = 8, Contract = 9, shown under their CRM names), one row per customer-unit relationship, the combined filters,
 /// server-side paging of 50, and the honest states when the CRM snapshot is off, not loaded, stale, failed or unreadable. The rows go through the REAL refresh service, so the
 /// eligibility rule is the production one.
 /// </summary>
@@ -40,7 +40,7 @@ public sealed class CustomerUnitsAppServiceTests
     private static CrmUnitOwnerDto[] Mixed() =>
     [
         Owner(1, "TP140", "101", 8, "Sold", "Sold Buyer", "0501111111", projectName: "Al Ghaf"),
-        Owner(2, "TP140", "102", 9, "Contract", "Booked Buyer", "0502222222", projectName: "Al Ghaf"),
+        Owner(2, "TP140", "102", 9, "Contract", "Contract Buyer", "0502222222", projectName: "Al Ghaf"),
         Owner(3, "TP124", "201", 6, "Cancelled", "Cancelled Buyer", "0503333333"),            // Cancelled: never
         Owner(4, "TP124", "202", 4, "Approved", "Approved Buyer", "0504444444"),              // Approved is not a sale
         Owner(5, "TP124", "203", 2, "Reserved", "Reserved Buyer", "0505555555"),              // any other status: never
@@ -49,15 +49,15 @@ public sealed class CustomerUnitsAppServiceTests
     ];
 
     [Fact]
-    public async Task Only_Booked_and_Sold_buyers_are_listed_and_nothing_else()
+    public async Task Only_Contract_and_Sold_buyers_are_listed_and_nothing_else()
     {
         var (service, _) = await ArrangeAsync(Mixed());
         var result = await service.ListAsync(new());
 
-        Assert.Equal(["Booked Buyer", "No Ticket Ever", "Sold Buyer"], result.Items.Select(i => i.CustomerName).Order());
+        Assert.Equal(["Contract Buyer", "No Ticket Ever", "Sold Buyer"], result.Items.Select(i => i.CustomerName).Order());
         Assert.Equal("Sold", result.Items.Single(i => i.CustomerName == "Sold Buyer").Status);
-        Assert.Equal("Booked", result.Items.Single(i => i.CustomerName == "Booked Buyer").Status);
-        Assert.All(result.Items, i => Assert.Contains(i.Status, new[] { "Booked", "Sold" }));
+        Assert.Equal("Contract", result.Items.Single(i => i.CustomerName == "Contract Buyer").Status);
+        Assert.All(result.Items, i => Assert.Contains(i.Status, new[] { "Contract", "Sold" }));
         Assert.Equal(3, result.TotalCount);
         Assert.Equal("Ready", result.Data.Status);
     }
@@ -111,11 +111,11 @@ public sealed class CustomerUnitsAppServiceTests
     {
         var (service, _) = await ArrangeAsync(Mixed());
 
-        Assert.Equal(["Booked Buyer", "Sold Buyer"], (await service.ListAsync(new(ProjectId: 140))).Items.Select(i => i.CustomerName).Order());
-        Assert.Equal(["Booked Buyer"], (await service.ListAsync(new(ProjectId: 140, Status: "Booked"))).Items.Select(i => i.CustomerName));
-        Assert.Empty((await service.ListAsync(new(ProjectId: 124, Status: "Booked"))).Items);
+        Assert.Equal(["Contract Buyer", "Sold Buyer"], (await service.ListAsync(new(ProjectId: 140))).Items.Select(i => i.CustomerName).Order());
+        Assert.Equal(["Contract Buyer"], (await service.ListAsync(new(ProjectId: 140, Status: "Contract"))).Items.Select(i => i.CustomerName));
+        Assert.Empty((await service.ListAsync(new(ProjectId: 124, Status: "Contract"))).Items);
         Assert.Equal(["Sold Buyer"], (await service.ListAsync(new(Unit: "101", Status: "Sold"))).Items.Select(i => i.CustomerName));
-        Assert.Empty((await service.ListAsync(new(Unit: "101", Status: "Booked"))).Items);
+        Assert.Empty((await service.ListAsync(new(Unit: "101", Status: "Contract"))).Items);
         Assert.Equal(["Sold Buyer"], (await service.ListAsync(new(ProjectId: 140, Unit: "TP140-101", Phone: "050 111 1111", Status: "All"))).Items.Select(i => i.CustomerName));
         Assert.Equal(3, (await service.ListAsync(new(Status: "all"))).TotalCount);
         Assert.Equal(3, (await service.ListAsync(new(Status: "nonsense"))).TotalCount);   // an unknown status is "All", never a crash
@@ -150,7 +150,7 @@ public sealed class CustomerUnitsAppServiceTests
     public async Task A_partial_phone_matches_by_digits_and_a_phone_with_no_digits_matches_nobody()
     {
         var (service, _) = await ArrangeAsync(Mixed());
-        Assert.Equal(["Booked Buyer"], (await service.ListAsync(new(Phone: "22222"))).Items.Select(i => i.CustomerName));
+        Assert.Equal(["Contract Buyer"], (await service.ListAsync(new(Phone: "22222"))).Items.Select(i => i.CustomerName));
         Assert.Empty((await service.ListAsync(new(Phone: "abc"))).Items);
         Assert.Empty((await service.ListAsync(new(Phone: "05"))).Items);   // too short to be a number: matches nothing rather than everything
     }
@@ -190,7 +190,7 @@ public sealed class CustomerUnitsAppServiceTests
     }
 
     [Fact]
-    public async Task The_project_dropdown_lists_each_project_with_Booked_or_Sold_units_once()
+    public async Task The_project_dropdown_lists_each_project_with_Contract_or_Sold_units_once()
     {
         var (service, _) = await ArrangeAsync(Mixed());
         var projects = await service.ListProjectsAsync();

@@ -123,7 +123,7 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
     }
 
     // Customer Units: read-only inline SQL over the CURRENT run of dbo.CollectionsCrmUnitOwner (V010 + V012 columns). No new table, procedure or migration.
-    // One row per (customer, unit); only Sold (8) and Contract (9, shown as Booked) leads - any other stored status is excluded here as well. Sold wins over Contract.
+    // One row per (customer, unit); only Sold (8) and Contract (9, shown as Contract) leads - any other stored status is excluded here as well. Sold wins over Contract.
     private const string CustomerUnitsCte = """
         WITH g AS (
             SELECT o.CrmCustomerId AS CustomerId, o.CrmUnitId AS UnitId,

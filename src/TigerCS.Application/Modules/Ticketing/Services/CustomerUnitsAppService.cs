@@ -7,25 +7,25 @@ using TigerCS.Domain.Modules.Collections.Review;
 namespace TigerCS.Application.Modules.Ticketing.Services;
 
 /// <summary>
-/// Customer Units: every CRM customer holding a Sold or Booked unit, one row per customer-unit relationship, whether or not they ever had a ticket.
+/// Customer Units: every CRM customer holding a Sold or Contract unit, one row per customer-unit relationship, whether or not they ever had a ticket.
 /// Read from the existing local CRM owner snapshot (<see cref="ICollectionsCrmOwnerStore"/>, loaded by the existing hourly refresh) - one set-based query per page,
 /// never a CRM call, and no ticket, interaction, payment or document is loaded.
 /// <para>
 /// CRM's LeadStatus enum (confirmed by the CRM owners, see docs/Collections/CRM-GetUnitOwners-Contract.md): <b>Sold = 8</b>, <b>Contract = 9</b>, Approved = 4, Cancelled = 6.
-/// The snapshot only ever holds Sold and Contract buyers; here Sold is "Sold" and Contract is shown as "Booked". Approved, Cancelled and every other status are never in the list.
+/// The snapshot only ever holds Sold and Contract buyers; both are shown under their CRM names, "Sold" and "Contract" (no remapping). Approved, Cancelled and every other status are never in the list.
 /// </para>
 /// </summary>
 public sealed class CustomerUnitsAppService(ICollectionsCrmOwnerStore store, CollectionsCrmOwnersOptions options, TimeProvider? clock = null)
 {
     public const int DefaultPageSize = 50;
     public const int SoldLeadStatus = 8;
-    public const int BookedLeadStatus = 9;
+    public const int ContractLeadStatus = 9;
     public const string Sold = "Sold";
-    public const string Booked = "Booked";
+    public const string Contract = "Contract";
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    public static string StatusLabel(int leadStatus) => leadStatus == SoldLeadStatus ? Sold : Booked;
+    public static string StatusLabel(int leadStatus) => leadStatus == SoldLeadStatus ? Sold : Contract;
 
     public async Task<CustomerUnitsListResultDto> ListAsync(CustomerUnitsListRequestDto request, CancellationToken cancellationToken = default)
     {
@@ -34,7 +34,7 @@ public sealed class CustomerUnitsAppService(ICollectionsCrmOwnerStore store, Col
         var data = await ReadStateAsync(cancellationToken);
         if (data.Status is "NotConfigured" or "NotLoaded" or "Unavailable") return new([], 0, 1, pageSize, data);
 
-        int? leadStatus = request.Status?.Trim().ToLowerInvariant() switch { "sold" => SoldLeadStatus, "booked" => BookedLeadStatus, _ => null };
+        int? leadStatus = request.Status?.Trim().ToLowerInvariant() switch { "sold" => SoldLeadStatus, "contract" => ContractLeadStatus, _ => null };
         var (e164, digits) = NormalisePhone(request.Phone);
         if (!string.IsNullOrWhiteSpace(request.Phone) && e164 is null && digits is null) return new([], 0, 1, pageSize, data);   // no digits at all: nothing can match
 

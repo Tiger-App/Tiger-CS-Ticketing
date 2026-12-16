@@ -1,18 +1,18 @@
 # Customer Units
 
-`/Customers/Units` lists every CRM customer with a **Booked** or **Sold** unit, one row per customer-unit relationship, whether or not the customer has ever had a ticket.
+`/Customers/Units` lists every CRM customer with a **Sold** or **Contract** unit, one row per customer-unit relationship, whether or not the customer has ever had a ticket.
 
 ## Data source and status mapping
 * Source: the existing local CRM owner snapshot (`dbo.CollectionsCrmUnitOwner`, current run), loaded by the existing hourly `collections-crm-owners-refresh` job from `GET /TicketingSystem/GetUnitOwners`. **No second synchronisation, no per-customer CRM call, no new table.**
 * CRM `LeadStatus` (confirmed by the CRM owners, `docs/Collections/CRM-GetUnitOwners-Contract.md`): **Sold = 8**, **Contract = 9**, Approved = 4, Cancelled = 6.
-* The page shows **Sold** for 8 and **Booked** for 9 (CRM *Contract*). The product owner confirmed this mapping. "Booked" is not a CRM status name; the repository has no other Booked value.
+* The page shows CRM's own names, no remapping: **Sold** for 8 and **Contract** for 9. Final product decision: only these two statuses are included; the Status filter is All / Sold / Contract, and "All" means 8 and 9 only. No `includeAllStatuses`, no separate table or synchronisation.
 * The refresh keeps only buyer relations (`customerType = 1`) whose status is Sold or Contract and never a cancelled lead (`CrmSaleEligibility`); the page query additionally restricts to `LeadStatus IN (8, 9)`. Approved, Cancelled, Reserved and every other status never appear.
 * One row per (CRM customer, CRM unit). A customer holding both a Sold and a Contract lead of one unit is one **Sold** row.
 
 ## API (Customers.View)
 | | |
 |---|---|
-| `GET /api/customer-units?projectId=&unit=&phone=&status=All\|Booked\|Sold&page=1` | one page (fixed 50 rows) → `{ items[{crmCustomerId, customerKey, customerName, phoneNumber, projectId, projectName, unitId, unitNumber, unitCode, status}], totalCount, page, pageSize, data{status, lastSuccessUtc, message} }` |
+| `GET /api/customer-units?projectId=&unit=&phone=&status=All\|Sold\|Contract&page=1` | one page (fixed 50 rows) → `{ items[{crmCustomerId, customerKey, customerName, phoneNumber, projectId, projectName, unitId, unitNumber, unitCode, status}], totalCount, page, pageSize, data{status, lastSuccessUtc, message} }` |
 | `GET /api/customer-units/projects` | `{ projects[{projectId, name}], data }` for the dropdown |
 
 Filters combine with AND. `unit` matches a unit number or a unit code in any written form (`101`, `TP140-101`, `140-101`). `phone` is read with the application's single phone normaliser, so `+971 50 123 4567`, `00971501234567`, `971501234567` and `0501234567` are one number (exact match); a partial number of 4+ digits matches by digits. A page past the end returns the last page.

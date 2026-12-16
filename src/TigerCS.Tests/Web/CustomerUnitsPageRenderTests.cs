@@ -32,7 +32,7 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
 
     private readonly ConcurrentQueue<string> _requests = new();
     private readonly WebApplicationFactory<TigerCsWeb::Program> _factory;
-    private CustomerUnitsListResultDto _list = Ready([Row(435021, "Sara Ahmed", "Al Ghaf", "101", "TP140-101", "Sold"), Row(435021, "Sara Ahmed", "Blue Wave", "202", "TP124-202", "Booked")], 2);
+    private CustomerUnitsListResultDto _list = Ready([Row(435021, "Sara Ahmed", "Al Ghaf", "101", "TP140-101", "Sold"), Row(435021, "Sara Ahmed", "Blue Wave", "202", "TP124-202", "Contract")], 2);
     private bool _apiFails;
 
     private static CustomerUnitsDataStateDto Ok => new("Ready", Now, null);
@@ -82,7 +82,7 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
         Assert.DoesNotContain("stat-card", html, StringComparison.Ordinal);
         Assert.DoesNotContain("kpi", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("TP140-101", html, StringComparison.Ordinal);
-        Assert.Contains(">Booked</span>", html, StringComparison.Ordinal);
+        Assert.Contains(">Contract</span>", html, StringComparison.Ordinal);
         Assert.Contains(">Sold</span>", html, StringComparison.Ordinal);
     }
 
@@ -130,7 +130,7 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
     public async Task No_matches_says_so_and_offers_Reset()
     {
         _list = Ready([], 0);
-        var html = await GetAsync("/Customers/Units?status=Booked");
+        var html = await GetAsync("/Customers/Units?status=Contract");
 
         Assert.Contains("No units match these filters.", html, StringComparison.Ordinal);
         Assert.Contains("data-state=\"empty\"", html, StringComparison.Ordinal);
@@ -171,7 +171,7 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
 
         Assert.Contains("could not load the customer units", html, StringComparison.Ordinal);
         Assert.DoesNotContain("No units match", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("No Booked or Sold units", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("No Sold or Contract units", html, StringComparison.Ordinal);
     }
 
     [Fact]
