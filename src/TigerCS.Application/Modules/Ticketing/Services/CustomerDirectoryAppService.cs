@@ -1,3 +1,4 @@
+using TigerCS.Application.Modules.Collections.Abstractions;
 using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Application.Modules.Ticketing.Dto;
 using TigerCS.Domain.Common;
@@ -16,7 +17,8 @@ namespace TigerCS.Application.Modules.Ticketing.Services;
 /// </summary>
 public sealed class CustomerDirectoryAppService(
     ICustomerDirectoryRepository repository,
-    TicketQueryAppService ticketQueryAppService)
+    TicketQueryAppService ticketQueryAppService,
+    ICollectionsCrmOwnerStore? crmOwners = null)
 {
     public const int DefaultPageSize = 25;
     public const int MaxPageSize = 100;
@@ -134,8 +136,42 @@ public sealed class CustomerDirectoryAppService(
             identity, visibleDepartmentIds, cancellationToken, ticketQueryAppService.ResolveAgentScope(callerEmployeeId, callerRoles),
             callerEmployeeId);
 
+        if (profile is null && identity.Kind == CustomerIdentityKind.Crm && identity.CrmBuyerCustomerId is { } crmId)
+        {
+            // A CRM customer with no (visible) ticket: the Customer Units page lists every Sold / Booked customer, so its link must open. The profile is built from the same
+            // local CRM owner snapshot - same identity (crm:{id}), no new customer record, never matched by phone - and carries no tickets or interactions.
+            profile = await TryBuildCrmOnlyProfileAsync(identity, crmId, cancellationToken);
+        }
+
         return profile is null
             ? CustomerDirectoryProfileResult.Failure(CustomerDirectoryProfileOutcome.NotFound)
             : CustomerDirectoryProfileResult.Success(profile);
+    }
+
+    private async Task<CustomerDirectoryProfileDto?> TryBuildCrmOnlyProfileAsync(CustomerIdentity identity, int crmId, CancellationToken cancellationToken)
+    {
+        if (crmOwners is null) return null;
+        IReadOnlyList<CrmCustomerUnitRow> rows;
+        DateTime seenAt;
+        try
+        {
+            rows = await crmOwners.GetCustomerUnitsAsync(crmId, cancellationToken);
+            if (rows.Count == 0) return null;
+            seenAt = (await crmOwners.GetStateAsync(cancellationToken)).LastSuccessUtc ?? DateTime.UtcNow;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;   // an unreadable snapshot is "not found" here, exactly as before this feature
+        }
+
+        var name = rows.Select(r => r.FullName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))?.Trim();
+        var phones = rows.Select(r => !string.IsNullOrWhiteSpace(r.PhoneNorm) ? r.PhoneNorm : r.Mobile.Trim())
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.Ordinal).ToList();
+        var units = rows
+            .Select(r => new CustomerDirectoryUnitDto(
+                string.IsNullOrWhiteSpace(r.ProjectName) ? r.ProjectCode : r.ProjectName.Trim(), r.UnitNumber, "Crm", 0, seenAt, r.UnitId, null))
+            .ToList();
+        return new CustomerDirectoryProfileDto(
+            identity.Key, identity.Kind.ToString(), name, phones, [], "Crm", crmId, null, null, 0, 0, seenAt, seenAt, 0, units, [], []);
     }
 }

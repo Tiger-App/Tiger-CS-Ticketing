@@ -193,7 +193,8 @@ public sealed class CustomerProfileModel(
         EditingContact = CanEditContact && Request.Query.ContainsKey("editContact");
         FromTicketNumber = FromTicketId is { } fromId ? Profile.Tickets.FirstOrDefault(t => t.TicketId == fromId)?.TicketNumber : null;
 
-        if (Profile.IdentityKind == "Crm")
+        // A CRM customer with no ticket (opened from Customer Units) has no ticket to anchor the live CRM read on; its units and phone come from the CRM snapshot.
+        if (Profile.IdentityKind == "Crm" && Profile.LastTicketId > 0)
         {
             // Live CRM details, anchored on the customer's latest ticket (the
             // endpoint verifies the CRM record is this ticket's own customer).

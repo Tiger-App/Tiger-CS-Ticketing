@@ -1,0 +1,125 @@
+@page "/Customers/Units"
+@model TigerCS.Web.Pages.CustomerUnitsModel
+@using TigerCS.Web.Services.Api
+@{
+    ViewData["Title"] = "Customer Units";
+    ViewData["ActiveNav"] = "customerunits";
+    Layout = "_Layout";
+}
+
+<div class="page customer-units">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Customer Units</h1>
+            <p class="page-subtitle">CRM customers with a Booked or Sold unit, one row per customer and unit — with or without tickets.</p>
+        </div>
+    </div>
+
+    <form class="filter-bar" id="customerUnitFilters" method="get" action="/Customers/Units">
+        <div class="field-group">
+            <label class="field-label" for="projectId">Project</label>
+            <select class="field-select" id="projectId" name="projectId">
+                <option value="">All projects</option>
+                @foreach (var p in Model.Projects)
+                {
+                    <option value="@p.ProjectId" selected="@(Model.ProjectId == p.ProjectId)">@p.Name</option>
+                }
+            </select>
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="unit">Unit number or code</label>
+            <input class="field-input" id="unit" type="search" name="unit" value="@Model.Unit" placeholder="e.g. 101 or TP140-101" />
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="phone">Phone number</label>
+            <input class="field-input" id="phone" type="search" name="phone" value="@Model.Phone" placeholder="+971 50 123 4567 or 050 123 4567" />
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="status">Status</label>
+            <select class="field-select" id="status" name="status">
+                @foreach (var o in CustomerUnitsModel.StatusOptions)
+                {
+                    <option value="@o" selected="@(Model.Status == o)">@o</option>
+                }
+            </select>
+        </div>
+        <div class="filter-bar__submit">
+            <button type="submit" class="btn btn-sm btn-gold">Search</button>
+            <a class="btn btn-ghost btn-sm" href="/Customers/Units">Reset</a>
+        </div>
+    </form>
+
+    @if (Model.Data is { Status: "Stale" or "SyncFailed" } warning)
+    {
+        <div class="alert alert-warning" role="status" data-data-state="@warning.Status">
+            <span>@warning.Message@(warning.LastSuccessUtc is { } at ? $" Last successful load: {TigerCS.Web.Models.TicketDisplay.ToUae(at):MMM d, yyyy HH:mm}." : "")</span>
+        </div>
+    }
+
+    <div class="panel">
+        @if (Model.Outcome == ApiOutcome.Unauthorized)
+        {
+            <div class="error-state"><p>Your session is no longer valid. <a class="link-muted" href="/Logout">Sign in again</a>.</p></div>
+        }
+        else if (Model.Outcome == ApiOutcome.Forbidden)
+        {
+            <div class="error-state"><p>Your role does not have access to customers.</p></div>
+        }
+        else if (Model.Outcome != ApiOutcome.Success)
+        {
+            <div class="error-state" data-state="error"><p>Tiger Ticketing System could not load the customer units. Try again in a moment.</p></div>
+        }
+        else if (Model.DataMissing)
+        {
+            <div class="error-state" data-state="@Model.Data!.Status"><p>@Model.Data.Message</p></div>
+        }
+        else if (Model.Rows.Count == 0)
+        {
+            <div class="empty-state" data-state="empty">
+                <p class="empty-state__title">@(Model.HasFilters ? "No units match these filters." : "No Booked or Sold units.")</p>
+                @if (Model.HasFilters) { <a class="btn btn-sm" href="/Customers/Units">Reset</a> }
+            </div>
+        }
+        else
+        {
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Customer Name</th>
+                            <th>Phone Number</th>
+                            <th>Project Name</th>
+                            <th>Unit Number</th>
+                            <th>Unit Code</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Model.Rows)
+                        {
+                            <tr data-customer-key="@row.CustomerKey">
+                                <td><a class="cell-primary" href="@CustomersModel.ProfileHref(row.CustomerKey)">@row.CustomerName</a></td>
+                                <td class="text-mono">@(row.PhoneNumber ?? "—")</td>
+                                <td>@row.ProjectName</td>
+                                <td>@row.UnitNumber</td>
+                                <td class="text-mono">@row.UnitCode</td>
+                                <td><span class="badge @(row.Status == "Sold" ? "badge-active" : "badge-neutral")">@row.Status</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        @if (Model.Outcome == ApiOutcome.Success && !Model.DataMissing)
+        {
+            <div class="panel__footer">
+                <span class="pager-range">@(Model.TotalCount == 0 ? "No records" : $"Showing {(Model.PageNumber - 1) * Model.PageSize + 1}–{Math.Min(Model.PageNumber * Model.PageSize, Model.TotalCount)} of {Model.TotalCount}") <span class="pager-page">· Page @Model.PageNumber of @Model.TotalPages</span></span>
+                <nav class="pagination" aria-label="Pagination">
+                    @if (Model.PageNumber > 1) { <a href="@Model.PageUrl(Model.PageNumber - 1)">Prev</a> } else { <span class="is-disabled">Prev</span> }
+                    @if (Model.PageNumber < Model.TotalPages) { <a href="@Model.PageUrl(Model.PageNumber + 1)">Next</a> } else { <span class="is-disabled">Next</span> }
+                </nav>
+            </div>
+        }
+    </div>
+</div>

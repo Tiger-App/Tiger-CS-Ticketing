@@ -245,6 +245,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CustomerProfileAppService>();
         services.AddScoped<ICustomerDirectoryRepository, CustomerDirectoryRepository>();
         services.AddScoped<CustomerDirectoryAppService>();
+        services.AddScoped<CustomerUnitsAppService>();
         services.AddScoped<ICustomerContactDetailRepository, CustomerContactDetailRepository>();
         services.AddScoped<CustomerContactAppService>();
         services.AddScoped<ICustomerProfileOverrideRepository, CustomerProfileOverrideRepository>();
