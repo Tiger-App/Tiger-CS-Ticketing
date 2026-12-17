@@ -5,7 +5,7 @@ namespace TigerCS.Tests.CustomerUnits;
 /// <summary>
 /// In-memory CRM owner snapshot for the Customer Units tests. It keeps the rows the real refresh service hands it (so eligibility is proven through the real rule) and answers the
 /// three Customer Units reads with the same shape as the SQL: current run only, Sold / Contract only, one row per (customer, unit), Sold over Contract, filters combined with AND,
-/// ordered by project (descending) / unit code / name, one page at a time.
+/// ordered by project id (descending) / unit code / name, one page at a time.
 /// </summary>
 public sealed class FakeCustomerUnitStore : ICollectionsCrmOwnerStore
 {
@@ -45,7 +45,7 @@ public sealed class FakeCustomerUnitStore : ICollectionsCrmOwnerStore
                 && (q.PhoneE164 is null || r.PhoneNorm == q.PhoneE164)
                 && (q.PhoneDigits is null || r.PhoneNorm.Replace("+", "").Contains(q.PhoneDigits)))
             .Where(r => q.LeadStatus is null || r.LeadStatus == q.LeadStatus)
-            .OrderByDescending(r => r.ProjectName, StringComparer.Ordinal).ThenBy(r => r.UnitKey, StringComparer.Ordinal).ThenBy(r => r.FullName, StringComparer.Ordinal).ThenBy(r => r.CustomerId)
+            .OrderByDescending(r => r.ProjectId).ThenBy(r => r.UnitKey, StringComparer.Ordinal).ThenBy(r => r.FullName, StringComparer.Ordinal).ThenBy(r => r.CustomerId)
             .ToList();
         return Task.FromResult(new CrmCustomerUnitPage(rows.Skip((q.Page - 1) * q.PageSize).Take(q.PageSize).ToList(), rows.Count));
     }

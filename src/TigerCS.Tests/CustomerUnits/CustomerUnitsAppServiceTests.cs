@@ -49,12 +49,12 @@ public sealed class CustomerUnitsAppServiceTests
     ];
 
     [Fact]
-    public async Task The_list_is_ordered_by_project_name_descending()
+    public async Task The_list_is_ordered_by_project_id_descending()
     {
         var (service, _) = await ArrangeAsync(Mixed());
         var result = await service.ListAsync(new());
 
-        Assert.Equal(["Blue Wave", "Al Ghaf", "Al Ghaf"], result.Items.Select(i => i.ProjectName));
+        Assert.Equal([140, 140, 124], result.Items.Select(i => i.ProjectId));   // 140 (Al Ghaf) before 124 (Blue Wave): the id, not the name, decides
     }
 
     [Fact]

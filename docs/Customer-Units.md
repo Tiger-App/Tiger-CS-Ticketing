@@ -9,7 +9,7 @@
 * The refresh keeps only buyer relations (`customerType = 1`) whose status is Sold or Contract and never a cancelled lead (`CrmSaleEligibility`); the page query additionally restricts to `LeadStatus IN (8, 9)`. Approved, Cancelled, Reserved and every other status never appear.
 * One row per (CRM customer, CRM unit). A customer holding both a Sold and a Contract lead of one unit is one **Sold** row.
 
-The list is ordered by project name **descending**, then unit code, customer name and customer id. The Project dropdown stays alphabetical.
+The list is ordered by project id **descending** (newest project first), then unit code, customer name and customer id. The Project dropdown stays alphabetical.
 
 ## API (Customers.View)
 | | |
