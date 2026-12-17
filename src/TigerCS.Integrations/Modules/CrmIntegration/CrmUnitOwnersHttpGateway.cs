@@ -16,17 +16,12 @@ public sealed class CrmUnitOwnersHttpGateway(HttpClient httpClient, IOptions<Crm
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = true };
 
-    public Task<CrmUnitOwnersPage> GetPageAsync(int page, int pageSize, CancellationToken cancellationToken) => FetchAsync(page, pageSize, false, cancellationToken);
-
-    /// <summary>The same endpoint with <c>&amp;includeAllStatuses=true</c> (Customer Units only). The request is otherwise identical: same path, paging and X-SECRET-KEY.</summary>
-    public Task<CrmUnitOwnersPage> GetAllStatusesPageAsync(int page, int pageSize, CancellationToken cancellationToken) => FetchAsync(page, pageSize, true, cancellationToken);
-
-    private async Task<CrmUnitOwnersPage> FetchAsync(int page, int pageSize, bool allStatuses, CancellationToken cancellationToken)
+    public async Task<CrmUnitOwnersPage> GetPageAsync(int page, int pageSize, CancellationToken cancellationToken)
     {
         var secret = options.Value.SecretKey;
         if (string.IsNullOrWhiteSpace(secret) || string.IsNullOrWhiteSpace(options.Value.BaseUrl))
             return new(CrmUnitOwnersOutcome.NotConfigured, [], Message: "Crm:BaseUrl / Crm:SecretKey are not configured.");
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"TicketingSystem/GetUnitOwners?page={page}&pageSize={pageSize}{(allStatuses ? "&includeAllStatuses=true" : "")}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"TicketingSystem/GetUnitOwners?page={page}&pageSize={pageSize}");
         request.Headers.TryAddWithoutValidation("X-SECRET-KEY", secret);
         HttpResponseMessage response;
         try { response = await httpClient.SendAsync(request, cancellationToken); }
@@ -49,13 +44,12 @@ public sealed class CrmUnitOwnersHttpGateway(HttpClient httpClient, IOptions<Crm
             if (payload is null || !payload.Success || payload.Owners is null)
                 return new(CrmUnitOwnersOutcome.InvalidResponse, [], Message: payload?.Message ?? "CRM answered without an owners list.");
             return new(CrmUnitOwnersOutcome.Success, payload.Owners.Select(o => new CrmUnitOwnerDto(o.LeadId, o.LeadStatus, o.LeadStatusName, o.CustomerType, o.CustomerId,
-                o.FullNameEnglish, o.FullNameArabic, o.MobileNumber, o.Email, o.UnitId, o.UnitNumber, o.ProjectId, o.ProjectCode, o.ProjectName)).ToList(), payload.Total,
-                AllStatusesAcknowledged: allStatuses && payload.IncludeAllStatuses == true);
+                o.FullNameEnglish, o.FullNameArabic, o.MobileNumber, o.Email, o.UnitId, o.UnitNumber, o.ProjectId, o.ProjectCode, o.ProjectName)).ToList(), payload.Total);
         }
     }
 }
 
-internal sealed record CrmUnitOwnersHttpResponse(bool Success, string? Message, int? Total, List<CrmUnitOwnerHttpDto>? Owners, bool? IncludeAllStatuses = null);
+internal sealed record CrmUnitOwnersHttpResponse(bool Success, string? Message, int? Total, List<CrmUnitOwnerHttpDto>? Owners);
 
 internal sealed record CrmUnitOwnerHttpDto(
     int LeadId, int LeadStatus, string? LeadStatusName, int CustomerType, int CustomerId, string? FullNameEnglish, string? FullNameArabic, string? MobileNumber, string? Email,

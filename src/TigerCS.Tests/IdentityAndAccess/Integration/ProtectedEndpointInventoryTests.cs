@@ -196,7 +196,6 @@ public class ProtectedEndpointInventoryTests : IClassFixture<TigerCsApiFactory>
         ["GET /api/customers"] = nameof(SystemAdministratorEndpointAuthorizationTests.ListCustomers_Returns200),
         ["GET /api/customer-units"] = nameof(SystemAdministratorEndpointAuthorizationTests.ListCustomerUnits_Returns200),
         ["GET /api/customer-units/projects"] = nameof(SystemAdministratorEndpointAuthorizationTests.ListCustomerUnits_Returns200),
-        ["GET /api/customer-units/statuses"] = nameof(SystemAdministratorEndpointAuthorizationTests.ListCustomerUnits_Returns200),
         ["GET /api/customers/profile/{customerKey}"] = nameof(SystemAdministratorEndpointAuthorizationTests.GetCustomerProfileByKey_Returns200),
         ["PUT /api/customers/profile/{customerKey}"] = nameof(Customers.CustomerProfileEditEndpointTests.Edit_IsRestrictedToAdministratorsCsManagersAndGrantedUsers_AndCanBeRevoked),
         ["POST /api/customers/profile/{customerKey}/properties"] = nameof(Customers.CustomerProfileAuditEndpointTests.Properties_AreAddedEditedAndRemoved_AndEveryChangeIsAudited),

@@ -1,3 +1,4 @@
+using TigerCS.Application.Modules.Collections.Abstractions;
 using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Application.Modules.Ticketing.Dto;
 using TigerCS.Domain.Common;
@@ -17,7 +18,7 @@ namespace TigerCS.Application.Modules.Ticketing.Services;
 public sealed class CustomerDirectoryAppService(
     ICustomerDirectoryRepository repository,
     TicketQueryAppService ticketQueryAppService,
-    ICustomerUnitsStore? customerUnits = null)
+    ICollectionsCrmOwnerStore? crmOwners = null)
 {
     public const int DefaultPageSize = 25;
     public const int MaxPageSize = 100;
@@ -137,8 +138,8 @@ public sealed class CustomerDirectoryAppService(
 
         if (profile is null && identity.Kind == CustomerIdentityKind.Crm && identity.CrmBuyerCustomerId is { } crmId)
         {
-            // A CRM customer with no (visible) ticket: the Customer Units page lists every Sold / Booked customer, so its link must open. The profile is built from the same
-            // Customer Units snapshot - same identity (crm:{id}), no new customer record, never matched by phone - and carries no tickets or interactions.
+            // A CRM customer with no (visible) ticket: the Customer Units page lists every Sold / Contract customer, so its link must open. The profile is built from the same
+            // local CRM owner snapshot - same identity (crm:{id}), no new customer record, never matched by phone - and carries no tickets or interactions.
             profile = await TryBuildCrmOnlyProfileAsync(identity, crmId, cancellationToken);
         }
 
@@ -149,14 +150,14 @@ public sealed class CustomerDirectoryAppService(
 
     private async Task<CustomerDirectoryProfileDto?> TryBuildCrmOnlyProfileAsync(CustomerIdentity identity, int crmId, CancellationToken cancellationToken)
     {
-        if (customerUnits is null) return null;
-        IReadOnlyList<CustomerUnitRow> rows;
+        if (crmOwners is null) return null;
+        IReadOnlyList<CrmCustomerUnitRow> rows;
         DateTime seenAt;
         try
         {
-            rows = await customerUnits.GetCustomerUnitsAsync(crmId, cancellationToken);
+            rows = await crmOwners.GetCustomerUnitsAsync(crmId, cancellationToken);
             if (rows.Count == 0) return null;
-            seenAt = (await customerUnits.GetStateAsync(cancellationToken)).LastSuccessUtc ?? DateTime.UtcNow;
+            seenAt = (await crmOwners.GetStateAsync(cancellationToken)).LastSuccessUtc ?? DateTime.UtcNow;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

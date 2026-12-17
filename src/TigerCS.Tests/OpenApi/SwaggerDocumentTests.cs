@@ -142,7 +142,6 @@ public class SwaggerDocumentTests(SwaggerDocumentFixture fixture) : IClassFixtur
         "GET /api/customers",
         "GET /api/customer-units",
         "GET /api/customer-units/projects",
-        "GET /api/customer-units/statuses",
         "GET /api/customers/profile/{customerKey}",
         "PUT /api/customers/profile/{customerKey}",
         "POST /api/customers/profile/{customerKey}/properties",

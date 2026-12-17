@@ -245,11 +245,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CustomerProfileAppService>();
         services.AddScoped<ICustomerDirectoryRepository, CustomerDirectoryRepository>();
         services.AddScoped<CustomerDirectoryAppService>();
-        services.Configure<CustomerUnitsOptions>(configuration.GetSection(CustomerUnitsOptions.SectionName));
-        services.AddSingleton(sp => sp.GetRequiredService<IOptions<CustomerUnitsOptions>>().Value);
-        services.AddScoped<ICustomerUnitsStore, SqlCustomerUnitsStore>();
         services.AddScoped<CustomerUnitsAppService>();
-        services.AddScoped<CustomerUnitsRefreshService>();
         services.AddScoped<ICustomerContactDetailRepository, CustomerContactDetailRepository>();
         services.AddScoped<CustomerContactAppService>();
         services.AddScoped<ICustomerProfileOverrideRepository, CustomerProfileOverrideRepository>();

@@ -32,13 +32,13 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
 
     private readonly ConcurrentQueue<string> _requests = new();
     private readonly WebApplicationFactory<TigerCsWeb::Program> _factory;
-    private CustomerUnitsListResultDto _list = Ready([Row(435021, "Sara Ahmed", "Al Ghaf", "101", "TP140-101", 8, "Sold"), Row(435021, "Sara Ahmed", "Blue Wave", "202", "TP124-202", 4, "Approved with Accounting Admin")], 2);
+    private CustomerUnitsListResultDto _list = Ready([Row(435021, "Sara Ahmed", "Al Ghaf", "101", "TP140-101", "Sold"), Row(435021, "Sara Ahmed", "Blue Wave", "202", "TP124-202", "Contract")], 2);
     private bool _apiFails;
 
     private static CustomerUnitsDataStateDto Ok => new("Ready", Now, null);
     private static CustomerUnitsListResultDto Ready(IReadOnlyList<CustomerUnitRowDto> rows, int total, int page = 1) => new(rows, total, page, 50, Ok);
-    private static CustomerUnitRowDto Row(int id, string name, string project, string unit, string code, int leadStatus, string status) =>
-        new(id, $"crm:{id}", name, "+971501234567", 140, project, id + unit.Length, unit, code, id * 10 + unit.Length, leadStatus, status);
+    private static CustomerUnitRowDto Row(int id, string name, string project, string unit, string code, string status) =>
+        new(id, $"crm:{id}", name, "+971501234567", 140, project, id + unit.Length, unit, code, status);
 
     public CustomerUnitsPageRenderTests()
     {
@@ -82,21 +82,8 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
         Assert.DoesNotContain("stat-card", html, StringComparison.Ordinal);
         Assert.DoesNotContain("kpi", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("TP140-101", html, StringComparison.Ordinal);
+        Assert.Contains(">Contract</span>", html, StringComparison.Ordinal);
         Assert.Contains(">Sold</span>", html, StringComparison.Ordinal);
-        Assert.Contains(">Approved with Accounting Admin</span>", html, StringComparison.Ordinal);   // CRM's own name, never remapped to Booked / Sold
-    }
-
-    [Fact]
-    public async Task The_status_dropdown_defaults_to_All_Statuses_and_lists_every_CRM_status_by_its_own_name()
-    {
-        var html = await GetAsync("/Customers/Units");
-
-        Assert.Contains("<option value=\"\">All Statuses</option>", html, StringComparison.Ordinal);
-        Assert.Contains("All Statuses", html, StringComparison.Ordinal);
-        Assert.Contains(">Approved with Accounting Admin</option>", html, StringComparison.Ordinal);
-        Assert.Contains(">Cancelled</option>", html, StringComparison.Ordinal);
-        Assert.Contains(_requests, r => r == "/api/customer-units/statuses");
-        Assert.DoesNotContain(_requests, r => r.Contains("leadStatus", StringComparison.Ordinal));   // default = no status filter
     }
 
     [Fact]
@@ -120,21 +107,21 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
     [Fact]
     public async Task The_filters_and_page_are_sent_to_the_Api_and_shown_back_in_the_form_and_paging_links()
     {
-        _list = Ready([Row(1, "A", "Al Ghaf", "101", "TP140-101", 8, "Sold")], 120, page: 2);
-        var html = await GetAsync("/Customers/Units?projectId=140&unit=101&phone=050%20123%204567&leadStatus=8&page=2");
+        _list = Ready([Row(1, "A", "Al Ghaf", "101", "TP140-101", "Sold")], 120, page: 2);
+        var html = await GetAsync("/Customers/Units?projectId=140&unit=101&phone=050%20123%204567&status=Sold&page=2");
 
         var call = Assert.Single(_requests, r => r.StartsWith("/api/customer-units?", StringComparison.Ordinal));
         Assert.Contains("projectId=140", call);
         Assert.Contains("unit=101", call);
         Assert.Contains("phone=050+123+4567", call);
-        Assert.Contains("leadStatus=8", call);
+        Assert.Contains("status=Sold", call);
         Assert.Contains("page=2", call);
         Assert.Contains("value=\"050 123 4567\"", html, StringComparison.Ordinal);
-        Assert.Contains("<option value=\"8\" selected", html, StringComparison.Ordinal);
+        Assert.Contains("<option value=\"Sold\" selected", html, StringComparison.Ordinal);
         Assert.Contains("Showing 51&#x2013;100 of 120", html, StringComparison.Ordinal);
         Assert.Contains("Page 2 of 3", html, StringComparison.Ordinal);
         Assert.Contains("page=3", html, StringComparison.Ordinal);        // Next keeps the filters and moves the page
-        Assert.Contains("leadStatus=8", html[html.IndexOf("pagination", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Contains("status=Sold", html[html.IndexOf("pagination", StringComparison.Ordinal)..], StringComparison.Ordinal);
         Assert.Contains(">Search</button>", html, StringComparison.Ordinal);
         Assert.Contains(">Reset</a>", html, StringComparison.Ordinal);
     }
@@ -143,7 +130,7 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
     public async Task No_matches_says_so_and_offers_Reset()
     {
         _list = Ready([], 0);
-        var html = await GetAsync("/Customers/Units?leadStatus=6");
+        var html = await GetAsync("/Customers/Units?status=Contract");
 
         Assert.Contains("No units match these filters.", html, StringComparison.Ordinal);
         Assert.Contains("data-state=\"empty\"", html, StringComparison.Ordinal);
@@ -168,7 +155,7 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
     [InlineData("SyncFailed", "synchronisation failed")]
     public async Task A_stale_or_failed_sync_keeps_the_rows_and_warns_above_them(string status, string message)
     {
-        _list = new([Row(1, "A", "Al Ghaf", "101", "TP140-101", 8, "Sold")], 1, 1, 50, new(status, Now.AddHours(-9), status == "Stale" ? "The CRM data is out of date." : "The last CRM synchronisation failed; the previous complete data is shown."));
+        _list = new([Row(1, "A", "Al Ghaf", "101", "TP140-101", "Sold")], 1, 1, 50, new(status, Now.AddHours(-9), status == "Stale" ? "The CRM data is out of date." : "The last CRM synchronisation failed; the previous complete data is shown."));
         var html = await GetAsync("/Customers/Units");
 
         Assert.Contains(message, html, StringComparison.Ordinal);
@@ -184,7 +171,7 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
 
         Assert.Contains("could not load the customer units", html, StringComparison.Ordinal);
         Assert.DoesNotContain("No units match", html, StringComparison.Ordinal);
-        
+        Assert.DoesNotContain("No Sold or Contract units", html, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -249,7 +236,6 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
                 "/api/users/me" => new CurrentUserResponseDto(ViewerId, "Test Agent", [Roles.CsAgent], [new DepartmentMembershipDto(2, "Customer Service", true)], true),
                 "/api/departments" => new[] { new DepartmentDto(2, "Customer Service") },
                 "/api/customer-units" => test._list,
-                "/api/customer-units/statuses" => new CustomerUnitStatusesResultDto([new(4, "Approved with Accounting Admin"), new(6, "Cancelled"), new(8, "Sold")], Ok),
                 "/api/customer-units/projects" => new CustomerUnitProjectsResultDto([new(140, "Al Ghaf"), new(124, "Blue Wave")], Ok),
                 "/api/customers/profile/crm:435021" => NoTicketProfile,
                 _ => null,

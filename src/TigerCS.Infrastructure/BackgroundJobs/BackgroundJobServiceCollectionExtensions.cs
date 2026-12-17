@@ -70,7 +70,6 @@ public static class BackgroundJobServiceCollectionExtensions
         services.AddScoped<CollectionsReceivablesRefreshJob>();
         services.AddScoped<CollectionsReceivablesCompanyRetryJob>();
         services.AddScoped<CollectionsCrmOwnersRefreshJob>();
-        services.AddScoped<CustomerUnitsRefreshJob>();
         services.AddScoped<CollectionsReviewRefreshJob>();
         services.AddScoped<CollectionsDispatchJob>();
         services.AddScoped<CollectionsSuppressionJob>();
@@ -348,19 +347,6 @@ public static class BackgroundJobServiceCollectionExtensions
         manager.AddOrUpdate<CollectionsCrmOwnersRefreshJob>(CollectionsCrmOwnersRefreshJob.RecurringJobId, job => job.RunAsync(CancellationToken.None),
             string.IsNullOrWhiteSpace(crmOptions.RefreshCron) ? "15 * * * *" : crmOptions.RefreshCron);
         if (crmOptions.RefreshOnStartup) manager.Trigger(CollectionsCrmOwnersRefreshJob.RecurringJobId);
-    }
-
-    /// <summary>Registers the recurring Customer Units reload while <c>CustomerUnits:CrmSync:Enabled</c> is true; removes it otherwise.</summary>
-    public static void UseTigerCsRecurringCustomerUnitsRefresh(
-        this IServiceProvider services, BackgroundJobOptions backgroundJobOptions, TigerCS.Application.Modules.Ticketing.CustomerUnitsOptions unitsOptions)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        if (!backgroundJobOptions.Enabled) return;
-        var manager = services.GetRequiredService<IRecurringJobManager>();
-        if (!unitsOptions.Enabled) { manager.RemoveIfExists(CustomerUnitsRefreshJob.RecurringJobId); return; }
-        manager.AddOrUpdate<CustomerUnitsRefreshJob>(CustomerUnitsRefreshJob.RecurringJobId, job => job.RunAsync(CancellationToken.None),
-            string.IsNullOrWhiteSpace(unitsOptions.RefreshCron) ? "30 * * * *" : unitsOptions.RefreshCron);
-        if (unitsOptions.RefreshOnStartup) manager.Trigger(CustomerUnitsRefreshJob.RecurringJobId);
     }
 
     /// <summary>
