@@ -176,7 +176,7 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
 
             SELECT CustomerId, FullName, Mobile, PhoneNorm, ProjectId, ProjectCode, ProjectName, UnitId, UnitNumber, UnitKey, LeadStatus, COUNT(*) OVER() AS Total
               FROM g{status}
-             ORDER BY ProjectName, ProjectCode, UnitKey, FullName, CustomerId
+             ORDER BY ProjectName DESC, ProjectCode DESC, UnitKey, FullName, CustomerId
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
             """;
         var rows = new List<CrmCustomerUnitRow>();

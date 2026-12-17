@@ -49,6 +49,15 @@ public sealed class CustomerUnitsAppServiceTests
     ];
 
     [Fact]
+    public async Task The_list_is_ordered_by_project_name_descending()
+    {
+        var (service, _) = await ArrangeAsync(Mixed());
+        var result = await service.ListAsync(new());
+
+        Assert.Equal(["Blue Wave", "Al Ghaf", "Al Ghaf"], result.Items.Select(i => i.ProjectName));
+    }
+
+    [Fact]
     public async Task Only_Contract_and_Sold_buyers_are_listed_and_nothing_else()
     {
         var (service, _) = await ArrangeAsync(Mixed());
