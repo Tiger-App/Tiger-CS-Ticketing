@@ -77,69 +77,89 @@
         case DocumentsPanelState.Loaded:
             var send = data!.Send;
             var unitLine = data.Units.FirstOrDefault(u => u.LeadId == data.SelectedLeadId);
-            <div class="payment-toolbar__meta">
-                @if (unitLine is not null)
+            var showUnitLine = unitLine is not null && data.Units.Count <= 1;
+            var openIcon = "M14 4h6v6M20 4 10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5";
+            var downloadIcon = "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14";
+            var sendIcon = "M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5v-11Zm0 .5 8 6 8-6";
+            <div class="documents-meta" data-documents-meta>
+                @if (showUnitLine)
                 {
-                    <span>Unit <strong>@CustomerDocumentsPanel.UnitLabel(unitLine)</strong></span>
+                    <span>Unit <strong>@CustomerDocumentsPanel.UnitLabel(unitLine!)</strong></span>
                 }
                 @if (send.MaskedDestination is { } masked)
                 {
-                    <span>Sent to the email CRM holds: <strong>@masked</strong></span>
+                    <span title="Documents are sent to the email CRM holds for this customer">Email <strong data-documents-email>@masked</strong></span>
+                }
+                else
+                {
+                    <span>Email <strong>none on record</strong></span>
                 }
             </div>
 
             @if (!send.Available)
             {
-                <div class="alert alert-info" role="status" data-documents-send-unavailable><span><strong>Send to customer is unavailable.</strong> @send.UnavailableReason</span></div>
+                <div class="documents-note" role="status" data-documents-send-unavailable title="@send.UnavailableReason">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6" /><path d="M12 8v5M12 16h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+                    <span><strong>Sending unavailable.</strong> @send.UnavailableReason</span>
+                </div>
             }
 
-            @foreach (var group in data.Groups)
-            {
-                <section class="documents-group" data-documents-group="@group.DocumentType">
-                    <h3 class="payment-section-title">@group.Label <span class="id-fallback">CRM type @group.CrmAttachmentType</span></h3>
-                    @if (group.Status != "Ok")
-                    {
-                        <div class="alert alert-error" role="alert" data-documents-group-error><span>@group.Label could not be retrieved. @group.Message</span></div>
-                    }
-                    else if (group.Documents.Count == 0)
-                    {
-                        <div class="empty-state empty-state--compact" data-documents-empty><p>No @group.Label.ToLowerInvariant() on record for this unit.</p></div>
-                    }
-                    else
-                    {
-                        <div class="table-scroll">
-                            <table class="data-table">
-                                <thead>
-                                    <tr><th>Name</th><th>Type</th><th class="col-actions">File</th><th class="col-actions">Send</th></tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var document in group.Documents)
-                                    {
-                                        <tr data-document-row="@document.RecordId">
-                                            <td class="cell-primary">@document.Name</td>
-                                            <td>@group.Label</td>
-                                            <td class="col-actions">
-                                                <a class="btn btn-sm" href="@panel.FileHref(group, document, false)" target="_blank" rel="noopener" data-document-open>Open</a>
-                                                <a class="btn btn-sm" href="@panel.FileHref(group, document, true)" data-document-download>Download</a>
-                                            </td>
-                                            <td class="col-actions">
+            <div class="table-scroll">
+                <table class="data-table documents-table" data-documents-table>
+                    <thead>
+                        <tr><th scope="col">Document Type</th><th scope="col">File Name</th><th scope="col" class="documents-actions-col">Actions</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var group in data.Groups)
+                        {
+                            if (group.Status != "Ok")
+                            {
+                                <tr data-documents-group="@group.DocumentType">
+                                    <td class="cell-primary">@group.Label</td>
+                                    <td colspan="2"><span class="documents-missing documents-missing--error" role="alert" data-documents-group-error>@group.Label could not be retrieved. @group.Message</span></td>
+                                </tr>
+                            }
+                            else if (group.Documents.Count == 0)
+                            {
+                                <tr data-documents-group="@group.DocumentType" data-documents-empty>
+                                    <td class="cell-primary">@group.Label</td>
+                                    <td colspan="2"><span class="documents-missing">Not available</span></td>
+                                </tr>
+                            }
+                            else
+                            {
+                                foreach (var document in group.Documents)
+                                {
+                                    <tr data-documents-group="@group.DocumentType" data-document-row="@document.RecordId">
+                                        <td class="cell-primary">@group.Label</td>
+                                        <td class="documents-file" title="@document.Name">@document.Name</td>
+                                        <td class="documents-actions-col">
+                                            <div class="documents-actions">
+                                                <a class="icon-btn documents-icon" href="@panel.FileHref(group, document, false)" target="_blank" rel="noopener" data-tip="Open" aria-label="Open @document.Name" data-document-open>
+                                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="@openIcon" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                                                </a>
+                                                <a class="icon-btn documents-icon" href="@panel.FileHref(group, document, true)" data-tip="Download" aria-label="Download @document.Name" data-document-download>
+                                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="@downloadIcon" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                                                </a>
                                                 <form method="post" asp-page="/CustomerProfile" asp-page-handler="SendDocument" asp-route-customerKey="@panel.CustomerKey" data-document-send-form>
                                                     <input type="hidden" name="unit" value="@data.SelectedLeadId" />
                                                     <input type="hidden" name="type" value="@group.DocumentType" />
                                                     <input type="hidden" name="record" value="@document.RecordId" />
                                                     <input type="hidden" name="documentName" value="@document.Name" />
                                                     <input type="hidden" name="idempotencyKey" value="@Guid.NewGuid().ToString("N")" />
-                                                    <button type="submit" class="btn btn-sm btn-gold" disabled="@(!send.Available)" title="@(send.Available ? "Email this document to the customer as an attachment" : send.UnavailableReason)" data-document-send>Send to customer</button>
+                                                    <button type="submit" class="icon-btn documents-icon documents-icon--send" disabled="@(!send.Available)" title="@(send.Available ? "Send to Customer" : send.UnavailableReason)" data-tip="@(send.Available ? "Send to Customer" : "Sending unavailable")" aria-label="Send @document.Name to customer" data-document-send>
+                                                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="@sendIcon" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                                                    </button>
                                                 </form>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                    }
-                </section>
-            }
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
             break;
     }
 </div>

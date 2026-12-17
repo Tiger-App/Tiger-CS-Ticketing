@@ -2140,11 +2140,56 @@ a.badge:hover { text-decoration: underline; }
 
 /* ---- Customer Profile · Documents tab --------------------------------- */
 
-.documents-tab { display: flex; flex-direction: column; gap: var(--space-4); }
+.documents-tab { display: flex; flex-direction: column; gap: var(--space-2); }
 .documents-tab[aria-busy='true'] { opacity: .55; pointer-events: none; }
-.documents-group { display: flex; flex-direction: column; gap: var(--space-2); }
-.documents-group .col-actions { white-space: nowrap; }
-.documents-group .col-actions form { display: inline; }
+.documents-tab .alert { margin-bottom: 0; padding: var(--space-2) var(--space-3); font-size: 13px; line-height: 1.4; }
+.documents-tab .payment-toolbar__selector { margin: 0; }
+.documents-tab .payment-toolbar__selector .field-group { gap: 2px; }
+.documents-tab .empty-state { padding: var(--space-4); }
+
+/* Email (and, with one unit, the unit) under the selector: one quiet line. */
+.documents-meta { display: flex; flex-wrap: wrap; gap: 2px var(--space-4); font-size: 13px; color: var(--color-text-secondary); }
+.documents-meta strong { color: var(--color-text); font-weight: 600; overflow-wrap: anywhere; }
+
+/* "Sending unavailable": one short line, the reason ellipsised (its full text is the tooltip). */
+.documents-note {
+  display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px var(--space-3);
+  border: 1px solid var(--color-ink-line); border-radius: var(--radius-sm); background: var(--color-ink-tint); color: var(--color-ink);
+  font-size: 12px; line-height: 1.4;
+}
+.documents-note svg { width: 14px; height: 14px; flex: none; }
+.documents-note span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* One compact table for every document type. */
+.documents-table th { padding: 7px var(--space-3); }
+.documents-table td { padding: 5px var(--space-3); min-height: 0; }
+.documents-table td.cell-primary { white-space: nowrap; }
+.documents-table .documents-file { max-width: 0; width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.documents-table .documents-actions-col { width: 1%; white-space: nowrap; text-align: right; }
+.documents-missing { color: var(--color-text-secondary); font-style: italic; }
+.documents-missing--error { color: var(--color-critical); font-style: normal; white-space: normal; }
+.documents-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.documents-actions form { display: inline-flex; margin: 0; }
+
+/* Icon actions: a tooltip to the LEFT of the icon (the table scroller would clip one above the first row or below the last). */
+.documents-icon { position: relative; text-decoration: none; }
+.documents-icon:hover, .documents-icon:focus-visible { color: var(--color-gold-dark); }
+.documents-icon:focus-visible { outline: 2px solid var(--color-gold-dark); outline-offset: 1px; }
+.documents-icon[disabled] { opacity: .45; cursor: not-allowed; background: transparent; border-color: transparent; }
+.documents-icon[data-tip]::after {
+  content: attr(data-tip); position: absolute; right: calc(100% + 4px); top: 50%; transform: translateY(-50%);
+  padding: 3px 8px; border-radius: var(--radius-sm); background: var(--color-text); color: var(--color-surface);
+  font-size: 12px; line-height: 1.3; white-space: nowrap; pointer-events: none; opacity: 0; z-index: 5;
+}
+.documents-icon[data-tip]:hover::after, .documents-icon[data-tip]:focus-visible::after { opacity: 1; }
+.documents-tab .payment-toolbar__selector .field-select { max-width: 420px; }
+@media (max-width: 560px) {
+  /* Narrow screens: the file name wraps (never an unreadable "Reservatio…") and the icons stay on one line. */
+  .documents-table .documents-file { max-width: none; width: auto; white-space: normal; overflow-wrap: anywhere; font-size: 13px; }
+  .documents-table td.cell-primary { white-space: normal; width: 28%; }
+  .documents-table th, .documents-table td { padding-left: var(--space-2); padding-right: var(--space-2); }
+}
+@media (prefers-reduced-motion: no-preference) { .documents-icon[data-tip]::after { transition: opacity .12s ease; } }
 
 /* ---- Customer Profile · Payment tab ----------------------------------- */
 
