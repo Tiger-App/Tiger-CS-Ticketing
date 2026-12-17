@@ -628,6 +628,7 @@ public sealed class QueueingStrictMirrorTests(QueueingFixture f) : IClassFixture
             ["ChatbotInactivityCloseJob"] = "closes website/chatbot conversations via CloseForCustomerInactivityAsync, which refuses a queue ticket",
             ["CollectionsAutoDispatchJob"] = "Collections customer dispatch (messages), no ticket lifecycle or assignment",
             ["CollectionsCrmOwnersRefreshJob"] = "Collections CRM owner data, no tickets",
+            ["CustomerUnitsRefreshJob"] = "Customer Units CRM snapshot, no tickets",
             ["CollectionsDispatchJob"] = "Collections customer dispatch (messages), no ticket lifecycle or assignment",
             ["CollectionsReceivablesCompanyRetryJob"] = "Collections receivables data, no tickets",
             ["CollectionsReviewRefreshJob"] = "Collections review data, no tickets",

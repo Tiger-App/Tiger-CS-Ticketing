@@ -85,3 +85,17 @@ public sealed class CollectionsCrmOwnersRefreshJob(CollectionsCrmOwnersRefreshSe
         else throw new InvalidOperationException($"CRM owners refresh failed: {result.Message}");
     }
 }
+
+/// <summary>Recurring reload of the Customer Units snapshot (every CRM lead status). Independent of the Collections owner refresh. A failure keeps the previous data; the next tick retries.</summary>
+public sealed class CustomerUnitsRefreshJob(TigerCS.Application.Modules.Ticketing.Services.CustomerUnitsRefreshService service, ILogger<CustomerUnitsRefreshJob> logger)
+{
+    public const string RecurringJobId = "customer-units-refresh";
+
+    [AutomaticRetry(Attempts = 0)]
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        var result = await service.RefreshAsync(cancellationToken);
+        if (result.Succeeded) logger.LogInformation("Customer Units refreshed: {Stored} stored of {Fetched} fetched.", result.Stored, result.Fetched);
+        else throw new InvalidOperationException($"Customer Units refresh failed: {result.Message}");
+    }
+}

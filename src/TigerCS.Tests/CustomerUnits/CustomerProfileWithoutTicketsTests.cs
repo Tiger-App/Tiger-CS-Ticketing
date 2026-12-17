@@ -1,4 +1,4 @@
-using TigerCS.Application.Modules.Collections.Abstractions;
+using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Application.Modules.Ticketing.Dto;
 using TigerCS.Application.Modules.Ticketing.Services;
 using TigerCS.Domain.Modules.IdentityAndAccess;
@@ -23,10 +23,10 @@ public sealed class CustomerProfileWithoutTicketsTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private static CrmOwnerRow Row(int customer, string project, string unit, int unitId, int status = 8, string name = "Sara Ahmed", string phone = "+971501234567") =>
-        new($"TP{project}-{unit}", $"TP{project}", unit, customer * 10, status, customer, unitId, 7, name, "0501234567", "", phone, "", "Al Ghaf");
+    private static CustomerUnitRow Row(int customer, string project, string unit, int unitId, int status = 8, string name = "Sara Ahmed", string phone = "+971501234567", string statusName = "Sold") =>
+        new(customer * 10 + unitId, status, statusName, customer, name, "0501234567", phone, 7, $"TP{project}", "Al Ghaf", unitId, unit, $"TP{project}-{unit}");
 
-    private async Task<CustomerDirectoryProfileResult> ProfileAsync(string key, ICollectionsCrmOwnerStore? store)
+    private async Task<CustomerDirectoryProfileResult> ProfileAsync(string key, ICustomerUnitsStore? store)
     {
         using var context = _db.CreateContext();
         var queries = new TicketQueryAppService(
@@ -35,17 +35,17 @@ public sealed class CustomerProfileWithoutTicketsTests : IDisposable
         return await new CustomerDirectoryAppService(new CustomerDirectoryRepository(context), queries, store).GetProfileAsync(Guid.NewGuid(), CrossDepartment, key);
     }
 
-    private static async Task<FakeCustomerUnitStore> StoreAsync(params CrmOwnerRow[] rows)
+    private static async Task<FakeCustomerUnitStore> StoreAsync(params CustomerUnitRow[] rows)
     {
         var store = new FakeCustomerUnitStore();
-        await store.ReplaceAsync(rows, default);
+        await store.ReplaceAsync(rows, null, default);
         return store;
     }
 
     [Fact]
-    public async Task A_Sold_or_Booked_customer_with_no_ticket_opens_with_every_unit_and_the_contact_from_the_snapshot()
+    public async Task A_customer_of_any_status_with_no_ticket_opens_with_every_unit_and_the_contact_from_the_snapshot()
     {
-        var store = await StoreAsync(Row(435021, "140", "101", 1), Row(435021, "124", "202", 2, status: 9), Row(7, "140", "103", 3, name: "Someone Else"));
+        var store = await StoreAsync(Row(435021, "140", "101", 1), Row(435021, "124", "202", 2, status: 4, statusName: "Approved with Accounting Admin"), Row(7, "140", "103", 3, name: "Someone Else"));
         var result = await ProfileAsync("crm:435021", store);
 
         Assert.Equal(CustomerDirectoryProfileOutcome.Success, result.Outcome);
@@ -70,11 +70,12 @@ public sealed class CustomerProfileWithoutTicketsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_cancelled_or_other_status_customer_never_opens_through_the_snapshot()
+    public async Task A_cancelled_customer_opens_too_because_Customer_Units_lists_every_status()
     {
-        var store = await StoreAsync(Row(1, "140", "101", 1, status: 6), Row(2, "140", "102", 2, status: 4));
-        Assert.Equal(CustomerDirectoryProfileOutcome.NotFound, (await ProfileAsync("crm:1", store)).Outcome);
-        Assert.Equal(CustomerDirectoryProfileOutcome.NotFound, (await ProfileAsync("crm:2", store)).Outcome);
+        var store = await StoreAsync(Row(1, "140", "101", 1, status: 6, statusName: "Cancelled"));
+        var result = await ProfileAsync("crm:1", store);
+        Assert.Equal(CustomerDirectoryProfileOutcome.Success, result.Outcome);
+        Assert.Equal("101", Assert.Single(result.Response!.Units).UnitNumber);
     }
 
     [Fact]

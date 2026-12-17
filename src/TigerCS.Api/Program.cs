@@ -395,6 +395,11 @@ using (var backgroundJobScope = app.Services.CreateScope())
         backgroundJobOptions,
         backgroundJobScope.ServiceProvider.GetRequiredService<TigerCS.Application.Modules.Collections.CollectionsCrmOwnersOptions>());
 
+    // Customer Units snapshot (every CRM lead status) - registered only while CustomerUnits:CrmSync:Enabled is true. Independent of the Collections owner refresh above.
+    app.Services.UseTigerCsRecurringCustomerUnitsRefresh(
+        backgroundJobOptions,
+        backgroundJobScope.ServiceProvider.GetRequiredService<TigerCS.Application.Modules.Ticketing.CustomerUnitsOptions>());
+
     // Paid-after-upload suppression of Genesys contacts — registered only while upload and suppression are both enabled.
     app.Services.UseTigerCsRecurringGenesysSuppression(
         backgroundJobOptions,

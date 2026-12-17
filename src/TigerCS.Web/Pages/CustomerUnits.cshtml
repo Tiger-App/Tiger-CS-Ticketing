@@ -11,7 +11,7 @@
     <div class="page-header">
         <div>
             <h1 class="page-title">Customer Units</h1>
-            <p class="page-subtitle">CRM customers with a Booked or Sold unit, one row per customer and unit — with or without tickets.</p>
+            <p class="page-subtitle">CRM customers and their units, with CRM's own status — with or without tickets.</p>
         </div>
     </div>
 
@@ -35,11 +35,12 @@
             <input class="field-input" id="phone" type="search" name="phone" value="@Model.Phone" placeholder="+971 50 123 4567 or 050 123 4567" />
         </div>
         <div class="field-group">
-            <label class="field-label" for="status">Status</label>
-            <select class="field-select" id="status" name="status">
-                @foreach (var o in CustomerUnitsModel.StatusOptions)
+            <label class="field-label" for="leadStatus">Status</label>
+            <select class="field-select" id="leadStatus" name="leadStatus">
+                <option value="">All Statuses</option>
+                @foreach (var o in Model.Statuses)
                 {
-                    <option value="@o" selected="@(Model.Status == o)">@o</option>
+                    <option value="@o.LeadStatus" selected="@(Model.LeadStatus == o.LeadStatus)">@o.Name</option>
                 }
             </select>
         </div>
@@ -76,7 +77,7 @@
         else if (Model.Rows.Count == 0)
         {
             <div class="empty-state" data-state="empty">
-                <p class="empty-state__title">@(Model.HasFilters ? "No units match these filters." : "No Booked or Sold units.")</p>
+                <p class="empty-state__title">@(Model.HasFilters ? "No units match these filters." : "No customer units.")</p>
                 @if (Model.HasFilters) { <a class="btn btn-sm" href="/Customers/Units">Reset</a> }
             </div>
         }
@@ -102,8 +103,8 @@
                                 <td class="text-mono">@(row.PhoneNumber ?? "—")</td>
                                 <td>@row.ProjectName</td>
                                 <td>@row.UnitNumber</td>
-                                <td class="text-mono">@row.UnitCode</td>
-                                <td><span class="badge @(row.Status == "Sold" ? "badge-active" : "badge-neutral")">@row.Status</span></td>
+                                <td class="text-mono">@(row.UnitCode ?? "—")</td>
+                                <td><span class="badge badge-neutral" data-lead-status="@row.LeadStatus">@row.Status</span></td>
                             </tr>
                         }
                     </tbody>
