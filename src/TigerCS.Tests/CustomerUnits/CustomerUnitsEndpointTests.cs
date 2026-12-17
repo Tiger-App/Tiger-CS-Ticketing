@@ -20,7 +20,7 @@ public sealed class CustomerUnitsEndpointTests
 
     private static async Task<TigerCsApiFactory> FactoryAsync()
     {
-        var store = new FakeCustomerUnitStore();
+        var store = new FakeCustomerUnitStore { LastSuccessUtc = DateTime.UtcNow };   // the endpoint runs on the real clock: a fixed date would go Stale
         await store.ReplaceAsync([Row(435021, "101", 8, "Sara Ahmed"), Row(435022, "102", 9, "Omar Khan"), Row(435023, "103", 6, "Cancelled One")], default);
         return new TigerCsApiFactory
         {
