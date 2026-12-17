@@ -95,16 +95,20 @@ public sealed class CustomerDocumentsTabRenderTests : IDisposable
         Assert.DoesNotContain("data-documents-selector", html, StringComparison.Ordinal); // nothing to select
         Assert.Contains("SPA 1205.pdf", html, StringComparison.Ordinal);
         Assert.Contains("Reservation Form 1205.pdf", html, StringComparison.Ordinal);
-        Assert.Contains("CRM type 4", html, StringComparison.Ordinal);
-        Assert.Contains("CRM type 5", html, StringComparison.Ordinal);
-        Assert.Contains("CRM type 6", html, StringComparison.Ordinal);
-        Assert.Contains(">Open</a>", html, StringComparison.Ordinal);
-        Assert.Contains(">Download</a>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("CRM type", html, StringComparison.OrdinalIgnoreCase);   // no technical type labels on screen
+        Assert.Single(Regex.Matches(html, "<table"));                            // ONE table for every document type
+        Assert.Single(Regex.Matches(html, "<th scope=\"col\">Document Type</th>"));
+        Assert.Contains("<th scope=\"col\">File Name</th>", html, StringComparison.Ordinal);
+        Assert.Contains("data-tip=\"Open\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-tip=\"Download\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-tip=\"Send to Customer\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-document-open", html, StringComparison.Ordinal);
+        Assert.Contains("data-document-download", html, StringComparison.Ordinal);
         Assert.Contains("href=\"/Customers/crm%3A9001?handler=DocumentFile&amp;unit=12345&amp;type=Contract&amp;record=5001\"", html, StringComparison.Ordinal);
         Assert.Contains("href=\"/Customers/crm%3A9001?handler=DocumentFile&amp;unit=12345&amp;type=Contract&amp;record=5001&amp;download=true\"", html, StringComparison.Ordinal);
         Assert.Contains("a***@e***.test", html, StringComparison.Ordinal);
         Assert.Contains("data-documents-empty", html, StringComparison.Ordinal); // the registration receipt group is empty
-        Assert.Contains("No registration receipt on record for this unit.", html, StringComparison.Ordinal);
+        Assert.Contains("Not available", html, StringComparison.Ordinal);                // a missing document is one short word, not an empty-state block
         Assert.DoesNotContain("/Uploads/", html, StringComparison.Ordinal); // CRM's storage reference is never in the page
     }
 
@@ -114,7 +118,7 @@ public sealed class CustomerDocumentsTabRenderTests : IDisposable
         _api.Units = [Unit1];
         var html = await Ok(await Client().GetAsync("/Customers/crm:9001?tab=documents"));
 
-        var buttons = Regex.Matches(html, "<button type=\"submit\"[^>]*data-document-send>Send to customer</button>");
+        var buttons = Regex.Matches(html, "<button type=\"submit\"[^>]*data-document-send>");
         Assert.Equal(3, buttons.Count);
         Assert.All(buttons, b => Assert.DoesNotContain("disabled", b.Value, StringComparison.Ordinal));
         var keys = Regex.Matches(html, "name=\"idempotencyKey\" value=\"([0-9a-f]{32})\"").Select(m => m.Groups[1].Value).ToList();
@@ -131,12 +135,12 @@ public sealed class CustomerDocumentsTabRenderTests : IDisposable
         var html = await Ok(await Client().GetAsync("/Customers/crm:9001?tab=documents"));
 
         Assert.Contains("data-documents-send-unavailable", html, StringComparison.Ordinal);
-        Assert.Contains("Send to customer is unavailable.", html, StringComparison.Ordinal);
+        Assert.Contains("Sending unavailable.", html, StringComparison.Ordinal);
         Assert.Contains("CRM holds no valid email address", html, StringComparison.Ordinal);
         var buttons = Regex.Matches(html, "<button type=\"submit\"[^>]*data-document-send>");
         Assert.Equal(3, buttons.Count);
         Assert.All(buttons, b => Assert.Contains("disabled", b.Value, StringComparison.Ordinal));
-        Assert.Contains(">Open</a>", html, StringComparison.Ordinal);
+        Assert.Contains("data-document-open", html, StringComparison.Ordinal);
     }
 
     // ---------------------------------------------------------------- units
@@ -245,7 +249,7 @@ public sealed class CustomerDocumentsTabRenderTests : IDisposable
 
         Assert.Contains("has not been granted permission to send documents", html, StringComparison.Ordinal);
         Assert.All(Regex.Matches(html, "<button type=\"submit\"[^>]*data-document-send>"), b => Assert.Contains("disabled", b.Value, StringComparison.Ordinal));
-        Assert.Contains(">Open</a>", html, StringComparison.Ordinal);
+        Assert.Contains("data-document-open", html, StringComparison.Ordinal);
     }
 
     [Fact]
