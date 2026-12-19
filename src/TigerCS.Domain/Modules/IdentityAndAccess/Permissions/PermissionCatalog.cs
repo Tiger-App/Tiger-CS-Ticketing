@@ -111,6 +111,9 @@ public static class Permissions
     /// <summary>View a customer's change history (who changed which personal detail, from what to what). Personal data, so enforced on its own terms: System Administrator and CS Manager, or an explicit grant.</summary>
     public const string CustomersViewHistory = "Customers.ViewHistory";
 
+    /// <summary>Open the Customer Units list (<c>/Customers/Units</c>): every CRM customer with a Sold or Contract unit. Enforced on its own terms: Call Center (CS Agent / CS Supervisor), CS Manager and System Administrator, anyone else (for example Collections) by grant; an explicit denial always refuses.</summary>
+    public const string CustomerUnitsView = "CustomerUnits.View";
+
     /// <summary>Module gate: may the employee use the Collections module (its pages and module-only endpoints) at all. Separate from the granular View / Edit / Send and Campaigns permissions, which still decide what they may do inside it.</summary>
     public const string CollectionsAccess = "Collections.Access";
     public const string CollectionsView = "Collections.View";
@@ -164,6 +167,10 @@ public static class PermissionCatalog
             EnforceEffective: true),
         new(Permissions.CustomersViewHistory, PermissionModules.Customers, PermissionAction.View, "View customer change history",
             "See who changed a customer's name, phone numbers, e-mail, details and properties, and what they were before. The history holds personal data, so System Administrators and CS Managers have it; anyone else needs it granted. Read-only: nobody can edit or delete a history entry.",
+            EnforceEffective: true),
+
+        new(Permissions.CustomerUnitsView, PermissionModules.Customers, PermissionAction.View, "View customer units",
+            "Open Customer Units: every customer with a Sold or Contract unit, searchable by project, unit and phone. Call Center (CS Agents and Supervisors), CS Managers and System Administrators have it; anyone else, for example Collections staff, needs it granted. Opening a customer from the list still needs View customers.",
             EnforceEffective: true),
 
         new(Permissions.CollectionsAccess, PermissionModules.Collections, PermissionAction.View, "Access Collections module",

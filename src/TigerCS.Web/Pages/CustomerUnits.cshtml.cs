@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using TigerCS.Application.Modules.Ticketing.Dto;
 using TigerCS.Application.Modules.Ticketing.Services;
+using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
 using TigerCS.Web.Services.Api;
+using TigerCS.Web.Services.Auth;
 
 namespace TigerCS.Web.Pages;
 
@@ -11,7 +13,7 @@ namespace TigerCS.Web.Pages;
 /// (50 rows) of the local CRM snapshot; nothing about tickets, interactions, payments or documents is loaded here - the customer name opens the existing Customer Details
 /// (<c>/Customers/crm%3A{id}</c>), which loads those only then.
 /// </summary>
-public sealed class CustomerUnitsModel(CustomerUnitsApiClient client) : PageModel
+public sealed class CustomerUnitsModel(CustomerUnitsApiClient client, ViewerAccessService viewerAccess) : PageModel
 {
     public static readonly IReadOnlyList<string> StatusOptions = ["All", "Sold", "Contract"];
 
@@ -32,8 +34,15 @@ public sealed class CustomerUnitsModel(CustomerUnitsApiClient client) : PageMode
     public bool HasFilters => ProjectId is not null || !string.IsNullOrWhiteSpace(Unit) || !string.IsNullOrWhiteSpace(Phone) || Status != "All";
 
     // "page" is a reserved Razor Pages route value (the page name), so it is bound from the query string explicitly.
-    public async Task OnGetAsync(int? projectId, string? unit, string? phone, string? status, [FromQuery(Name = "page")] int page, CancellationToken cancellationToken)
+    public async Task<IActionResult> OnGetAsync(int? projectId, string? unit, string? phone, string? status, [FromQuery(Name = "page")] int page, CancellationToken cancellationToken)
     {
+        // Customer Units has its own permission (CustomerUnits.View: Call Center / CS Manager by role, anyone else by grant). The Api enforces the same rule; this only avoids an empty error page.
+        var viewer = CurrentUser.FromPrincipal(User);
+        if (!(await viewerAccess.GetAsync(cancellationToken)).HoldsEffective(Permissions.CustomerUnitsView, viewer?.Roles ?? []))
+        {
+            return Forbid();
+        }
+
         ProjectId = projectId;
         Unit = string.IsNullOrWhiteSpace(unit) ? null : unit.Trim();
         Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
@@ -52,6 +61,8 @@ public sealed class CustomerUnitsModel(CustomerUnitsApiClient client) : PageMode
             PageNumber = result.Value.Page;
             Data = result.Value.Data;
         }
+
+        return Page();
     }
 
     /// <summary>Whether the table can be trusted to be there at all (a list with a data problem shows its message instead of "no results").</summary>

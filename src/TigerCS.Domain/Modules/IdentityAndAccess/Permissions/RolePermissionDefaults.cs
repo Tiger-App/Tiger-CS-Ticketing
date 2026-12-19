@@ -28,11 +28,11 @@ public static class RolePermissionDefaults
             // may resolve / close / work their own ticket) are ticket-level and are not role baselines.
             [Roles.CsAgent] = Set(
                 TicketsView, TicketsCreate, TicketsEdit, TicketsTransfer, TicketsClose, TicketsReopen, TicketsEscalate,
-                CustomersView, CustomersSend, CollectionsView, CampaignsView, DashboardView,
+                CustomersView, CustomersSend, CustomerUnitsView, CollectionsView, CampaignsView, DashboardView,
                 InteractionsView, InteractionsEdit, EmployeeReviewsView),
             [Roles.CsSupervisor] = Set(
                 TicketsView, TicketsCreate, TicketsEdit, TicketsAssign, TicketsTransfer, TicketsClose, TicketsReopen, TicketsEscalate,
-                CustomersView, CustomersSend, CollectionsView, CollectionsSend, CampaignsView, DashboardView,
+                CustomersView, CustomersSend, CustomerUnitsView, CollectionsView, CollectionsSend, CampaignsView, DashboardView,
                 InteractionsView, InteractionsEdit, EmployeeReviewsView),
             [Roles.DepartmentEmployee] = Set(
                 TicketsView, TicketsEdit, TicketsResolve, TicketsApprove, TicketsEscalate, CustomersView, DashboardView),
@@ -41,7 +41,7 @@ public static class RolePermissionDefaults
                 CustomersView, DashboardView),
             [Roles.CsManager] = Set(
                 TicketsView, TicketsEdit, TicketsAssign, TicketsTransfer, TicketsTransferAny, TicketsApprove, TicketsClose, TicketsReopen, TicketsEscalate,
-                CustomersView, CustomersSend, CustomersEdit, CustomersViewHistory, Permissions.CollectionsAccess, CollectionsView, CollectionsEdit, CollectionsSend,
+                CustomersView, CustomersSend, CustomersEdit, CustomersViewHistory, CustomerUnitsView, Permissions.CollectionsAccess, CollectionsView, CollectionsEdit, CollectionsSend,
                 CampaignsView, CampaignsExport, ReportsView, DashboardView, InteractionsView, InteractionsEdit, EmployeeReviewsView),
             [Roles.GeneralManager] = Set(
                 TicketsView, TicketsEdit, TicketsApprove, TicketsEscalate,

@@ -87,7 +87,7 @@ public sealed class TicketsWorkspaceRenderTests : IDisposable
         // Employee Reviews (customer ratings of employees): every role that may open it by default sees it - an employee only ever sees their own.
         Assert.Contains(">Employee Reviews</a>", nav, StringComparison.Ordinal);
         Assert.Contains(">Customers</a>", nav, StringComparison.Ordinal);
-        // Customer Units sits next to Customers and is gated by the same Customers.View permission.
+        // Customer Units sits next to Customers and is gated by its own CustomerUnits.View permission (role baseline or a grant).
         Assert.Contains("href=\"/Customers/Units\"", nav, StringComparison.Ordinal);
         Assert.Contains(">Customer Units</a>", nav, StringComparison.Ordinal);
         Assert.Contains("href=\"/Tickets\" aria-current=\"page\">Tickets</a>", nav, StringComparison.Ordinal);
