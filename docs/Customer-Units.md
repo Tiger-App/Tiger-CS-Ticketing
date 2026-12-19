@@ -11,7 +11,12 @@
 
 The list is ordered by project id **descending** (newest project first), then unit code, customer name and customer id. The Project dropdown stays alphabetical.
 
-## API (Customers.View)
+## Access (`CustomerUnits.View`)
+The page and both endpoints need the dedicated permission **`CustomerUnits.View`** ("View customer units", Customers module) in addition to `Customers.View`. It is enforced on its own terms: held by **CS Agent and CS Supervisor (Call Center), CS Manager and System Administrator** by role; anyone else (for example **Collections** staff) gets it only by an explicit grant; an explicit denial always refuses, whatever the role.
+
+**Grant / remove:** Administration → Users → *Manage Permissions* for the employee → Customers → *View customer units* (Grant / Deny / Inherit). No migration: only overrides are stored. The navigation item is hidden and `/Customers/Units` answers Access Denied for anyone without it. Opening a customer from the list still needs `Customers.View`.
+
+## API (CustomerUnits.View + Customers.View)
 | | |
 |---|---|
 | `GET /api/customer-units?projectId=&unit=&phone=&status=All\|Sold\|Contract&page=1` | one page (fixed 50 rows) → `{ items[{crmCustomerId, customerKey, customerName, phoneNumber, projectId, projectName, unitId, unitNumber, unitCode, status}], totalCount, page, pageSize, data{status, lastSuccessUtc, message} }` |
@@ -22,7 +27,7 @@ Filters combine with AND. `unit` matches a unit number or a unit code in any wri
 `data.status`: `Ready`, `Stale` (older than `CollectionsSource:CrmOwners:MaxAgeMinutes`, rows shown with a warning), `SyncFailed` (last refresh failed, previous complete data shown), `NotConfigured` (`CollectionsSource:CrmOwners:Enabled` is off), `NotLoaded`, `Unavailable` (the local copy could not be read). The page shows each honestly; an unreadable or never-loaded snapshot is never rendered as "no results".
 
 ## Customer Details
-The customer name links to the existing route `/Customers/crm%3A{CrmCustomerId}`. The profile for a CRM customer **with no ticket** is served by `CustomerDirectoryAppService.GetProfileAsync`: when the ticket-derived read finds nothing for a `crm:{id}` key, the same CRM snapshot supplies name, phone and every unit (no tickets, no interactions). Customers with tickets are served exactly as before. Identity is the CRM customer id only — never a phone. Payments, Documents, Change History and the existing edit flows key on `crm:{id}` and work unchanged under their own permissions; `Customers.View` is the only permission needed to open the page.
+The customer name links to the existing route `/Customers/crm%3A{CrmCustomerId}`. The profile for a CRM customer **with no ticket** is served by `CustomerDirectoryAppService.GetProfileAsync`: when the ticket-derived read finds nothing for a `crm:{id}` key, the same CRM snapshot supplies name, phone and every unit (no tickets, no interactions). Customers with tickets are served exactly as before. Identity is the CRM customer id only — never a phone. Payments, Documents, Change History and the existing edit flows key on `crm:{id}` and work unchanged under their own permissions; `Customers.View` is the permission needed to open that profile (the list itself needs `CustomerUnits.View`).
 
 Known limitation: for a no-ticket customer, values saved through *Edit Customer* are stored under `crm:{id}` and audited as usual but the snapshot-built profile does not overlay them; they appear once the customer has a ticket.
 

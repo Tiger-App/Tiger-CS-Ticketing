@@ -72,6 +72,28 @@ public sealed class CustomerUnitsEndpointTests
     }
 
     [Fact]
+    public async Task Customer_Units_has_its_own_permission_role_baseline_plus_grant_and_never_when_denied()
+    {
+        using var factory = await FactoryAsync();
+
+        // Call Center (CS Agent) and CS Manager hold it by role.
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        Assert.Equal(HttpStatusCode.OK, (await manager.GetAsync("/api/customer-units")).StatusCode);
+
+        // A role without the baseline (e.g. a Collections employee) is refused until an administrator grants it, and refused again when the grant is removed.
+        var (employee, id) = await SignInAsync(factory, Roles.DepartmentEmployee);
+        Assert.Equal(HttpStatusCode.Forbidden, (await employee.GetAsync("/api/customer-units")).StatusCode);
+        await factory.SetPermissionOverrideAsync(id, P.CustomerUnitsView, PermissionEffect.Grant);
+        Assert.Equal(HttpStatusCode.OK, (await employee.GetAsync("/api/customer-units")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await employee.GetAsync("/api/customer-units/projects")).StatusCode);
+
+        // An explicit denial removes it even from the Call Center.
+        var (agent, agentId) = await SignInAsync(factory, Roles.CsAgent);
+        await factory.SetPermissionOverrideAsync(agentId, P.CustomerUnitsView, PermissionEffect.Deny);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync("/api/customer-units")).StatusCode);
+    }
+
+    [Fact]
     public async Task A_Customer_Units_customer_with_no_ticket_opens_through_the_existing_profile_route_and_an_unknown_one_is_404()
     {
         using var factory = await FactoryAsync();
