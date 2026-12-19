@@ -46,13 +46,57 @@
         items.Add(("admin", "Administration", TowerAssignmentsPolicy.Route));
     }
 }
-<nav class="app-nav" aria-label="Primary">
-    <ul class="app-nav__list">
-        @foreach (var item in items)
+@{
+    // Presentation only: the same visible items as before, grouped for a compact bar. A group (Customers, Performance) shows only the children this
+    // employee may reach; with a single reachable child it is rendered as that child's own plain link, and with none it is not rendered at all.
+    string? ActiveGroupOf(string key) => (key is "customers" or "customerunits") ? "customers" : (key is "employeereviews" or "reports" or "management") ? "performance" : null;
+    var entries = new List<(string Key, string Label, string? Href, List<(string Key, string Label, string Href)>? Children)>();
+    void Leaf(string key)
+    {
+        foreach (var item in items) { if (item.Key == key) { entries.Add((item.Key, item.Label, item.Href, null)); } }
+    }
+    void Group(string key, string label, params string[] childKeys)
+    {
+        var children = items.Where(i => childKeys.Contains(i.Key)).OrderBy(i => Array.IndexOf(childKeys, i.Key)).ToList();
+        if (children.Count == 1) { entries.Add((children[0].Key, children[0].Label, children[0].Href, null)); }
+        else if (children.Count > 1) { entries.Add((key, label, null, children)); }
+    }
+    Leaf("dashboard");
+    Group("customers", "Customers", "customers", "customerunits");
+    Leaf("tickets");
+    Leaf("collections");
+    Group("performance", "Performance", "employeereviews", "reports", "management");
+    Leaf("admin");
+    var activeGroup = ActiveGroupOf(active);
+}
+<nav class="app-nav" id="app-nav" aria-label="Primary">
+    <button type="button" class="app-nav__toggle" aria-expanded="false" aria-controls="app-nav-list" aria-label="Menu" data-nav-toggle>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+    </button>
+    <ul class="app-nav__list" id="app-nav-list">
+        @foreach (var entry in entries)
         {
-            <li>
-                <a class="app-nav__link @(item.Key == active ? "is-active" : "")" href="@item.Href" aria-current="@(item.Key == active ? "page" : null)">@item.Label</a>
-            </li>
+            if (entry.Children is null)
+            {
+                <li>
+                    <a class="app-nav__link @(entry.Key == active ? "is-active" : "")" href="@entry.Href" aria-current="@(entry.Key == active ? "page" : null)">@entry.Label</a>
+                </li>
+            }
+            else
+            {
+                var parentActive = entry.Key == activeGroup;
+                <li class="app-nav__group">
+                    <details class="nav-menu">
+                        <summary class="app-nav__link app-nav__parent @(parentActive ? "is-active" : "")" aria-haspopup="true">@entry.Label</summary>
+                        <ul class="nav-menu__panel">
+                            @foreach (var child in entry.Children)
+                            {
+                                <li><a class="nav-menu__item @(child.Key == active ? "is-active" : "")" href="@child.Href" aria-current="@(child.Key == active ? "page" : null)">@child.Label</a></li>
+                            }
+                        </ul>
+                    </details>
+                </li>
+            }
         }
     </ul>
 </nav>
