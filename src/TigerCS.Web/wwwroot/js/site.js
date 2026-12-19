@@ -21,6 +21,31 @@
     }
   });
 
+  // Primary navigation: one dropdown open at a time, closed by an outside click or Escape; the menu button opens the collapsed panel on small screens.
+  var nav = document.getElementById("app-nav");
+  if (nav) {
+    var toggle = nav.querySelector("[data-nav-toggle]");
+    var menus = nav.querySelectorAll("details.nav-menu");
+    var closeMenus = function (except) {
+      menus.forEach(function (m) { if (m !== except) { m.removeAttribute("open"); } });
+    };
+    var setOpen = function (open) {
+      nav.classList.toggle("is-open", open);
+      if (toggle) { toggle.setAttribute("aria-expanded", open ? "true" : "false"); }
+      if (!open) { closeMenus(null); }
+    };
+    menus.forEach(function (m) {
+      m.addEventListener("toggle", function () { if (m.open) { closeMenus(m); } });
+    });
+    if (toggle) { toggle.addEventListener("click", function () { setOpen(!nav.classList.contains("is-open")); }); }
+    document.addEventListener("click", function (event) {
+      if (!nav.contains(event.target)) { setOpen(false); }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") { setOpen(false); }
+    });
+  }
+
   // Password show/hide. Without JS the field just stays type="password".
   document.querySelectorAll(".password-toggle").forEach(function (toggle) {
     toggle.addEventListener("click", function () {
