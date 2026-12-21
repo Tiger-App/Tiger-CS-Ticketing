@@ -35,12 +35,12 @@ public sealed class CustomerUnitsAppService(ICollectionsCrmOwnerStore store, Col
         if (data.Status is "NotConfigured" or "NotLoaded" or "Unavailable") return new([], 0, 1, pageSize, data);
 
         int? leadStatus = request.Status?.Trim().ToLowerInvariant() switch { "sold" => SoldLeadStatus, "contract" => ContractLeadStatus, _ => null };
-        var (e164, digits) = NormalisePhone(request.Phone);
-        if (!string.IsNullOrWhiteSpace(request.Phone) && e164 is null && digits is null) return new([], 0, 1, pageSize, data);   // no digits at all: nothing can match
+        var digits = NormalisePhone(request.Phone);
+        if (!string.IsNullOrWhiteSpace(request.Phone) && digits is null) return new([], 0, 1, pageSize, data);   // no digits at all: nothing can match
 
         try
         {
-            var query = new CrmCustomerUnitQuery(request.ProjectId, string.IsNullOrWhiteSpace(request.Unit) ? null : request.Unit.Trim(), e164, digits, leadStatus, page, pageSize);
+            var query = new CrmCustomerUnitQuery(request.ProjectId, NormaliseUnit(request.Unit), digits, leadStatus, page, pageSize);
             var result = await store.ListCustomerUnitsAsync(query, cancellationToken);
             if (result.Rows.Count == 0 && page > 1)
             {
@@ -73,17 +73,27 @@ public sealed class CustomerUnitsAppService(ICollectionsCrmOwnerStore store, Col
         }
     }
 
-    /// <summary>
-    /// A phone filter in any written form, as (exact E.164, digits). A number the application's single normaliser confirms (+971…, 00971…, 971…, 05…, 5…) is an exact E.164 match; anything
-    /// else with at least four digits matches by those digits anywhere in the stored number. Fewer digits never match (too broad).
-    /// </summary>
-    public static (string? E164, string? Digits) NormalisePhone(string? raw)
+    /// <summary>The unit search term: trimmed, runs of white space collapsed to one space; null when nothing is left. Matching is "contains", case-insensitive, on the unit number AND the unit code.</summary>
+    public static string? NormaliseUnit(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return (null, null);
-        var normalised = PhoneNormalizer.Normalize(raw);
-        if (normalised.IsValid) return (normalised.E164, null);
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var term = string.Join(' ', raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return term.Length == 0 ? null : term;
+    }
+
+    /// <summary>
+    /// The phone search term as digits to find INSIDE the normalised (E.164, digits only) stored number, whatever the written form: <c>+971 50 123</c>, <c>00971 50 123</c>, <c>050 123</c> and <c>50123</c> all
+    /// become digits that occur in 971501234567. A leading <c>00</c> (international prefix) or <c>0</c> (local trunk zero) is dropped because the stored form has neither. Fewer than four typed digits
+    /// are too broad to mean anything: null (matches nothing).
+    /// </summary>
+    public static string? NormalisePhone(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
         var digits = new string(raw.Where(char.IsAsciiDigit).ToArray());
-        return digits.Length >= 4 ? (null, digits) : (null, null);
+        if (digits.Length < 4) return null;
+        if (digits.StartsWith("00", StringComparison.Ordinal)) digits = digits[2..];
+        else if (digits.StartsWith('0')) digits = digits[1..];
+        return digits.Length >= 3 ? digits : null;
     }
 
     private static CustomerUnitRowDto ToRow(CrmCustomerUnitRow r)

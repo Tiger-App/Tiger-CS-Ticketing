@@ -38,12 +38,11 @@ public sealed class FakeCustomerUnitStore : ICollectionsCrmOwnerStore
     {
         ListReads++;
         if (ThrowOnList) throw new InvalidOperationException("store down");
-        var unitKey = q.Unit is null ? null : TigerCS.Domain.Modules.Collections.CollectionsUnitKey.Normalize(q.Unit);
+        // Same semantics as CustomerUnitsSqlFilter: the unit term is CONTAINED (case-insensitively) in the unit number OR the unit code; the phone digits are CONTAINED in the normalised phone's digits.
         var rows = Grouped(r =>
                 (q.ProjectId is null || r.ProjectId == q.ProjectId)
-                && (q.Unit is null || string.Equals(r.UnitNumber, q.Unit, StringComparison.OrdinalIgnoreCase) || r.UnitKey == unitKey)
-                && (q.PhoneE164 is null || r.PhoneNorm == q.PhoneE164)
-                && (q.PhoneDigits is null || r.PhoneNorm.Replace("+", "").Contains(q.PhoneDigits)))
+                && (q.Unit is null || r.UnitNumber.Contains(q.Unit, StringComparison.OrdinalIgnoreCase) || r.UnitKey.Contains(q.Unit, StringComparison.OrdinalIgnoreCase))
+                && (q.PhoneDigits is null || r.PhoneNorm.Replace("+", "").Contains(q.PhoneDigits, StringComparison.Ordinal)))
             .Where(r => q.LeadStatus is null || r.LeadStatus == q.LeadStatus)
             .OrderByDescending(r => r.ProjectId).ThenBy(r => r.UnitKey, StringComparer.Ordinal).ThenBy(r => r.FullName, StringComparer.Ordinal).ThenBy(r => r.CustomerId)
             .ToList();

@@ -22,7 +22,10 @@ The page and both endpoints need the dedicated permission **`CustomerUnits.View`
 | `GET /api/customer-units?projectId=&unit=&phone=&status=All\|Sold\|Contract&page=1` | one page (fixed 50 rows) → `{ items[{crmCustomerId, customerKey, customerName, phoneNumber, projectId, projectName, unitId, unitNumber, unitCode, status}], totalCount, page, pageSize, data{status, lastSuccessUtc, message} }` |
 | `GET /api/customer-units/projects` | `{ projects[{projectId, name}], data }` for the dropdown |
 
-Filters combine with AND. `unit` matches a unit number or a unit code in any written form (`101`, `TP140-101`, `140-101`). `phone` is read with the application's single phone normaliser, so `+971 50 123 4567`, `00971501234567`, `971501234567` and `0501234567` are one number (exact match); a partial number of 4+ digits matches by digits. A page past the end returns the last page.
+Filters combine with AND and are all applied by SQL Server **before** the 50-row page is cut (`CustomerUnitsSqlFilter` builds the WHERE; the snapshot is never loaded into memory). Eligibility stays fixed at CRM Sold (8) / Contract (9), whatever the filters say.
+* `unit` — **contains**, case-insensitive, on the unit number **or** the unit code (`210` finds `210-A`, `210-B`, `2101`, `1210`; `tp140-210` finds by code). The term is trimmed and inner white space collapsed; `%`, `_`, `[` and `\` are searched literally.
+* `phone` — **contains** on the digits of the normalised (E.164) stored phone, in any written form: `+971 50 111`, `00971 50 111`, `050 111`, `50111` all find +971501110001. A leading `00` / `0` is dropped (the stored number has neither). Fewer than four typed digits match nothing (too broad).
+* `projectId` and `status` are kept as selected. A page past the end returns the last page.
 
 `data.status`: `Ready`, `Stale` (older than `CollectionsSource:CrmOwners:MaxAgeMinutes`, rows shown with a warning), `SyncFailed` (last refresh failed, previous complete data shown), `NotConfigured` (`CollectionsSource:CrmOwners:Enabled` is off), `NotLoaded`, `Unavailable` (the local copy could not be read). The page shows each honestly; an unreadable or never-loaded snapshot is never rendered as "no results".
 
