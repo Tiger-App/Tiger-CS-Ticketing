@@ -4,8 +4,8 @@ namespace TigerCS.Application.Modules.CampaignTracking;
 public static class MetricStates
 {
     public const string Reported = "Reported";
-    /// <summary>No verified definition for this message-level figure is configured.</summary>
-    public const string NotVerified = "NotVerified";
+    /// <summary>There were attempts, but no conversation or nothing recorded on one says how they ended.</summary>
+    public const string NotDetermined = "NotDetermined";
     /// <summary>Genesys returned no such figure for this channel.</summary>
     public const string NotReported = "NotReported";
     public const string NotActivated = "NotActivated";
@@ -16,7 +16,7 @@ public static class MetricStates
 
     public static string Label(string state) => state switch
     {
-        NotVerified => "Not verified",
+        NotDetermined => "Not determined",
         NotReported => "Not reported",
         NotActivated => "Not Activated",
         PermissionDenied => "No permission",
@@ -41,15 +41,21 @@ public sealed record CampaignTrackingRequestDto(
     DateOnly? From = null, DateOnly? To = null, int? CompanyId = null, string? Emirate = null, int? DepartmentId = null,
     int? CampaignId = null, string? Channel = null, bool Refresh = false, Guid? SnapshotId = null);
 
+/// <summary>
+/// A campaign's outcomes. <c>Total</c>, <c>Success</c> and <c>Failed</c> come from its conversations; <c>SuccessRate</c> is Success / Total in percent.
+/// <c>Unclassified</c> counts attempts still pending or with no recognised outcome: they are in Total but in neither Success nor Failed.
+/// </summary>
+public sealed record OutcomeSummaryDto(MetricCellDto Total, MetricCellDto Success, MetricCellDto Failed, decimal? SuccessRate, int Unclassified);
+
+/// <summary><c>Breakdown</c> is null when the conversations could not be read. <c>Attempted</c> and <c>Connected</c> are Genesys's own campaign metrics.</summary>
 public sealed record CampaignRowDto(
     int CampaignId, string GenesysCampaignId, int? CompanyId, string Company, string? Emirate, string? Department, string CampaignName, string Channel,
-    string? Status, bool MissingFromGenesys, MetricCellDto Attempted, MetricCellDto Connected, MetricCellDto Sent, MetricCellDto Failed, MetricCellDto Delivered);
+    string? Status, bool MissingFromGenesys, OutcomeSummaryDto Outcome, CampaignOutcomeCounts? Breakdown, MetricCellDto Attempted, MetricCellDto Connected);
 
-/// <summary>Totals are per channel: a connected call, a connected e-mail and a sent message are different things and are never added together.</summary>
-public sealed record ChannelTotalDto(string Channel, int Campaigns, MetricCellDto Attempted, MetricCellDto Connected, MetricCellDto Sent,
-    MetricCellDto Failed, MetricCellDto Delivered);
+/// <summary>Totals are per channel: a person answering a call and a sent message are different things and are never added together.</summary>
+public sealed record ChannelTotalDto(string Channel, int Campaigns, OutcomeSummaryDto Outcome);
 
-public sealed record CampaignSummaryDto(MetricCellDto EmailOutboundConnected, MetricCellDto VoiceCallAttempts, MetricCellDto WhatsAppSent, int TotalCampaigns);
+public sealed record CampaignSummaryDto(OutcomeSummaryDto Voice, OutcomeSummaryDto Email, OutcomeSummaryDto WhatsApp, int TotalCampaigns);
 
 public sealed record CampaignSourceStatusDto(string Source, string Status, string? Detail);
 

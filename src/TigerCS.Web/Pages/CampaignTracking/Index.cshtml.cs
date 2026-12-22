@@ -16,6 +16,7 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
     public ApiOutcome Outcome { get; private set; }
     public string? Error { get; private set; }
     public bool CanManage { get; private set; }
+    public CampaignRowDto? Selected { get; private set; }
 
     public async Task OnGetAsync(DateOnly? from, DateOnly? to, int? companyId, string? emirate, int? departmentId, int? campaignId, string? channel,
         bool refresh, CancellationToken cancellationToken)
@@ -25,6 +26,8 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
         Outcome = result.Outcome;
         Error = result.Detail;
         Report = result.IsSuccess ? result.Value : null;
+        // The clicked campaign, only if it is among the rows this viewer was given.
+        Selected = int.TryParse(Request.Query["show"], out var show) ? Report?.Rows.FirstOrDefault(r => r.CampaignId == show) : null;
         var roleAllows = CampaignTrackingPolicy.HasRole(CurrentUser.FromPrincipal(User), CampaignTrackingPolicy.ManageRoles);
         CanManage = (await viewerAccess.GetAsync(cancellationToken))
             .CanReach(Domain.Modules.IdentityAndAccess.Permissions.Permissions.CampaignTrackingManage, roleAllows);
@@ -50,9 +53,21 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
 
     public string ExportHref()
     {
+        return $"/CampaignTracking?handler=Export&{FilterQuery()}&snapshotId={Report!.SnapshotId}";
+    }
+
+    /// <summary>The same report with one campaign opened (or none).</summary>
+    public string ShowHref(int? campaignId)
+    {
+        var query = FilterQuery();
+        if (campaignId is { } id) query["show"] = id.ToString(CultureInfo.InvariantCulture);
+        return $"/CampaignTracking?{query}{(campaignId is null ? "" : "#campaign-detail")}";
+    }
+
+    private System.Collections.Specialized.NameValueCollection FilterQuery()
+    {
         var report = Report!;
         var query = HttpUtility.ParseQueryString(string.Empty);
-        query["handler"] = "Export";
         query["from"] = report.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         query["to"] = report.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (Filters.CompanyId is { } company) query["companyId"] = company.ToString(CultureInfo.InvariantCulture);
@@ -60,9 +75,19 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
         if (Filters.DepartmentId is { } department) query["departmentId"] = department.ToString(CultureInfo.InvariantCulture);
         if (Filters.CampaignId is { } campaign) query["campaignId"] = campaign.ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrWhiteSpace(Filters.Channel)) query["channel"] = Filters.Channel;
-        query["snapshotId"] = report.SnapshotId.ToString();
-        return $"/CampaignTracking?{query}";
+        return query;
     }
+
+    /// <summary>Success / Total; an asterisk when some attempts have no outcome yet.</summary>
+    public static string Rate(OutcomeSummaryDto outcome) => outcome.SuccessRate is { } rate
+        ? rate.ToString("0.0", CultureInfo.InvariantCulture) + "%" + (outcome.Unclassified > 0 ? " *" : "")
+        : "—";
+
+    public static IEnumerable<(string Name, int Count)> Breakdown(string channel, CampaignOutcomeCounts b) => channel == "Voice"
+        ? [("Answered by a person (success)", b.Success), ("Answering machine", b.Machine), ("Busy", b.Busy), ("No answer", b.NoAnswer),
+           ("Technical failure", b.TechnicalFailure), ("Pending", b.Pending), ("No recognised outcome", b.Unknown), ("Skipped, not attempted", b.Skipped)]
+        : [("Sent (success)", b.Success), ("Sending failed", b.SendFailed), ("Delivery confirmed", b.Delivered), ("Delivery failed", b.DeliveryFailed),
+           ("Pending", b.Pending), ("No recognised outcome", b.Unknown), ("Skipped, not attempted", b.Skipped)];
 
     /// <summary>Genesys's campaignStatus ("on", "forced_off", ...) as words.</summary>
     public static string StatusText(string? status) => string.IsNullOrWhiteSpace(status)

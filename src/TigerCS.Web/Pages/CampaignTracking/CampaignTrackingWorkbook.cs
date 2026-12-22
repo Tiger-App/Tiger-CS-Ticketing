@@ -14,18 +14,36 @@ namespace TigerCS.Web.Pages.CampaignTracking;
 public static class CampaignTrackingWorkbook
 {
     public static readonly IReadOnlyList<string> Headers =
-        ["Company", "Emirate", "Campaign Name", "Channel", "Status", "Attempted", "Connected", "Sent", "Failed", "Delivered"];
+        ["Company", "Campaign Name", "Channel", "Status", "Total Attempts", "Success", "Failed", "Success Rate"];
+
+    public static readonly IReadOnlyList<string> DetailHeaders =
+        ["Company", "Campaign Name", "Channel", "Emirate", "Department", "Genesys Campaign ID", "Answering machine", "Busy", "No answer",
+         "Technical failure", "Sending failed", "Delivery confirmed", "Delivery failed", "Pending", "No recognised outcome", "Skipped",
+         "Genesys attempted", "Genesys connected"];
 
     public static string FileName(CampaignTrackingReportDto report) =>
         $"campaign-tracking_{report.From:yyyy-MM-dd}_{report.To:yyyy-MM-dd}.xlsx";
 
     public static byte[] Write(CampaignTrackingReportDto report)
     {
+        static object[] Outcome(OutcomeSummaryDto o) => [Cell(o.Total), Cell(o.Success), Cell(o.Failed), IndexModel.Rate(o)];
+
         var rows = new List<object[]> { Headers.Cast<object>().ToArray() };
-        rows.AddRange(report.Rows.Select(r => new object[]
-            { r.Company, r.Emirate ?? "", r.CampaignName, r.Channel, IndexModel.StatusText(r.Status), Cell(r.Attempted), Cell(r.Connected), Cell(r.Sent), Cell(r.Failed), Cell(r.Delivered) }));
-        rows.AddRange(report.Totals.Select(t => new object[]
-            { $"Total {t.Channel}", "", $"{t.Campaigns} campaign(s)", t.Channel, "", Cell(t.Attempted), Cell(t.Connected), Cell(t.Sent), Cell(t.Failed), Cell(t.Delivered) }));
+        rows.AddRange(report.Rows.Select(r => (object[])[r.Company, r.CampaignName, r.Channel, IndexModel.StatusText(r.Status), .. Outcome(r.Outcome)]));
+        rows.AddRange(report.Totals.Select(t => (object[])[$"Total {t.Channel}", $"{t.Campaigns} campaign(s)", t.Channel, "", .. Outcome(t.Outcome)]));
+
+        var details = new List<object[]> { DetailHeaders.Cast<object>().ToArray() };
+        details.AddRange(report.Rows.Select(r =>
+        {
+            object Count(Func<CampaignOutcomeCounts, int> pick) => r.Breakdown is { } b ? (long)pick(b) : "Unavailable";
+            return new[]
+            {
+                r.Company, r.CampaignName, r.Channel, r.Emirate ?? "", r.Department ?? "", r.GenesysCampaignId,
+                Count(b => b.Machine), Count(b => b.Busy), Count(b => b.NoAnswer), Count(b => b.TechnicalFailure), Count(b => b.SendFailed),
+                Count(b => b.Delivered), Count(b => b.DeliveryFailed), Count(b => b.Pending), Count(b => b.Unknown), Count(b => b.Skipped),
+                Cell(r.Attempted), Cell(r.Connected)
+            };
+        }));
 
         var summary = new List<object[]>
         {
@@ -33,9 +51,9 @@ public static class CampaignTrackingWorkbook
             new object[] { "From (UAE)", report.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
             new object[] { "To (UAE)", report.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
             new object[] { "Figures read at", UaeCalendar.ToUae(report.FetchedAtUtc).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " " + UaeCalendar.ZoneLabel },
-            new object[] { "Email Outbound Connected", Cell(report.Summary.EmailOutboundConnected) },
-            new object[] { "Voice Call Attempts", Cell(report.Summary.VoiceCallAttempts) },
-            new object[] { "WhatsApp Sent", Cell(report.Summary.WhatsAppSent) },
+            new object[] { "Voice answered by a person", Cell(report.Summary.Voice.Success) },
+            new object[] { "Email sent", Cell(report.Summary.Email.Success) },
+            new object[] { "WhatsApp sent", Cell(report.Summary.WhatsApp.Success) },
             new object[] { "Total Campaigns", (long)report.Summary.TotalCampaigns }
         };
         summary.AddRange(report.Sources.Where(s => s.Status != "Ok").Select(s => new object[] { $"Not available: {s.Source}", s.Detail ?? s.Status }));
@@ -44,17 +62,18 @@ public static class CampaignTrackingWorkbook
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
             ReceivablesWorkbook.Add(zip, "[Content_Types].xml",
-                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""");
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""");
             ReceivablesWorkbook.Add(zip, "_rels/.rels",
                 """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
             ReceivablesWorkbook.Add(zip, "xl/workbook.xml",
-                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Campaigns" sheetId="1" r:id="rId1"/><sheet name="Summary" sheetId="2" r:id="rId2"/></sheets></workbook>""");
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Campaigns" sheetId="1" r:id="rId1"/><sheet name="Summary" sheetId="2" r:id="rId2"/><sheet name="Details" sheetId="3" r:id="rId4"/></sheets></workbook>""");
             ReceivablesWorkbook.Add(zip, "xl/_rels/workbook.xml.rels",
-                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""");
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/></Relationships>""");
             ReceivablesWorkbook.Add(zip, "xl/styles.xml",
                 """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>""");
-            ReceivablesWorkbook.Add(zip, "xl/worksheets/sheet1.xml", Sheet(rows, [22, 16, 44, 14, 16, 13, 13, 13, 13, 13]));
+            ReceivablesWorkbook.Add(zip, "xl/worksheets/sheet1.xml", Sheet(rows, [22, 44, 14, 16, 16, 13, 13, 14]));
             ReceivablesWorkbook.Add(zip, "xl/worksheets/sheet2.xml", Sheet(summary, [34, 60]));
+            ReceivablesWorkbook.Add(zip, "xl/worksheets/sheet3.xml", Sheet(details, [22, 44, 12, 14, 20, 40, 18, 10, 12, 18, 16, 18, 16, 10, 22, 10, 18, 18]));
         }
 
         return buffer.ToArray();

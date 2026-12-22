@@ -12,7 +12,7 @@ namespace TigerCS.Integrations.Modules.CampaignTracking;
 
 /// <summary>
 /// The Campaign Tracking report's read-only Genesys Cloud client. It can only do three things: list outbound campaigns, list messaging campaigns and
-/// query conversation aggregates (a POST that reads). Tokens come from the existing <see cref="GenesysTokenProvider"/> (server-side, cached, renewed
+/// query conversation aggregates and details (POSTs that read). Tokens come from the existing <see cref="GenesysTokenProvider"/> (server-side, cached, renewed
 /// before expiry and after a 401). Nothing logged or returned contains a credential, a token or a response body.
 /// </summary>
 public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider tokens, CampaignTrackingOptions options, TimeProvider time,
@@ -21,6 +21,13 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
     public const string VoiceCampaignsPath = "api/v2/outbound/campaigns";
     public const string MessagingCampaignsPath = "api/v2/outbound/messagingcampaigns";
     public const string AggregatesPath = "api/v2/analytics/conversations/aggregates/query";
+
+    public const string DetailsPath = "api/v2/analytics/conversations/details/query";
+    private const string DetailPermissions = "analytics:conversationDetail:view";
+    /// <summary>Detail queries are read in short windows, a few pages at a time.</summary>
+    private const int DetailWindowDays = 7;
+    private const int MaxDetailPages = 1000;
+    private const int DetailConcurrency = 4;
 
     private const int PageSize = 100;
     private const int MaxPages = 100;
@@ -83,18 +90,18 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
     }
 
     public async Task<GenesysReadResult<GenesysMetricRow>> QueryAggregatesAsync(DateTime fromUtc, DateTime toUtc, IReadOnlyList<string> metrics,
-        bool byDeliveryStatus, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         if (Blocked<GenesysMetricRow>() is { } blocked) return blocked;
         using var deadline = Deadline(cancellationToken);
-        var totals = new Dictionary<(string Campaign, string Media, string? Status, string Metric), long>();
+        var totals = new Dictionary<(string Campaign, string Media, string Metric), long>();
         for (var start = fromUtc; start < toUtc; start = start.AddDays(WindowDays))
         {
             var end = start.AddDays(WindowDays) < toUtc ? start.AddDays(WindowDays) : toUtc;
             var body = JsonSerializer.Serialize(new Dictionary<string, object?>
             {
                 ["interval"] = $"{Iso(start)}/{Iso(end)}",
-                ["groupBy"] = byDeliveryStatus ? new[] { "outboundCampaignId", "mediaType", "deliveryStatus" } : ["outboundCampaignId", "mediaType"],
+                ["groupBy"] = new[] { "outboundCampaignId", "mediaType" },
                 ["filter"] = new { type = "and", predicates = new object[] { new { type = "dimension", dimension = "outboundCampaignId", @operator = "exists" } } },
                 ["metrics"] = metrics
             });
@@ -112,7 +119,6 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
                     var group = result.GetProperty("group");
                     if (Str(group, "outboundCampaignId") is not { Length: > 0 } campaign) continue;
                     var media = (Str(group, "mediaType") ?? "").ToLowerInvariant();
-                    var status = byDeliveryStatus ? Str(group, "deliveryStatus") : null;
                     var messageType = Str(group, "messageType");
                     foreach (var data in result.GetProperty("data").EnumerateArray())
                     {
@@ -120,9 +126,9 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
                         foreach (var m in data.GetProperty("metrics").EnumerateArray())
                         {
                             if (Str(m, "metric") is not { } metric) continue;
-                            if (!seen.Add(string.Join('|', campaign, media, status, messageType, interval, metric, Str(m, "qualifier")))) continue;
+                            if (!seen.Add(string.Join('|', campaign, media, messageType, interval, metric, Str(m, "qualifier")))) continue;
                             if (!m.GetProperty("stats").TryGetProperty("count", out var c) || !c.TryGetInt64(out var value)) continue;
-                            var key = (campaign.ToLowerInvariant(), media, status, metric);
+                            var key = (campaign.ToLowerInvariant(), media, metric);
                             totals[key] = totals.GetValueOrDefault(key) + value;
                         }
                     }
@@ -132,7 +138,105 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
         }
 
         return GenesysReadResult<GenesysMetricRow>.Ok(
-            totals.Select(t => new GenesysMetricRow(t.Key.Campaign, t.Key.Media, t.Key.Status, t.Key.Metric, t.Value)).ToList());
+            totals.Select(t => new GenesysMetricRow(t.Key.Campaign, t.Key.Media, t.Key.Metric, t.Value)).ToList());
+    }
+
+    public async Task<GenesysReadResult<GenesysConversation>> ListCampaignConversationsAsync(DateTime fromUtc, DateTime toUtc,
+        CancellationToken cancellationToken)
+    {
+        if (Blocked<GenesysConversation>() is { } blocked) return blocked;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(options.DetailTimeoutSeconds, 10, 150)));
+        var found = new Dictionary<string, GenesysConversation>(StringComparer.OrdinalIgnoreCase);
+        using var slots = new SemaphoreSlim(DetailConcurrency);
+        var pagesRead = 0;
+
+        for (var start = fromUtc; start < toUtc; start = start.AddDays(DetailWindowDays))
+        {
+            var end = start.AddDays(DetailWindowDays) < toUtc ? start.AddDays(DetailWindowDays) : toUtc;
+            var first = await DetailPageAsync(start, end, 1, deadline.Token, cancellationToken);
+            if (first.Failure is { } failure) return GenesysReadResult<GenesysConversation>.Failed(failure.Status, failure.Detail!);
+            var pages = (first.TotalHits + PageSize - 1) / PageSize;
+            if ((pagesRead += Math.Max(pages, 1)) > MaxDetailPages)
+            {
+                return GenesysReadResult<GenesysConversation>.Failed(GenesysReadStatus.Unavailable,
+                    "There are too many conversations in this period to count. Choose a shorter date range.");
+            }
+
+            var rest = await Task.WhenAll(Enumerable.Range(2, Math.Max(pages - 1, 0)).Select(async page =>
+            {
+                await slots.WaitAsync(cancellationToken);
+                try { return await DetailPageAsync(start, end, page, deadline.Token, cancellationToken); }
+                finally { slots.Release(); }
+            }));
+            // Part of the conversations would read as the whole: one failed page fails the read.
+            if (rest.FirstOrDefault(r => r.Failure is not null).Failure is { } failed)
+                return GenesysReadResult<GenesysConversation>.Failed(failed.Status, failed.Detail!);
+
+            // Genesys answers by day, so a window can return conversations of its neighbours: keep those that started in the range, once.
+            foreach (var (startedAt, conversation) in rest.Prepend(first).SelectMany(r => r.Items))
+            {
+                if (startedAt >= fromUtc && startedAt < toUtc) found[conversation.Id] = conversation;
+            }
+        }
+
+        return GenesysReadResult<GenesysConversation>.Ok([.. found.Values]);
+    }
+
+    private readonly record struct DetailPage(Answer? Failure, int TotalHits, List<(DateTime, GenesysConversation)> Items);
+
+    private async Task<DetailPage> DetailPageAsync(DateTime start, DateTime end, int page, CancellationToken ct, CancellationToken caller)
+    {
+        var body = JsonSerializer.Serialize(new
+        {
+            interval = $"{Iso(start)}/{Iso(end)}",
+            order = "asc",
+            orderBy = "conversationStart",
+            segmentFilters = new[] { new { type = "and", predicates = new object[] { new { type = "dimension", dimension = "outboundCampaignId", @operator = "exists" } } } },
+            paging = new { pageSize = PageSize, pageNumber = page }
+        });
+        var answer = await SendAsync(HttpMethod.Post, DetailsPath, body, DetailPermissions, ct, caller);
+        if (answer.Status != GenesysReadStatus.Ok) return new(answer, 0, []);
+        try
+        {
+            using var doc = JsonDocument.Parse(answer.Body!);
+            var items = new List<(DateTime, GenesysConversation)>();
+            if (doc.RootElement.TryGetProperty("conversations", out var conversations))
+            {
+                foreach (var c in conversations.EnumerateArray())
+                {
+                    if (Conversation(c) is { } read) items.Add(read);
+                }
+            }
+
+            var total = doc.RootElement.TryGetProperty("totalHits", out var hits) && hits.TryGetInt32(out var n) ? n : items.Count;
+            return new(null, total, items);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            return new(new(GenesysReadStatus.Unavailable, null, "Genesys returned an unreadable answer."), 0, []);
+        }
+    }
+
+    private static (DateTime, GenesysConversation)? Conversation(JsonElement c)
+    {
+        static IEnumerable<JsonElement> Array(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray() : [];
+
+        if (Str(c, "conversationId") is not { } id || Str(c, "conversationStart") is not { } started) return null;
+        var sessions = Array(c, "participants").SelectMany(p => Array(p, "sessions")).ToList();
+        var mine = sessions.Where(s => Str(s, "outboundCampaignId") is { Length: > 0 }).ToList();
+        if (mine.Count == 0) return null;
+
+        var codes = sessions.SelectMany(s => Array(s, "segments"))
+            .Where(s => Str(s, "wrapUpCode") is { Length: > 0 })
+            .OrderBy(s => Str(s, "segmentStart"), StringComparer.Ordinal)
+            .Select(s => Str(s, "wrapUpCode")!).ToList();
+        var startUtc = DateTimeOffset.Parse(started, CultureInfo.InvariantCulture).UtcDateTime;
+        return (startUtc, new GenesysConversation(id, Str(mine[0], "outboundCampaignId")!.ToLowerInvariant(), (Str(mine[0], "mediaType") ?? "").ToLowerInvariant(),
+            Str(c, "conversationEnd") is not null, codes,
+            mine.Select(s => Str(s, "dispositionName")).LastOrDefault(v => v is not null),
+            sessions.Select(s => Str(s, "deliveryStatus")).LastOrDefault(v => v is not null)));
     }
 
     private GenesysReadResult<T>? Blocked<T>() =>

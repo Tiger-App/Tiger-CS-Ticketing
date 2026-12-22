@@ -36,7 +36,7 @@ public sealed class GenesysCampaignReaderTests
     [Fact]
     public async Task NovemberFixtures_GiveTheVerifiedTotals_OverUaeBoundaries()
     {
-        var result = await Reader().QueryAggregatesAsync(From, To, Metrics, false, default);
+        var result = await Reader().QueryAggregatesAsync(From, To, Metrics, default);
 
         Assert.Equal(3777, result.Items.Where(r => r.MediaType == "email" && r.Metric == "nOutboundConnected").Sum(r => r.Value));
         Assert.Equal(3306, result.Items.Where(r => r.MediaType == "voice" && r.Metric == "nOutboundAttempted").Sum(r => r.Value));
@@ -54,7 +54,7 @@ public sealed class GenesysCampaignReaderTests
 
         var voice = await reader.ListVoiceCampaignsAsync(default);
         var messaging = await reader.ListMessagingCampaignsAsync(default);
-        await reader.QueryAggregatesAsync(From, To, Metrics, false, default);
+        await reader.QueryAggregatesAsync(From, To, Metrics, default);
 
         Assert.Equal(6, voice.Items.Count);
         Assert.Equal(5, messaging.Items.Count);
@@ -76,6 +76,54 @@ public sealed class GenesysCampaignReaderTests
         Assert.Contains("https://", result.Detail);
         Assert.Empty(_genesys.Requests);
     }
+
+    [Fact]
+    public async Task Conversations_AreReadPageByPage_OnceEach_WithinTheRange()
+    {
+        _genesys.DetailPageSize = 100;
+        _genesys.Conversations.Clear();
+        _genesys.Conversations.AddRange(Enumerable.Range(0, 250).Select(i =>
+            new FakeGenesys.Conversation($"c{i}", "A", "voice", From.AddDays(7).AddMinutes(i - 100), "ININ-OUTBOUND-BUSY")));
+        _genesys.Conversations.Add(new("before", "A", "voice", From.AddMinutes(-1), "ININ-OUTBOUND-BUSY"));
+        _genesys.Conversations.Add(new("after", "A", "voice", To, "ININ-OUTBOUND-BUSY"));
+
+        var result = await Reader().ListCampaignConversationsAsync(From, To, default);
+
+        Assert.Equal(GenesysReadStatus.Ok, result.Status);
+        Assert.Equal(250, result.Items.Count);
+        Assert.Equal("a", result.Items[0].CampaignId);
+    }
+
+    [Fact]
+    public async Task OneFailedDetailPage_FailsTheWholeRead()
+    {
+        _genesys.Conversations.Clear();
+        _genesys.Conversations.AddRange(Enumerable.Range(0, 150).Select(i =>
+            new FakeGenesys.Conversation($"c{i}", "A", "voice", From.AddHours(5), "ININ-OUTBOUND-BUSY")));
+        var calls = 0;
+        _genesys.Override = r => r.RequestUri!.AbsolutePath.EndsWith("/details/query", StringComparison.Ordinal) && Interlocked.Increment(ref calls) == 2
+            ? new(HttpStatusCode.Forbidden) : null;
+
+        var result = await Reader().ListCampaignConversationsAsync(From, To, default);
+
+        Assert.Equal(GenesysReadStatus.PermissionDenied, result.Status);
+        Assert.Empty(result.Items);
+        Assert.Contains("analytics:conversationDetail:view", result.Detail);
+    }
+
+    [Theory]
+    [InlineData("voice", "ININ-OUTBOUND-LIVE-VOICE", null, null, CampaignOutcome.Success)]
+    [InlineData("voice", "ININ-OUTBOUND-MACHINE", "disposition.classification.callable.person", null, CampaignOutcome.Machine)]
+    [InlineData("voice", "ININ-OUTBOUND-TRANSFERRED-TO-FLOW", "disposition.classification.callable.machine", null, CampaignOutcome.Machine)]
+    [InlineData("voice", "ININ-OUTBOUND-TRANSFERRED-TO-FLOW", null, null, CampaignOutcome.Unknown)]
+    [InlineData("voice", "ININ-OUTBOUND-INTERNAL-ERROR-SKIPPED", null, null, CampaignOutcome.Skipped)]
+    [InlineData("voice", null, "disposition.classification.callable.busy", null, CampaignOutcome.Busy)]
+    [InlineData("email", "OUTBOUND-MESSAGE-SENT", null, "DeliveryFailed", CampaignOutcome.Success)]
+    [InlineData("email", "OUTBOUND-INVALID-EMAIL-ADDRESS", null, null, CampaignOutcome.SendFailed)]
+    [InlineData("message", null, null, "Sent", CampaignOutcome.Success)]
+    [InlineData("message", null, null, null, CampaignOutcome.Unknown)]
+    public void Outcomes_FollowWhatGenesysRecorded(string media, string? code, string? disposition, string? delivery, CampaignOutcome expected) =>
+        Assert.Equal(expected, CampaignOutcomeClassifier.Classify(new("id", "c", media, true, code is null ? [] : [code], disposition, delivery)));
 
     [Fact]
     public async Task TokenIsRenewedAfterItExpires()
@@ -136,7 +184,7 @@ public sealed class GenesysCampaignReaderTests
     {
         _genesys.Override = r => r.RequestUri!.AbsolutePath == "/oauth/token" ? null
             : status == 0 ? throw new HttpRequestException("down") : new((HttpStatusCode)status);
-        var result = await Reader().QueryAggregatesAsync(From, To, Metrics, false, default);
+        var result = await Reader().QueryAggregatesAsync(From, To, Metrics, default);
         Assert.Equal(GenesysReadStatus.Unavailable, result.Status);
         Assert.Equal(2, _delays.Count);
     }
@@ -160,7 +208,7 @@ public sealed class GenesysCampaignReaderTests
             data = new[] { new { interval = "x", metrics = new[] { new { metric = "nOutboundConnected", stats = new { count = 7 } } } } }
         };
         _genesys.Override = r => r.RequestUri!.AbsolutePath.EndsWith("/query", StringComparison.Ordinal) ? FakeGenesys.Json(new { results = new[] { entry, entry } }) : null;
-        var result = await Reader().QueryAggregatesAsync(From, To, Metrics, false, default);
+        var result = await Reader().QueryAggregatesAsync(From, To, Metrics, default);
         Assert.Equal(7, Assert.Single(result.Items).Value);
     }
 

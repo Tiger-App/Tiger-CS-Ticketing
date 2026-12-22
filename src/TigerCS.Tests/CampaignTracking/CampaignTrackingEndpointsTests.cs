@@ -68,8 +68,8 @@ public sealed class CampaignTrackingEndpointsTests
 
         var report = await ReadAsync(manager);
 
-        Assert.Equal(3777, report.Summary.EmailOutboundConnected.Value);
-        Assert.Equal(3306, report.Summary.VoiceCallAttempts.Value);
+        Assert.Equal(3777, report.Rows.Where(r => r.Channel == "Email").Sum(r => r.Connected.Value));
+        Assert.Equal(3306, report.Rows.Where(r => r.Channel == "Voice").Sum(r => r.Attempted.Value));
         Assert.Equal(11, report.Summary.TotalCampaigns);
         Assert.Equal(6, report.Rows.Count(r => r.Channel == "Voice"));
         Assert.Equal(5, report.Rows.Count(r => r.Channel == "Email"));
@@ -80,40 +80,77 @@ public sealed class CampaignTrackingEndpointsTests
     }
 
     [Fact]
-    public async Task UnknownFiguresAreNeverZero_AndWhatsAppSaysNotActivated()
+    public async Task Outcomes_CountAPersonAnsweringAsVoiceSuccess_AndSentAsMessageSuccess()
     {
         using var factory = Factory();
         var (manager, _) = await SignInAsync(factory, Roles.CsManager);
 
         var report = await ReadAsync(manager);
 
-        Assert.Null(report.Summary.WhatsAppSent.Value);
-        Assert.Equal(MetricStates.NotActivated, report.Summary.WhatsAppSent.State);
-        var email = report.Rows.First(r => r.Channel == "Email");
-        Assert.Equal(MetricStates.NotReported, email.Attempted.State);
-        Assert.Equal(MetricStates.NotVerified, email.Sent.State);
-        Assert.Null(email.Delivered.Value);
-        var voice = report.Rows.First(r => r.Channel == "Voice");
-        Assert.Equal(MetricStates.NotApplicable, voice.Sent.State);
+        var voice = report.Rows.Single(r => r.CampaignName == "Voice - Current Month");
+        // 9 conversations, one skipped by a rule: 8 attempts = 3 answered by a person, 4 failed, 1 with no recorded outcome.
+        Assert.Equal((8L, 3L, 4L, 1), (voice.Outcome.Total.Value!.Value, voice.Outcome.Success.Value!.Value, voice.Outcome.Failed.Value!.Value, voice.Outcome.Unclassified));
+        Assert.Equal(37.5m, voice.Outcome.SuccessRate);
+        Assert.Equal((1, 1, 1, 1, 1), (voice.Breakdown!.Machine, voice.Breakdown.Busy, voice.Breakdown.NoAnswer, voice.Breakdown.TechnicalFailure, voice.Breakdown.Skipped));
+        var email = report.Rows.Single(r => r.CampaignName == "Email - Current Month");
+        Assert.Equal((4L, 3L, 1L, 1), (email.Outcome.Total.Value!.Value, email.Outcome.Success.Value!.Value, email.Outcome.Failed.Value!.Value, email.Breakdown!.Delivered));
+        var idle = report.Rows.Single(r => r.CampaignName == "Voice - Legal Case");
+        Assert.Equal((0L, 0L), (idle.Outcome.Total.Value!.Value, idle.Outcome.Success.Value!.Value));
+        Assert.Null(idle.Outcome.SuccessRate);
+        // A metric Genesys did not return is not a zero.
+        Assert.Equal(MetricStates.NotReported, idle.Connected.State);
+        Assert.Equal(7, report.Summary.Email.Success.Value);
+        Assert.Equal(5, report.Summary.Voice.Success.Value);
+        Assert.Equal(MetricStates.NotActivated, report.Summary.WhatsApp.Success.State);
+    }
+
+    [Fact]
+    public async Task AttemptsWithNoRecognisedOutcome_AreNotCountedAsFailures()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        _genesys.Conversations.RemoveAll(c => c.Media == "email");
+        _genesys.Conversations.Add(new("x", FakeGenesys.Email[1].Id, "email", new DateTime(2026, 11, 3, 8, 0, 0, DateTimeKind.Utc), "SOME-NEW-CODE"));
+
+        var row = (await ReadAsync(manager)).Rows.Single(r => r.CampaignName == "Email - Follow Up");
+
+        Assert.Equal(1, row.Outcome.Total.Value);
+        Assert.Equal(MetricStates.NotDetermined, row.Outcome.Success.State);
+        Assert.Equal(MetricStates.NotDetermined, row.Outcome.Failed.State);
+        Assert.Null(row.Outcome.SuccessRate);
+    }
+
+    [Fact]
+    public async Task ActivityWithNoConversations_IsNotDetermined_NotZero()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        _genesys.Conversations.RemoveAll(c => c.CampaignId == FakeGenesys.Voice[1].Id);
+
+        var report = await ReadAsync(manager);
+
+        var row = report.Rows.Single(r => r.CampaignName == "Voice - Follow Up");
+        Assert.Equal(MetricStates.NotDetermined, row.Outcome.Total.State);
+        Assert.Equal(MetricStates.NotDetermined, report.Summary.Voice.Success.State);
+        Assert.Equal(7, report.Summary.Email.Success.Value);
     }
 
     [Theory]
     [InlineData(HttpStatusCode.Forbidden, MetricStates.PermissionDenied)]
     [InlineData(HttpStatusCode.ServiceUnavailable, MetricStates.Unavailable)]
-    public async Task AFailedAnalyticsRead_ShowsWhy_NotZero(HttpStatusCode status, string state)
+    public async Task AFailedOutcomeRead_ShowsWhy_NotZero(HttpStatusCode status, string state)
     {
         using var factory = Factory();
         var (manager, _) = await SignInAsync(factory, Roles.CsManager);
-        _genesys.Override = r => r.RequestUri!.AbsolutePath.EndsWith("/query", StringComparison.Ordinal) ? new(status) : null;
+        _genesys.Override = r => r.RequestUri!.AbsolutePath.EndsWith("/details/query", StringComparison.Ordinal) ? new(status) : null;
 
         var report = await ReadAsync(manager);
 
         Assert.Equal(11, report.Summary.TotalCampaigns);
-        Assert.Null(report.Summary.EmailOutboundConnected.Value);
-        Assert.Equal(state, report.Summary.EmailOutboundConnected.State);
-        Assert.All(report.Rows, r => Assert.Null(r.Connected.Value));
-        Assert.All(report.Totals, t => Assert.Null(t.Connected.Value));
-        Assert.Contains(report.Sources, s => s.Source == "Campaign analytics" && s.Status != "Ok");
+        Assert.Equal(state, report.Summary.Voice.Success.State);
+        Assert.All(report.Rows, r => { Assert.Null(r.Outcome.Total.Value); Assert.Null(r.Outcome.Failed.Value); Assert.Null(r.Breakdown); });
+        Assert.All(report.Totals, t => Assert.Null(t.Outcome.Success.Value));
+        Assert.Contains(report.Sources, s => s.Source == "Campaign outcomes" && s.Status != "Ok");
     }
 
     [Fact]
@@ -125,7 +162,7 @@ public sealed class CampaignTrackingEndpointsTests
         var report = await ReadAsync(manager);
 
         Assert.False(report.IntegrationEnabled);
-        Assert.Null(report.Summary.VoiceCallAttempts.Value);
+        Assert.Null(report.Summary.Voice.Success.Value);
         Assert.Empty(_genesys.Requests);
     }
 
@@ -145,8 +182,8 @@ public sealed class CampaignTrackingEndpointsTests
         Assert.Equal((1, "Dubai", department), (mapped.CompanyId!.Value, mapped.Emirate!, mapped.DepartmentId!.Value));
         var filtered = await ReadAsync(manager, November + $"&companyId=1&emirate=Dubai&departmentId={department}&channel=Email");
         Assert.Equal("Email - Current Month", Assert.Single(filtered.Rows).CampaignName);
-        Assert.Equal(1993, filtered.Summary.EmailOutboundConnected.Value);
-        Assert.Equal(MetricStates.FilteredOut, filtered.Summary.VoiceCallAttempts.State);
+        Assert.Equal(3, filtered.Summary.Email.Success.Value);
+        Assert.Equal(MetricStates.FilteredOut, filtered.Summary.Voice.Success.State);
         Assert.Equal(10, (await ReadAsync(manager, November + "&companyId=0")).Rows.Count);
     }
 
@@ -174,8 +211,8 @@ public sealed class CampaignTrackingEndpointsTests
         Assert.True(grant.IsSuccessStatusCode, await grant.Content.ReadAsStringAsync());
         var mine = await ReadAsync(user);
         Assert.Equal("Email - Current Month", Assert.Single(mine.Rows).CampaignName);
-        Assert.Equal(1993, mine.Summary.EmailOutboundConnected.Value);
-        Assert.Equal(0, mine.Summary.VoiceCallAttempts.Value);
+        Assert.Equal(3, mine.Summary.Email.Success.Value);
+        Assert.Equal(0, mine.Summary.Voice.Success.Value);
         Assert.Equal([1], mine.Options.Companies.Select(c => c.Id));
         Assert.Single(mine.Options.Campaigns);
         Assert.False(mine.Options.CanSeeUnassigned);

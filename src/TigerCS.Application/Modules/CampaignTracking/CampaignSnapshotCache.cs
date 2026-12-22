@@ -4,10 +4,10 @@ namespace TigerCS.Application.Modules.CampaignTracking;
 public sealed record CampaignSnapshot(
     Guid Id, DateTime FromUtc, DateTime ToUtc, DateTime FetchedAtUtc,
     CampaignSourceStatusDto VoiceCatalog, CampaignSourceStatusDto MessagingCatalog,
-    GenesysReadResult<GenesysMetricRow> Activity, GenesysReadResult<GenesysMetricRow>? MessageStatus)
+    GenesysReadResult<GenesysMetricRow> Activity, CampaignSourceStatusDto OutcomeSource, IReadOnlyDictionary<string, CampaignOutcomeCounts>? Outcomes)
 {
     public bool AllOk => VoiceCatalog.Status == nameof(GenesysReadStatus.Ok) && MessagingCatalog.Status == nameof(GenesysReadStatus.Ok)
-        && Activity.IsOk && MessageStatus?.IsOk != false;
+        && Activity.IsOk && Outcomes is not null;
 }
 
 /// <summary>

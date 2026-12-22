@@ -21,11 +21,15 @@ public sealed class CampaignTrackingWebTests
             lock (Requests) Requests.Add(request.RequestUri!.PathAndQuery);
             if (request.RequestUri!.AbsolutePath == "/api/campaign-tracking")
             {
-                var no = MetricCellDto.Missing(MetricStates.NotVerified);
+                var none = new OutcomeSummaryDto(MetricCellDto.Missing(MetricStates.NotActivated), MetricCellDto.Missing(MetricStates.NotActivated),
+                    MetricCellDto.Missing(MetricStates.NotActivated), null, 0);
+                var email = new OutcomeSummaryDto(MetricCellDto.Of(2000), MetricCellDto.Of(1993), MetricCellDto.Of(7), 99.7m, 0);
+                var counts = CampaignOutcomeCounts.None with { Success = 1993, SendFailed = 7, Codes = [new("Wrap-up code", "OUTBOUND-MESSAGE-SENT", 1993)] };
                 return Task.FromResult(FakeGenesys.Json(Camel(new CampaignTrackingReportDto(new(2026, 11, 1), new(2026, 11, 30), default, default, Snapshot, DateTime.UtcNow,
-                    true, [], new(MetricCellDto.Of(1993), MetricCellDto.Missing(MetricStates.Unavailable), MetricCellDto.Missing(MetricStates.NotActivated), 1),
-                    [new(1, "a", null, "Unassigned", null, null, "Email - Current Month", "Email", "forced_off", false, MetricCellDto.Missing(MetricStates.NotReported), MetricCellDto.Of(1993), no, no, no)],
-                    [new("Email", 1, MetricCellDto.Missing(MetricStates.NotReported), MetricCellDto.Of(1993), no, no, no)],
+                    true, [], new(none, email, none, 1),
+                    [new(1, "a", null, "Unassigned", null, null, "Email - Current Month", "Email", "forced_off", false, email, counts,
+                        MetricCellDto.Missing(MetricStates.NotReported), MetricCellDto.Of(1993))],
+                    [new("Email", 1, email)],
                     new([], true, ["Dubai"], [], []), false))));
             }
 
@@ -53,9 +57,14 @@ public sealed class CampaignTrackingWebTests
 
         var html = WebUtility.HtmlDecode(await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&channel=Email"));
 
-        foreach (var text in new[] { "Email Outbound Connected", "Voice Call Attempts", "WhatsApp Sent", "Total Campaigns", "1,993", "Not Activated", "Unavailable", "Not verified", "Export Excel", "Refresh", "Unassigned", "Campaign Mapping", "Forced off" })
+        foreach (var text in new[] { "Total Attempts", "Success Rate", "99.7%", "Total Campaigns", "1,993", "Not Activated", "Export Excel", "Refresh", "Unassigned", "Campaign Mapping", "Forced off" })
             Assert.Contains(text, html);
         Assert.DoesNotContain("style=\"", html);
+        // Technical detail appears only for the campaign that was clicked.
+        Assert.DoesNotContain("OUTBOUND-MESSAGE-SENT", html);
+        var opened = await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&show=1");
+        Assert.Contains("OUTBOUND-MESSAGE-SENT", opened);
+        Assert.Contains("Sending failed", opened);
         var export = Regex.Match(html, "href=\"(/CampaignTracking\\?handler=Export[^\"]*)\"").Groups[1].Value;
         Assert.Contains($"snapshotId={Api.Snapshot}", export);
         Assert.Contains("channel=Email", export);
