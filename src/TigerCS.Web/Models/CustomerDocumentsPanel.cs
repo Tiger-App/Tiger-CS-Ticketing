@@ -92,4 +92,5 @@ public sealed class CustomerDocumentsPanel
 public static class CustomerProfileTabs
 {
     public const string Documents = "documents";
+    public const string Messages = "messages";
 }

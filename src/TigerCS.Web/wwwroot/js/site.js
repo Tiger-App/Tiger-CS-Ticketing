@@ -461,6 +461,114 @@
     if (radio.checked && deferred()) load(currentUnit());
   });
 
+  // Customer Profile · Messages History tab: nothing is asked of CRM until the tab is opened. Every filter change, page
+  // change and Retry re-fetches the fragment; the previous request is aborted and only the answer to the LATEST request is
+  // applied. Without JS the filter form and every link load the page with the tab rendered server-side (?tab=messages...).
+  document.querySelectorAll("[data-messages-src]").forEach(function (panel) {
+    var radio = document.getElementById("tab-messages");
+    if (!radio) return;
+    var latest = 0;
+    var controller = null;
+
+    var loadingNode = function () {
+      var wrap = document.createElement("div");
+      wrap.className = "payment-loading";
+      wrap.setAttribute("role", "status");
+      wrap.setAttribute("aria-live", "polite");
+      wrap.setAttribute("data-messages-loading", "");
+      wrap.innerHTML = '<span class="payment-spinner" aria-hidden="true"></span><span>Loading messages\u2026</span>';
+      return wrap;
+    };
+
+    // The filter form's current values, as the fragment's query string.
+    var queryOf = function (page) {
+      var form = panel.querySelector("[data-messages-filter]");
+      var parts = [];
+      if (form) {
+        ["mtype", "mstatus", "mfrom", "mto"].forEach(function (name) {
+          var field = form.elements[name];
+          if (field && field.value) parts.push(name + "=" + encodeURIComponent(field.value));
+        });
+      }
+      if (page > 1) parts.push("mpage=" + page);
+      return parts.length ? "&" + parts.join("&") : "";
+    };
+
+    var load = function (query) {
+      var request = ++latest;
+      if (controller) controller.abort();
+      controller = typeof AbortController === "function" ? new AbortController() : null;
+      var tab = panel.querySelector(".messages-tab");
+      if (tab) {
+        // Rows of the previous filter/page are removed before the request, so stale rows can never sit under new filters.
+        Array.prototype.slice.call(tab.children).forEach(function (child) {
+          if (!child.hasAttribute("data-messages-filter")) tab.removeChild(child);
+        });
+        tab.setAttribute("aria-busy", "true");
+        tab.setAttribute("data-messages-state", "Deferred");
+        tab.appendChild(loadingNode());
+      }
+      fetch(panel.getAttribute("data-messages-src") + query, { credentials: "same-origin", headers: { "Accept": "text/html" }, signal: controller ? controller.signal : undefined })
+        .then(function (response) {
+          if (!response.ok) throw new Error(String(response.status));
+          return response.text();
+        })
+        .then(function (html) {
+          if (request !== latest) return;
+          var holder = document.createElement("div");
+          holder.innerHTML = html;
+          var fresh = holder.querySelector(".messages-tab");
+          if (!fresh) throw new Error("no panel");
+          var current = panel.querySelector(".messages-tab");
+          if (current) current.outerHTML = fresh.outerHTML;
+        })
+        .catch(function (error) {
+          if (request !== latest || (error && error.name === "AbortError")) return;
+          var current = panel.querySelector(".messages-tab");
+          if (!current) return;
+          current.removeAttribute("aria-busy");
+          var loading = current.querySelector("[data-messages-loading]");
+          if (loading) current.removeChild(loading);
+          current.setAttribute("data-messages-state", "Error");
+          current.insertAdjacentHTML("beforeend", '<div class="alert alert-error payment-alert-action" role="alert" data-messages-error><span><strong>Message history could not be retrieved.</strong> This is not an empty history.</span><a class="btn btn-sm" href="#" data-messages-retry>Retry</a></div>');
+        });
+    };
+
+    var currentPage = function () {
+      var tab = panel.querySelector(".messages-tab");
+      return tab ? parseInt(tab.getAttribute("data-messages-page") || "1", 10) || 1 : 1;
+    };
+
+    panel.addEventListener("submit", function (event) {
+      if (!event.target || !event.target.hasAttribute || !event.target.hasAttribute("data-messages-filter")) return;
+      event.preventDefault();
+      load(queryOf(1));
+    });
+    panel.addEventListener("click", function (event) {
+      var target = event.target.closest && event.target.closest("[data-messages-retry], [data-messages-fallback], [data-messages-page-link], [data-messages-clear]");
+      if (!target || !panel.contains(target)) return;
+      event.preventDefault();
+      if (target.hasAttribute("data-messages-clear")) {
+        var form = panel.querySelector("[data-messages-filter]");
+        if (form) form.reset();
+        ["mtype", "mstatus", "mfrom", "mto"].forEach(function (name) { var f = form && form.elements[name]; if (f) f.value = ""; });
+        load("");
+      } else if (target.hasAttribute("data-messages-page-link")) {
+        // The link carries the filters the shown page was loaded with (not whatever is typed in the form since).
+        var href = target.getAttribute("href") || "";
+        var qs = href.indexOf("?") >= 0 ? href.substring(href.indexOf("?") + 1).split("#")[0] : "";
+        var kept = qs.split("&").filter(function (part) { return /^m(type|status|from|to|page)=/.test(part); });
+        load(kept.length ? "&" + kept.join("&") : "");
+      } else {
+        load(queryOf(currentPage()));
+      }
+    });
+
+    var deferred = function () { return panel.querySelector('[data-messages-state="Deferred"]'); };
+    radio.addEventListener("change", function () { if (radio.checked && deferred()) load(queryOf(1)); });
+    if (radio.checked && deferred()) load(queryOf(1));
+  });
+
   // Prevent duplicate submission: the FIRST submit of a form wins, and every
   // further submit while that one is still in flight is dropped. This covers
   // the double-click, the second Enter in a search box, and a filter control

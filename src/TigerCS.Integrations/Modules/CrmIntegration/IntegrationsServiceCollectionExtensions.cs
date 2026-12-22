@@ -7,6 +7,7 @@ using TigerCS.Application.Modules.Collections.Abstractions;
 using TigerCS.Application.Modules.Collections.Review;
 using TigerCS.Application.Modules.CrmDocuments;
 using TigerCS.Application.Modules.CrmDocuments.Abstractions;
+using TigerCS.Application.Modules.CrmMessages.Abstractions;
 using TigerCS.Application.Modules.CrmDocuments.Services;
 using TigerCS.Application.Modules.CustomerVerification.CrmIntegration;
 using TigerCS.Application.Modules.CustomerVerification.CustomerLookup;
@@ -141,6 +142,29 @@ public static class IntegrationsServiceCollectionExtensions
             };
         });
         services.AddScoped<IDocumentDeliveryChannelSender, EmailDocumentDeliveryChannelSender>();
+        // Customer message history (Messages History tab): the same CRM host and credential, its own two routes.
+        services.AddHttpClient<CrmCustomerMessageHttpGateway>((sp, client) =>
+        {
+            var options = sp.GetRequiredService<IOptions<CrmGatewayOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(options.BaseUrl))
+            {
+                client.BaseAddress = new Uri(options.BaseUrl, UriKind.Absolute);
+            }
+
+            client.Timeout = TimeSpan.FromSeconds(30);
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddScoped<MockCrmCustomerMessageGateway>();
+        services.AddScoped<ICrmCustomerMessageGateway>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<CrmGatewayOptions>>().Value;
+            return options.Provider switch
+            {
+                "Http" => (ICrmCustomerMessageGateway)sp.GetRequiredService<CrmCustomerMessageHttpGateway>(),
+                "Mock" => sp.GetRequiredService<MockCrmCustomerMessageGateway>(),
+                _ => throw new NotSupportedException(UnsupportedCrmProviderMessage(options.Provider))
+            };
+        });
 
         AddCrmBuyerLookupGateway(services);
         AddCrmUnitOwnersGateway(services);
