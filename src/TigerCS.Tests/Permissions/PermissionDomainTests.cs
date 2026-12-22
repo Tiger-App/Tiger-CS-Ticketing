@@ -110,9 +110,9 @@ public class PermissionDomainTests
     }
 
     [Fact]
-    public void The_catalog_has_the_expected_33_permissions_including_resolve_transfer_and_employee_reviews()
+    public void The_catalog_has_the_expected_36_permissions_including_resolve_transfer_employee_reviews_and_campaign_tracking()
     {
-        Assert.Equal(34, PermissionCatalog.All.Count);
+        Assert.Equal(36, PermissionCatalog.All.Count);
         Assert.True(PermissionCatalog.IsKnown(TigerCS.Domain.Modules.IdentityAndAccess.Permissions.Permissions.TicketsResolve));
         Assert.True(PermissionCatalog.IsKnown(TigerCS.Domain.Modules.IdentityAndAccess.Permissions.Permissions.TicketsTransfer));
     }

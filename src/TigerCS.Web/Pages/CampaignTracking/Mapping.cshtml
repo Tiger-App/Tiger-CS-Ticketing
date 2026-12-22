@@ -1,0 +1,220 @@
+@page "/CampaignTracking/Mapping"
+@using TigerCS.Web.Services.Api
+@model TigerCS.Web.Pages.CampaignTracking.MappingModel
+@{
+    ViewData["Title"] = "Campaign Mapping";
+    ViewData["ActiveNav"] = "campaigntracking";
+    Layout = "_Layout";
+    var data = Model.Data;
+}
+
+<link rel="stylesheet" href="~/css/campaign-tracking.css" asp-append-version="true" />
+
+<div class="page campaign-tracking">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Campaign Mapping</h1>
+            <p class="page-subtitle">Assign each Genesys campaign to a company. The Genesys division and campaign name are shown for reference only and never decide ownership.</p>
+        </div>
+        <div class="page-header__actions">
+            <a class="btn btn-sm" href="/CampaignTracking">Back to report</a>
+            <a class="btn btn-sm" href="/CampaignTracking/Mapping?discover=true">Get campaigns from Genesys</a>
+        </div>
+    </div>
+
+    @if (Model.Message is not null)
+    {
+        <div class="alert alert-success" role="status">@Model.Message</div>
+    }
+    @if (Model.Error is not null)
+    {
+        <div class="alert alert-error" role="alert">@Model.Error</div>
+    }
+
+    @if (data is null)
+    {
+        <div class="panel">
+            <div class="error-state">
+                <p>@(Model.Outcome == ApiOutcome.Forbidden ? "You do not have permission to manage campaign mapping." : "The campaign mapping could not be loaded right now.")</p>
+            </div>
+        </div>
+    }
+    else
+    {
+        foreach (var source in data.Sources.Where(s => s.Status != "Ok"))
+        {
+            <div class="alert alert-error" role="alert"><strong>@source.Source:</strong>&nbsp;@source.Detail</div>
+        }
+
+        <div class="panel ct-gap">
+            <div class="panel__header"><span class="panel__title">Campaigns (@data.Campaigns.Count)</span></div>
+            @if (data.Campaigns.Count == 0)
+            {
+                <div class="empty-state"><p>No campaign has been discovered yet.</p></div>
+            }
+            else
+            {
+                <div class="table-scroll">
+                    <table class="data-table ct-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Campaign Name</th>
+                                <th scope="col">Channel</th>
+                                <th scope="col">Genesys Division</th>
+                                <th scope="col">Company</th>
+                                <th scope="col">Emirate</th>
+                                <th scope="col">Department</th>
+                                <th scope="col"><span class="visually-hidden">Save</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var c in data.Campaigns)
+                            {
+                                var formId = $"map-{c.CampaignId}";
+                                <tr>
+                                    <td class="cell-primary" title="@c.GenesysCampaignId">
+                                        @c.CampaignName
+                                        @if (c.MissingFromGenesys)
+                                        {
+                                            <span class="badge badge-sla-na">No longer in Genesys</span>
+                                        }
+                                    </td>
+                                    <td>@c.Channel</td>
+                                    <td>@(c.DivisionName ?? "—")</td>
+                                    <td>
+                                        <select class="field-select" name="companyId" form="@formId" aria-label="Company for @c.CampaignName">
+                                            <option value="">Unassigned</option>
+                                            @foreach (var o in data.Companies.Where(o => o.IsActive || o.CompanyId == c.CompanyId))
+                                            {
+                                                <option value="@o.CompanyId" selected="@(c.CompanyId == o.CompanyId)">@o.Name</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select class="field-select" name="emirate" form="@formId" aria-label="Emirate for @c.CampaignName">
+                                            <option value="">Not set</option>
+                                            @foreach (var o in data.Emirates)
+                                            {
+                                                <option value="@o" selected="@(c.Emirate == o)">@o</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select class="field-select" name="departmentId" form="@formId" aria-label="Department for @c.CampaignName">
+                                            <option value="">Not set</option>
+                                            @foreach (var o in data.Departments)
+                                            {
+                                                <option value="@o.Id" selected="@(c.DepartmentId == o.Id)">@o.Name</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <form method="post" id="@formId" asp-page-handler="Map">
+                                            <input type="hidden" name="campaignId" value="@c.CampaignId" />
+                                            <button type="submit" class="btn btn-sm">Save</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+
+        <div class="panel ct-gap">
+            <div class="panel__header"><span class="panel__title">Companies</span></div>
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead><tr><th scope="col">Name</th><th scope="col">Active</th><th scope="col"><span class="visually-hidden">Save</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var c in data.Companies)
+                        {
+                            var formId = $"company-{c.CompanyId}";
+                            <tr>
+                                <td><input class="field-input" name="name" value="@c.Name" maxlength="100" required form="@formId" aria-label="Company name" /></td>
+                                <td><input type="checkbox" name="isActive" value="true" checked="@c.IsActive" form="@formId" aria-label="@c.Name is active" /></td>
+                                <td>
+                                    <form method="post" id="@formId" asp-page-handler="UpdateCompany">
+                                        <input type="hidden" name="companyId" value="@c.CompanyId" />
+                                        <button type="submit" class="btn btn-sm">Save</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="ct-inline">
+                <form method="post" asp-page-handler="AddCompany">
+                    <div class="field-group">
+                        <label class="field-label" for="new-company">New company</label>
+                        <input class="field-input" id="new-company" name="name" maxlength="100" required />
+                    </div>
+                    <button type="submit" class="btn btn-sm">Add company</button>
+                </form>
+            </div>
+        </div>
+
+        @if (Model.Access is { } access)
+        {
+            <div class="panel">
+                <div class="panel__header">
+                    <div>
+                        <span class="panel__title">Company access</span>
+                        <div class="dash-card__subtitle">CS Managers, General Managers, the Chairman/CEO and System Administrators see every company. Anyone else also needs the "View campaign tracking" permission, and sees only the companies listed here.</div>
+                    </div>
+                </div>
+                @if (access.Grants.Count > 0)
+                {
+                    <div class="table-scroll">
+                        <table class="data-table">
+                            <thead><tr><th scope="col">Employee</th><th scope="col">Company</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
+                            <tbody>
+                                @foreach (var g in access.Grants)
+                                {
+                                    <tr>
+                                        <td>@g.EmployeeName</td>
+                                        <td>@g.CompanyName</td>
+                                        <td>
+                                            <form method="post" asp-page-handler="Revoke">
+                                                <input type="hidden" name="employeeId" value="@g.EmployeeId" />
+                                                <input type="hidden" name="companyId" value="@g.CompanyId" />
+                                                <button type="submit" class="btn btn-sm">Remove</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                <div class="ct-inline">
+                    <form method="post" asp-page-handler="Grant">
+                        <div class="field-group">
+                            <label class="field-label" for="employeeId">Employee</label>
+                            <select class="field-select" id="employeeId" name="employeeId" required>
+                                <option value="">Choose…</option>
+                                @foreach (var e in access.Employees)
+                                {
+                                    <option value="@e.EmployeeId">@e.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="grantCompany">Company</label>
+                            <select class="field-select" id="grantCompany" name="companyId" required>
+                                <option value="">Choose…</option>
+                                @foreach (var c in access.Companies.Where(c => c.IsActive))
+                                {
+                                    <option value="@c.CompanyId">@c.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-sm">Add access</button>
+                    </form>
+                </div>
+            </div>
+        }
+    }
+</div>

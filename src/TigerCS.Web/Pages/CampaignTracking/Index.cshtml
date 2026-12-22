@@ -1,0 +1,229 @@
+@page "/CampaignTracking"
+@using System.Globalization
+@using TigerCS.Application.Modules.CampaignTracking
+@using TigerCS.Domain.Common
+@using TigerCS.Web.Services.Api
+@model TigerCS.Web.Pages.CampaignTracking.IndexModel
+@{
+    ViewData["Title"] = "Campaign Tracking";
+    ViewData["ActiveNav"] = "campaigntracking";
+    Layout = "_Layout";
+    var report = Model.Report;
+    var f = Model.Filters;
+    string Date(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+}
+
+<link rel="stylesheet" href="~/css/campaign-tracking.css" asp-append-version="true" />
+
+<div class="page campaign-tracking">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Campaign Tracking</h1>
+            @if (report is not null)
+            {
+                <p class="page-subtitle">@report.From.ToString("MMM d", CultureInfo.InvariantCulture) – @report.To.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) (UAE time) · Genesys figures read @UaeCalendar.ToUae(report.FetchedAtUtc).ToString("MMM d, HH:mm", CultureInfo.InvariantCulture)</p>
+            }
+        </div>
+        <div class="page-header__actions">
+            @if (Model.CanManage)
+            {
+                <a class="btn btn-sm" href="/CampaignTracking/Mapping">Campaign Mapping</a>
+            }
+            @if (report is not null)
+            {
+                <a class="btn btn-sm" href="@Model.ExportHref()">Export Excel</a>
+            }
+        </div>
+    </div>
+
+    @if (TempData["CampaignTrackingError"] is string exportError)
+    {
+        <div class="alert alert-error" role="alert">@exportError</div>
+    }
+
+    <form class="filter-bar" method="get" action="/CampaignTracking" aria-label="Campaign filters">
+        <div class="field-group">
+            <label class="field-label" for="from">From Date</label>
+            <input class="field-input" type="date" id="from" name="from" value="@Date(f.From ?? report?.From)" />
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="to">To Date</label>
+            <input class="field-input" type="date" id="to" name="to" value="@Date(f.To ?? report?.To)" />
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="companyId">Company</label>
+            <select class="field-select" id="companyId" name="companyId">
+                <option value="">All companies</option>
+                @if (report?.Options.CanSeeUnassigned == true)
+                {
+                    <option value="0" selected="@(f.CompanyId == 0)">Unassigned</option>
+                }
+                @foreach (var o in report?.Options.Companies ?? [])
+                {
+                    <option value="@o.Id" selected="@(f.CompanyId == o.Id)">@o.Name</option>
+                }
+            </select>
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="emirate">Emirate</label>
+            <select class="field-select" id="emirate" name="emirate">
+                <option value="">All emirates</option>
+                @foreach (var o in report?.Options.Emirates ?? [])
+                {
+                    <option value="@o" selected="@(f.Emirate == o)">@o</option>
+                }
+            </select>
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="departmentId">Department</label>
+            <select class="field-select" id="departmentId" name="departmentId">
+                <option value="">All departments</option>
+                @foreach (var o in report?.Options.Departments ?? [])
+                {
+                    <option value="@o.Id" selected="@(f.DepartmentId == o.Id)">@o.Name</option>
+                }
+            </select>
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="campaignId">Campaign</label>
+            <select class="field-select" id="campaignId" name="campaignId">
+                <option value="">All campaigns</option>
+                @foreach (var o in report?.Options.Campaigns ?? [])
+                {
+                    <option value="@o.Id" selected="@(f.CampaignId == o.Id)">@o.Name</option>
+                }
+            </select>
+        </div>
+        <div class="field-group">
+            <label class="field-label" for="channel">Channel</label>
+            <select class="field-select" id="channel" name="channel">
+                @foreach (var o in new[] { "All", "Email", "Voice", "WhatsApp" })
+                {
+                    <option value="@o" selected="@(string.Equals(f.Channel, o, StringComparison.OrdinalIgnoreCase))">@o</option>
+                }
+            </select>
+        </div>
+        <div class="filter-bar__submit">
+            <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+            <button type="submit" class="btn btn-sm" name="refresh" value="true">Refresh</button>
+            <a class="btn btn-ghost btn-sm" href="/CampaignTracking">Clear</a>
+        </div>
+    </form>
+
+    @if (report is null)
+    {
+        <div class="panel">
+            <div class="@(Model.Outcome == ApiOutcome.Forbidden ? "empty-state" : "error-state")">
+                <p>
+                    @(Model.Outcome switch
+                    {
+                        ApiOutcome.Forbidden => "You do not have permission to view Campaign Tracking.",
+                        ApiOutcome.ValidationError => Model.Error ?? "Check the filters and try again.",
+                        ApiOutcome.Unauthorized => "Your session is no longer valid. Sign in again.",
+                        _ => "The report could not be loaded right now."
+                    })
+                </p>
+            </div>
+        </div>
+    }
+    else
+    {
+        @if (!report.IntegrationEnabled)
+        {
+            <div class="alert alert-info" role="status">The Genesys integration is switched off, so no campaign figures are read. Figures show as Unavailable, not zero.</div>
+        }
+        else
+        {
+            foreach (var source in report.Sources.Where(s => s.Status != "Ok"))
+            {
+                <div class="alert alert-error" role="alert"><strong>@source.Source:</strong>&nbsp;@source.Detail</div>
+            }
+        }
+        @if (report.NoCompanyAccess)
+        {
+            <div class="alert alert-info" role="status">No company has been assigned to you yet, so no campaigns are shown. Ask a System Administrator to add company access.</div>
+        }
+
+        <div class="ct-cards">
+            @foreach (var (label, cell, hint) in new[]
+            {
+                ("Email Outbound Connected", report.Summary.EmailOutboundConnected, "nOutboundConnected"),
+                ("Voice Call Attempts", report.Summary.VoiceCallAttempts, "nOutboundAttempted"),
+                ("WhatsApp Sent", report.Summary.WhatsAppSent, "message status"),
+                ("Total Campaigns", MetricCellDto.Of(report.Summary.TotalCampaigns), "matching the filters")
+            })
+            {
+                <div class="panel ct-card">
+                    <div class="ct-card__label">@label</div>
+                    <div class="ct-card__value @(cell.Value is null ? "ct-unknown" : "")">@TigerCS.Web.Pages.CampaignTracking.IndexModel.Text(cell)</div>
+                    <div class="ct-card__hint">@hint</div>
+                </div>
+            }
+        </div>
+
+        <div class="panel">
+            @if (report.Rows.Count == 0)
+            {
+                <div class="empty-state">
+                    <p class="empty-state__title">No campaigns match.</p>
+                    <p>No campaign is visible to you for these filters.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-scroll">
+                    <table class="data-table ct-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Company</th>
+                                <th scope="col">Emirate</th>
+                                <th scope="col">Campaign Name</th>
+                                <th scope="col">Channel</th>
+                                <th scope="col" class="cell-num">Attempted</th>
+                                <th scope="col" class="cell-num">Connected</th>
+                                <th scope="col" class="cell-num">Sent</th>
+                                <th scope="col" class="cell-num">Failed</th>
+                                <th scope="col" class="cell-num">Delivered</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in report.Rows)
+                            {
+                                <tr>
+                                    <td class="@(row.CompanyId is null ? "ct-unknown" : "")">@row.Company</td>
+                                    <td>@(row.Emirate ?? "—")</td>
+                                    <td class="cell-primary">
+                                        @row.CampaignName
+                                        @if (row.MissingFromGenesys)
+                                        {
+                                            <span class="badge badge-sla-na">No longer in Genesys</span>
+                                        }
+                                    </td>
+                                    <td>@row.Channel</td>
+                                    @foreach (var cell in new[] { row.Attempted, row.Connected, row.Sent, row.Failed, row.Delivered })
+                                    {
+                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@TigerCS.Web.Pages.CampaignTracking.IndexModel.Text(cell)</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            @foreach (var total in report.Totals)
+                            {
+                                <tr class="ct-total">
+                                    <td colspan="3">Total @total.Channel · @total.Campaigns campaign(s)</td>
+                                    <td>@total.Channel</td>
+                                    @foreach (var cell in new[] { total.Attempted, total.Connected, total.Sent, total.Failed, total.Delivered })
+                                    {
+                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@TigerCS.Web.Pages.CampaignTracking.IndexModel.Text(cell)</td>
+                                    }
+                                </tr>
+                            }
+                        </tfoot>
+                    </table>
+                </div>
+            }
+        </div>
+        <p class="ct-note">Attempted, Connected, Sent and Delivered are different measures and are never added together across channels. "Not verified" means no confirmed Genesys definition exists for that figure yet.</p>
+    }
+</div>

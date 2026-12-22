@@ -1,0 +1,251 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using TigerCS.Application.Modules.CampaignTracking;
+using TigerCS.Application.Modules.IdentityAndAccess.Dto;
+using TigerCS.Domain.Modules.IdentityAndAccess;
+using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
+using TigerCS.Tests.IdentityAndAccess.Integration;
+
+namespace TigerCS.Tests.CampaignTracking;
+
+public sealed class CampaignTrackingEndpointsTests
+{
+    private const string Report = "/api/campaign-tracking";
+    private const string November = Report + "?from=2026-11-01&to=2026-11-30";
+
+    private readonly FakeGenesys _genesys = new();
+
+    private TigerCsApiFactory Factory(bool enabled = true) => new()
+    {
+        ExtraConfiguration = new()
+        {
+            ["CampaignTracking:Enabled"] = enabled ? "true" : "false",
+            ["CampaignTracking:ClientId"] = "client",
+            ["CampaignTracking:ClientSecret"] = FakeGenesys.Secret,
+            ["CampaignTracking:MaxRetries"] = "0",
+            ["CampaignTracking:MinRefreshSeconds"] = "0"
+        },
+        ExtraServices = services =>
+        {
+            services.AddHttpClient("CampaignTrackingLogin").ConfigurePrimaryHttpMessageHandler(() => _genesys);
+            services.AddHttpClient("CampaignTrackingApi").ConfigurePrimaryHttpMessageHandler(() => _genesys);
+        }
+    };
+
+    private static async Task<(HttpClient Client, Guid Id)> SignInAsync(TigerCsApiFactory factory, string role)
+    {
+        var (username, password, id) = await factory.SeedEmployeeAsync(role);
+        var client = factory.CreateClient();
+        var login = await client.PostAsJsonAsync("/api/auth/login", new LoginRequestDto(username, password));
+        var token = (await login.Content.ReadFromJsonAsync<LoginResponseDto>())!.AccessToken;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return (client, id);
+    }
+
+    private static async Task<CampaignTrackingReportDto> ReadAsync(HttpClient client, string url = November)
+    {
+        var response = await client.GetAsync(url);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<CampaignTrackingReportDto>())!;
+    }
+
+    private static async Task<CampaignMappingPageDto> MappingsAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<CampaignMappingPageDto>(Report + "/mappings?discover=true"))!;
+
+    private static async Task MapAsync(HttpClient client, int campaignId, int? companyId, string? emirate = null, int? departmentId = null)
+    {
+        var response = await client.PutAsJsonAsync($"{Report}/mappings/{campaignId}", new UpdateCampaignMappingDto(companyId, emirate, departmentId));
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task November2026_MatchesTheVerifiedFigures_AndEverythingStartsUnassigned()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+
+        var report = await ReadAsync(manager);
+
+        Assert.Equal(3777, report.Summary.EmailOutboundConnected.Value);
+        Assert.Equal(3306, report.Summary.VoiceCallAttempts.Value);
+        Assert.Equal(11, report.Summary.TotalCampaigns);
+        Assert.Equal(6, report.Rows.Count(r => r.Channel == "Voice"));
+        Assert.Equal(5, report.Rows.Count(r => r.Channel == "Email"));
+        Assert.All(report.Rows, r => { Assert.Equal("Unassigned", r.Company); Assert.Null(r.CompanyId); Assert.Null(r.Emirate); });
+        Assert.Equal(11, report.Rows.Select(r => r.GenesysCampaignId).Distinct().Count());
+        Assert.Equal(new DateTime(2026, 10, 31, 20, 0, 0), report.FromUtc);
+        Assert.Equal(new DateTime(2026, 11, 30, 20, 0, 0), report.ToUtc);
+    }
+
+    [Fact]
+    public async Task UnknownFiguresAreNeverZero_AndWhatsAppSaysNotActivated()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+
+        var report = await ReadAsync(manager);
+
+        Assert.Null(report.Summary.WhatsAppSent.Value);
+        Assert.Equal(MetricStates.NotActivated, report.Summary.WhatsAppSent.State);
+        var email = report.Rows.First(r => r.Channel == "Email");
+        Assert.Equal(MetricStates.NotReported, email.Attempted.State);
+        Assert.Equal(MetricStates.NotVerified, email.Sent.State);
+        Assert.Null(email.Delivered.Value);
+        var voice = report.Rows.First(r => r.Channel == "Voice");
+        Assert.Equal(MetricStates.NotApplicable, voice.Sent.State);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, MetricStates.PermissionDenied)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, MetricStates.Unavailable)]
+    public async Task AFailedAnalyticsRead_ShowsWhy_NotZero(HttpStatusCode status, string state)
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        _genesys.Override = r => r.RequestUri!.AbsolutePath.EndsWith("/query", StringComparison.Ordinal) ? new(status) : null;
+
+        var report = await ReadAsync(manager);
+
+        Assert.Equal(11, report.Summary.TotalCampaigns);
+        Assert.Null(report.Summary.EmailOutboundConnected.Value);
+        Assert.Equal(state, report.Summary.EmailOutboundConnected.State);
+        Assert.All(report.Rows, r => Assert.Null(r.Connected.Value));
+        Assert.All(report.Totals, t => Assert.Null(t.Connected.Value));
+        Assert.Contains(report.Sources, s => s.Source == "Campaign analytics" && s.Status != "Ok");
+    }
+
+    [Fact]
+    public async Task DisabledIntegration_CallsNothing()
+    {
+        using var factory = Factory(enabled: false);
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+
+        var report = await ReadAsync(manager);
+
+        Assert.False(report.IntegrationEnabled);
+        Assert.Null(report.Summary.VoiceCallAttempts.Value);
+        Assert.Empty(_genesys.Requests);
+    }
+
+    [Fact]
+    public async Task Mapping_DrivesTheFilters_AndSurvivesRediscovery()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        var department = await factory.CreateDepartmentAsync("Leasing", "LEAS");
+        var campaign = (await MappingsAsync(manager)).Campaigns.First(c => c.CampaignName == "Email - Current Month");
+
+        await MapAsync(manager, campaign.CampaignId, companyId: 1, emirate: "Dubai", departmentId: department);
+        var page = await MappingsAsync(manager);
+
+        Assert.Equal(11, page.Campaigns.Count);
+        var mapped = page.Campaigns.Single(c => c.CampaignId == campaign.CampaignId);
+        Assert.Equal((1, "Dubai", department), (mapped.CompanyId!.Value, mapped.Emirate!, mapped.DepartmentId!.Value));
+        var filtered = await ReadAsync(manager, November + $"&companyId=1&emirate=Dubai&departmentId={department}&channel=Email");
+        Assert.Equal("Email - Current Month", Assert.Single(filtered.Rows).CampaignName);
+        Assert.Equal(1993, filtered.Summary.EmailOutboundConnected.Value);
+        Assert.Equal(MetricStates.FilteredOut, filtered.Summary.VoiceCallAttempts.State);
+        Assert.Equal(10, (await ReadAsync(manager, November + "&companyId=0")).Rows.Count);
+    }
+
+    [Fact]
+    public async Task ACompanyUser_SeesOnlyTheirCompanies_InRowsTotalsAndFilterLists()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        var (admin, _) = await SignInAsync(factory, Roles.SystemAdministrator);
+        var campaigns = (await MappingsAsync(manager)).Campaigns;
+        await MapAsync(manager, campaigns.First(c => c.CampaignName == "Email - Current Month").CampaignId, 1);
+        var other = campaigns.First(c => c.CampaignName == "Voice - Current Month");
+        await MapAsync(manager, other.CampaignId, 2);
+
+        var (user, userId) = await SignInAsync(factory, Roles.CsAgent);
+        Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync(November)).StatusCode);
+
+        await factory.SetPermissionOverrideAsync(userId, Domain.Modules.IdentityAndAccess.Permissions.Permissions.CampaignTrackingView, PermissionEffect.Grant);
+        var none = await ReadAsync(user);
+        Assert.True(none.NoCompanyAccess);
+        Assert.Empty(none.Rows);
+        Assert.Empty(none.Options.Campaigns);
+
+        var grant = await admin.PostAsJsonAsync($"{Report}/company-access", new CompanyAccessChangeDto(userId, 1));
+        Assert.True(grant.IsSuccessStatusCode, await grant.Content.ReadAsStringAsync());
+        var mine = await ReadAsync(user);
+        Assert.Equal("Email - Current Month", Assert.Single(mine.Rows).CampaignName);
+        Assert.Equal(1993, mine.Summary.EmailOutboundConnected.Value);
+        Assert.Equal(0, mine.Summary.VoiceCallAttempts.Value);
+        Assert.Equal([1], mine.Options.Companies.Select(c => c.Id));
+        Assert.Single(mine.Options.Campaigns);
+        Assert.False(mine.Options.CanSeeUnassigned);
+
+        // Asking for another company's data by id, or for Unassigned, returns nothing.
+        Assert.Empty((await ReadAsync(user, November + "&companyId=2")).Rows);
+        Assert.Empty((await ReadAsync(user, November + $"&campaignId={other.CampaignId}")).Rows);
+        Assert.Empty((await ReadAsync(user, November + "&companyId=0")).Rows);
+
+        // And an export of a snapshot someone else produced is filtered the same way.
+        var all = await ReadAsync(manager);
+        Assert.Single((await ReadAsync(user, November + $"&snapshotId={all.SnapshotId}")).Rows);
+    }
+
+    [Fact]
+    public async Task ManagingNeedsItsPermission_AndCompanyAccessNeedsAnAdministrator()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        var (general, _) = await SignInAsync(factory, Roles.GeneralManager);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await general.GetAsync(Report + "/mappings")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await general.PutAsJsonAsync(Report + "/mappings/1", new UpdateCampaignMappingDto(1, null, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await general.PostAsJsonAsync(Report + "/companies", new SaveCampaignCompanyDto("X"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync(Report + "/company-access")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().GetAsync(Report)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ADeniedPermission_BeatsTheRole()
+    {
+        using var factory = Factory();
+        var (manager, id) = await SignInAsync(factory, Roles.CsManager);
+        await factory.SetPermissionOverrideAsync(id, Domain.Modules.IdentityAndAccess.Permissions.Permissions.CampaignTrackingView, PermissionEffect.Deny);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync(November)).StatusCode);
+    }
+
+    [Fact]
+    public async Task CompaniesCanBeAdded_AndDuplicatesAreRefused()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+
+        var added = await manager.PostAsJsonAsync(Report + "/companies", new SaveCampaignCompanyDto("Future Company"));
+        Assert.True(added.IsSuccessStatusCode, await added.Content.ReadAsStringAsync());
+        var duplicate = await manager.PostAsJsonAsync(Report + "/companies", new SaveCampaignCompanyDto("future company"));
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+
+        var names = (await MappingsAsync(manager)).Companies.Select(c => c.Name).ToList();
+        Assert.Contains("Holiday Homes", names);
+        Assert.Contains("Samaya", names);
+        Assert.Contains("Future Company", names);
+    }
+
+    [Theory]
+    [InlineData("?from=2026-11-30&to=2026-11-01")]
+    [InlineData("?from=2025-01-01&to=2026-11-30")]
+    [InlineData("?channel=Sms")]
+    public async Task InvalidRequests_AreRefused(string query)
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.GetAsync(Report + query)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AnUnknownSnapshot_IsAConflict_NotFreshFigures()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        Assert.Equal(HttpStatusCode.Conflict, (await manager.GetAsync(November + $"&snapshotId={Guid.NewGuid()}")).StatusCode);
+    }
+}

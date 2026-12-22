@@ -62,6 +62,38 @@ public class SystemAdministratorEndpointAuthorizationTests : IClassFixture<Tiger
     private Task<(HttpClient Client, Guid EmployeeId)> CreateAdministratorAsync() =>
         CreateClientAsync(Roles.SystemAdministrator);
 
+    [Fact]
+    public async Task CampaignTrackingEndpoints_AuthorizedThroughTheOverride()
+    {
+        var (client, employeeId) = await CreateAdministratorAsync();
+        const string root = "/api/campaign-tracking";
+        // The integration is off by default, so no Genesys call is made: the report answers 200 with every figure unavailable.
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(root)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(root + "/mappings")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(root + "/company-access")).StatusCode);
+
+        var name = "Company " + Guid.NewGuid().ToString("N")[..8];
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(root + "/companies", new { name })).StatusCode);
+        var page = await client.GetFromJsonAsync<TigerCS.Application.Modules.CampaignTracking.CampaignMappingPageDto>(root + "/mappings");
+        var company = page!.Companies.Single(c => c.Name == name).CompanyId;
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync($"{root}/companies/{company}", new { name, isActive = true })).StatusCode);
+
+        int campaignId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TigerCsDbContext>();
+            var campaign = new TigerCS.Domain.Modules.CampaignTracking.GenesysCampaign(
+                Guid.NewGuid().ToString(), TigerCS.Domain.Modules.CampaignTracking.CampaignChannel.Voice, DateTime.UtcNow);
+            db.GenesysCampaigns.Add(campaign);
+            await db.SaveChangesAsync();
+            campaignId = campaign.GenesysCampaignRecordId;
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync($"{root}/mappings/{campaignId}", new { companyId = company })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(root + "/company-access", new { employeeId, companyId = company })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{root}/company-access/{employeeId}/{company}")).StatusCode);
+    }
+
     /// <summary>Runs the real intake -> customer lookup -> ticket sequence as the given client, returning the created ticket.</summary>
     private async Task<TicketDetailDto> CreateVerifiedTicketAsync(HttpClient client, string departmentPrefix, bool takeOwnership = false)
     {

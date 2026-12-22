@@ -38,6 +38,10 @@ builder.Services.AddRazorPages(options =>
     // ReportsRead policy is the real protection.
     options.Conventions.AuthorizeFolder("/Reports", ReportsPolicy.Name);
 
+    // Campaign Tracking: the report and the campaign mapping each have their own permission. The Api is the real protection.
+    options.Conventions.AuthorizePage("/CampaignTracking/Index", CampaignTrackingPolicy.ViewName);
+    options.Conventions.AuthorizePage("/CampaignTracking/Mapping", CampaignTrackingPolicy.ManageName);
+
     // Management Dashboard: CS Manager, General Manager, Chairman/CEO, System Administrator - role-only. The Api policy + service are the real protection.
     options.Conventions.AuthorizeFolder("/ManagementDashboard", ManagementDashboardPolicy.Name);
 
@@ -136,6 +140,8 @@ builder.Services.AddHttpClient<ManagementDashboardApiClient>(client => client.Ba
     .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<ReportsApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
+builder.Services.AddHttpClient<CampaignTrackingApiClient>(client => { client.BaseAddress = new Uri(apiBaseUrl); client.Timeout = TimeSpan.FromSeconds(180); })
+    .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<RequestTypesApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
 
@@ -173,6 +179,10 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(ReportsPolicy.Name, policy => policy.RequireAuthenticatedUser().AddRequirements(
         new ViewerPermissionRequirement(ReportsPolicy.AllowedRoles, Permissions.ReportsView)));
     options.AddPolicy(ManagementDashboardPolicy.Name, ManagementDashboardPolicy.Configure);
+    options.AddPolicy(CampaignTrackingPolicy.ViewName, policy => policy.RequireAuthenticatedUser().AddRequirements(
+        new ViewerPermissionRequirement(CampaignTrackingPolicy.ViewRoles, Permissions.CampaignTrackingView)));
+    options.AddPolicy(CampaignTrackingPolicy.ManageName, policy => policy.RequireAuthenticatedUser().AddRequirements(
+        new ViewerPermissionRequirement(CampaignTrackingPolicy.ManageRoles, Permissions.CampaignTrackingManage)));
     options.AddPolicy(CollectionsAccessRequirement.PolicyName, policy => policy.RequireAuthenticatedUser().AddRequirements(new CollectionsAccessRequirement()));
     options.AddPolicy(TowerAssignmentsPolicy.Name, policy => policy.RequireAuthenticatedUser().AddRequirements(
         new ViewerPermissionRequirement(TowerAssignmentsPolicy.AllowedRoles, Permissions.CollectionsEdit)));

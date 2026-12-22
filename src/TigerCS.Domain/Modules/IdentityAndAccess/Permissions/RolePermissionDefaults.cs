@@ -42,12 +42,13 @@ public static class RolePermissionDefaults
             [Roles.CsManager] = Set(
                 TicketsView, TicketsEdit, TicketsAssign, TicketsTransfer, TicketsTransferAny, TicketsApprove, TicketsClose, TicketsReopen, TicketsEscalate,
                 CustomersView, CustomersSend, CustomersEdit, CustomersViewHistory, CustomerUnitsView, Permissions.CollectionsAccess, CollectionsView, CollectionsEdit, CollectionsSend,
-                CampaignsView, CampaignsExport, ReportsView, DashboardView, InteractionsView, InteractionsEdit, EmployeeReviewsView),
+                CampaignsView, CampaignsExport, ReportsView, DashboardView, InteractionsView, InteractionsEdit, EmployeeReviewsView,
+                CampaignTrackingView, CampaignTrackingManage),
             [Roles.GeneralManager] = Set(
                 TicketsView, TicketsEdit, TicketsApprove, TicketsEscalate,
-                CustomersView, CollectionsView, CampaignsView, CampaignsExport, ReportsView, DashboardView, EmployeeReviewsView),
+                CustomersView, CollectionsView, CampaignsView, CampaignsExport, ReportsView, DashboardView, EmployeeReviewsView, CampaignTrackingView),
             [Roles.ChairmanCeo] = Set(
-                TicketsView, CustomersView, CollectionsView, CampaignsView, ReportsView, DashboardView, EmployeeReviewsView),
+                TicketsView, CustomersView, CollectionsView, CampaignsView, ReportsView, DashboardView, EmployeeReviewsView, CampaignTrackingView),
             // ReportsRead (the API policy) admits CS Manager, General Manager and Chairman/CEO only, so Reporting User has no Reports.View
             // baseline even though its role description mentions reports; granting it is the supported way to open reports for that role.
             [Roles.ReportingUser] = Set(DashboardView),

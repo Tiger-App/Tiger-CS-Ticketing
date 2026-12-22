@@ -1,0 +1,44 @@
+namespace TigerCS.Application.Modules.CampaignTracking;
+
+/// <summary>One read of Genesys for one date range. Company mappings are applied when a report is built, never stored here.</summary>
+public sealed record CampaignSnapshot(
+    Guid Id, DateTime FromUtc, DateTime ToUtc, DateTime FetchedAtUtc,
+    CampaignSourceStatusDto VoiceCatalog, CampaignSourceStatusDto MessagingCatalog,
+    GenesysReadResult<GenesysMetricRow> Activity, GenesysReadResult<GenesysMetricRow>? MessageStatus)
+{
+    public bool AllOk => VoiceCatalog.Status == nameof(GenesysReadStatus.Ok) && MessagingCatalog.Status == nameof(GenesysReadStatus.Ok)
+        && Activity.IsOk && MessageStatus?.IsOk != false;
+}
+
+/// <summary>
+/// Keeps recent reads in memory (per server process) so filtering, the Excel export and several users do not each query Genesys, and so the export
+/// carries exactly the figures that were on screen. <see cref="Gate"/> lets only one read run at a time.
+/// </summary>
+public sealed class CampaignSnapshotCache
+{
+    private const int Capacity = 50;
+    private static readonly TimeSpan Retention = TimeSpan.FromMinutes(30);
+    private readonly List<CampaignSnapshot> _snapshots = [];
+
+    public SemaphoreSlim Gate { get; } = new(1, 1);
+
+    public CampaignSnapshot? Find(Guid id)
+    {
+        lock (_snapshots) return _snapshots.FirstOrDefault(s => s.Id == id);
+    }
+
+    public CampaignSnapshot? Latest(DateTime fromUtc, DateTime toUtc)
+    {
+        lock (_snapshots) return _snapshots.LastOrDefault(s => s.FromUtc == fromUtc && s.ToUtc == toUtc);
+    }
+
+    public void Store(CampaignSnapshot snapshot)
+    {
+        lock (_snapshots)
+        {
+            _snapshots.RemoveAll(s => snapshot.FetchedAtUtc - s.FetchedAtUtc > Retention);
+            _snapshots.Add(snapshot);
+            if (_snapshots.Count > Capacity) _snapshots.RemoveAt(0);
+        }
+    }
+}

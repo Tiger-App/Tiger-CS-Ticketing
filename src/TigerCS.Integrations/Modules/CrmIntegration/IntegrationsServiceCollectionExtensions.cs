@@ -1,3 +1,5 @@
+using TigerCS.Application.Modules.CampaignTracking;
+using TigerCS.Integrations.Modules.CampaignTracking;
 using TigerCS.Application.Modules.Collections;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -147,6 +149,7 @@ public static class IntegrationsServiceCollectionExtensions
         AddPactGateway(services, configuration);
         AddEdsmCollections(services, configuration);
         AddGenesysOutbound(services, configuration);
+        AddCampaignTracking(services, configuration);
         AddTasleehGateway(services, configuration);
         AddEmailSender(services, configuration);
 
@@ -307,6 +310,32 @@ public static class IntegrationsServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GenesysTokenProvider>>()));
         services.AddHttpClient<IGenesysOutboundClient, GenesysOutboundHttpClient>((sp, client) =>
             client.Timeout = TimeSpan.FromSeconds(Math.Clamp(sp.GetRequiredService<GenesysOutboundOptions>().RequestTimeoutSeconds, 5, 120)));
+    }
+
+    /// <summary>
+    /// Campaign Tracking's read-only Genesys client, with its own credentials (<c>CampaignTracking:ClientId/ClientSecret</c>) and token cache, so it
+    /// can use an OAuth client that holds view permissions only. Reads nothing unless <c>CampaignTracking:Enabled</c> is true.
+    /// </summary>
+    private static void AddCampaignTracking(IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<CampaignTrackingOptions>(configuration.GetSection(CampaignTrackingOptions.SectionName));
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<CampaignTrackingOptions>>().Value);
+        services.AddHttpClient("CampaignTrackingLogin", (sp, client) =>
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(sp.GetRequiredService<CampaignTrackingOptions>().RequestTimeoutSeconds, 5, 60)));
+        services.AddHttpClient("CampaignTrackingApi", (sp, client) =>
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(sp.GetRequiredService<CampaignTrackingOptions>().RequestTimeoutSeconds, 5, 60)));
+        services.AddSingleton<IGenesysCampaignReader>(sp =>
+        {
+            var options = sp.GetRequiredService<CampaignTrackingOptions>();
+            var time = sp.GetService<TimeProvider>() ?? TimeProvider.System;
+            var factory = sp.GetRequiredService<IHttpClientFactory>();
+            var loggers = sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>();
+            var tokens = new GenesysTokenProvider(factory.CreateClient("CampaignTrackingLogin"),
+                new GenesysOutboundOptions { LoginBaseUrl = options.LoginBaseUrl, ClientId = options.ClientId, ClientSecret = options.ClientSecret },
+                time, Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<GenesysTokenProvider>(loggers));
+            return new GenesysCampaignReader(factory.CreateClient("CampaignTrackingApi"), tokens, options, time,
+                Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<GenesysCampaignReader>(loggers));
+        });
     }
 
     /// <summary>Business-rule change: Tasleeh phone-based customer search — same provider-switch shape as the CRM gateway above.</summary>

@@ -1,0 +1,19 @@
+/* Campaign Tracking: compact cards and table, on the shared site tokens. */
+.campaign-tracking .filter-bar { flex-wrap: wrap; }
+.campaign-tracking .filter-bar .field-input,
+.campaign-tracking .filter-bar .field-select { max-width: 210px; }
+.ct-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
+.ct-cards .ct-card { padding: var(--space-3) var(--space-4); margin: 0; }
+.ct-card__label { font-size: var(--text-sm); color: var(--color-text-secondary); }
+.ct-card__value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ct-card__value.ct-unknown { font-size: 17px; line-height: 36px; }
+.ct-card__hint { font-size: 12px; color: var(--color-text-secondary); }
+.ct-unknown { color: var(--color-text-secondary); }
+.ct-table td, .ct-table th { white-space: nowrap; }
+.ct-table td.cell-primary { white-space: normal; min-width: 220px; }
+.ct-total td { font-weight: 600; border-top: 1px solid var(--color-border-strong); }
+.ct-note { font-size: 12px; color: var(--color-text-secondary); margin-top: var(--space-2); }
+.ct-inline { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-end; padding: var(--space-3) var(--space-4); }
+.ct-inline form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-end; }
+.ct-gap { margin-bottom: var(--space-3); }
+@media (max-width: 900px) { .ct-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

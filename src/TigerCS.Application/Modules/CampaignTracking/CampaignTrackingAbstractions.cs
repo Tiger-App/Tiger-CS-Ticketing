@@ -1,0 +1,55 @@
+using TigerCS.Domain.Modules.CampaignTracking;
+
+namespace TigerCS.Application.Modules.CampaignTracking;
+
+/// <summary>How one read from Genesys ended. Anything but <see cref="Ok"/> means the data is not known - never that it is zero.</summary>
+public enum GenesysReadStatus
+{
+    Ok,
+    Disabled,
+    NotConfigured,
+    AuthenticationFailed,
+    PermissionDenied,
+    RateLimited,
+    Unavailable
+}
+
+/// <summary><c>Detail</c> is safe to show: never a credential, a token or a response body.</summary>
+public sealed record GenesysReadResult<T>(GenesysReadStatus Status, IReadOnlyList<T> Items, string? Detail = null)
+{
+    public bool IsOk => Status == GenesysReadStatus.Ok;
+    public static GenesysReadResult<T> Ok(IReadOnlyList<T> items) => new(GenesysReadStatus.Ok, items);
+    public static GenesysReadResult<T> Failed(GenesysReadStatus status, string detail) => new(status, [], detail);
+}
+
+public sealed record GenesysCampaignInfo(string Id, string Name, CampaignChannel Channel, string? DivisionName, string? Status);
+
+/// <summary>One analytics figure: a metric of one campaign and media type (and delivery status, when grouped by it).</summary>
+public sealed record GenesysMetricRow(string CampaignId, string MediaType, string? DeliveryStatus, string Metric, long Value);
+
+/// <summary>Read-only access to Genesys Cloud outbound campaigns and conversation aggregates. No member of this interface changes anything in Genesys.</summary>
+public interface IGenesysCampaignReader
+{
+    Task<GenesysReadResult<GenesysCampaignInfo>> ListVoiceCampaignsAsync(CancellationToken cancellationToken);
+
+    Task<GenesysReadResult<GenesysCampaignInfo>> ListMessagingCampaignsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Totals over [<paramref name="fromUtc"/>, <paramref name="toUtc"/>) grouped by campaign and media type, and by delivery status when asked.</summary>
+    Task<GenesysReadResult<GenesysMetricRow>> QueryAggregatesAsync(DateTime fromUtc, DateTime toUtc, IReadOnlyList<string> metrics, bool byDeliveryStatus,
+        CancellationToken cancellationToken);
+}
+
+public interface ICampaignTrackingRepository
+{
+    Task<List<GenesysCampaign>> ListCampaignsAsync(CancellationToken cancellationToken);
+    Task<GenesysCampaign?> FindCampaignAsync(int recordId, CancellationToken cancellationToken);
+    Task<List<CampaignCompany>> ListCompaniesAsync(CancellationToken cancellationToken);
+    Task<List<CampaignCompanyAccess>> ListAccessAsync(Guid? employeeId, CancellationToken cancellationToken);
+    Task<List<(int DepartmentId, string Name, bool IsActive)>> ListDepartmentsAsync(CancellationToken cancellationToken);
+    Task<List<(Guid EmployeeId, string Name)>> ListActiveEmployeesAsync(CancellationToken cancellationToken);
+    void Add(GenesysCampaign campaign);
+    void Add(CampaignCompany company);
+    void Add(CampaignCompanyAccess access);
+    void Remove(CampaignCompanyAccess access);
+    Task SaveChangesAsync(CancellationToken cancellationToken);
+}
