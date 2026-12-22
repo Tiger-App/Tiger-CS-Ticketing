@@ -68,6 +68,16 @@ public sealed class GenesysCampaignReaderTests
     }
 
     [Fact]
+    public async Task AnAddressWithoutAScheme_IsReportedAsConfiguration_AndNothingIsSent()
+    {
+        var result = await Reader(o => o.ApiBaseUrl = "api.mypurecloud.de").ListVoiceCampaignsAsync(default);
+
+        Assert.Equal(GenesysReadStatus.NotConfigured, result.Status);
+        Assert.Contains("https://", result.Detail);
+        Assert.Empty(_genesys.Requests);
+    }
+
+    [Fact]
     public async Task TokenIsRenewedAfterItExpires()
     {
         var reader = Reader();

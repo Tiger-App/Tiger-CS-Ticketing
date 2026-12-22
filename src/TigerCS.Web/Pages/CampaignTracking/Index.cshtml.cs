@@ -64,6 +64,11 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
         return $"/CampaignTracking?{query}";
     }
 
+    /// <summary>Genesys's campaignStatus ("on", "forced_off", ...) as words.</summary>
+    public static string StatusText(string? status) => string.IsNullOrWhiteSpace(status)
+        ? "Not reported"
+        : char.ToUpperInvariant(status[0]) + status[1..].Replace('_', ' ').ToLowerInvariant();
+
     /// <summary>A number, or why there is none. Never zero for an unknown figure.</summary>
     public static string Text(MetricCellDto cell) =>
         cell.Value is { } value ? value.ToString("N0", CultureInfo.InvariantCulture) : MetricStates.Label(cell.State);

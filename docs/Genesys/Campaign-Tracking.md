@@ -35,6 +35,8 @@ so WhatsApp campaigns appear without code changes once they exist and the client
 | Connected | `nOutboundConnected` | `nOutboundConnected` | only if returned |
 | Sent / Failed / Delivered | N/A | **Not verified** until configured | **Not verified** until configured |
 
+Status is the `campaignStatus` of the last campaign listing (On, Off, Complete, Forced off, ...).
+
 A figure with no value shows why: *Not verified, Not reported, Not Activated, No permission, Unavailable, N/A*. It is never shown as zero. A zero means
 Genesys answered and there was no activity. A total with any unknown part is unknown. Channels are totalled separately and never added together.
 
@@ -110,6 +112,53 @@ names below show the shape and are **not** a verified definition:
 ```
 
 Delivery statuses overlap (a delivered message was also sent), so choose them deliberately.
+
+## Running it locally
+
+All commands run from `src/`. User secrets load only in the Development environment (the launch profiles set it).
+
+1. Secrets, on the **TigerCS.Api** project (the Web app never needs them):
+
+```bash
+dotnet user-secrets --project TigerCS.Api set "CampaignTracking:ClientId" "<client id>"
+```
+
+```bash
+dotnet user-secrets --project TigerCS.Api set "CampaignTracking:ClientSecret" "<client secret>"
+```
+
+```bash
+dotnet user-secrets --project TigerCS.Api set "CampaignTracking:Enabled" "true"
+```
+
+2. Database. `dotnet ef` does **not** read user secrets: it uses `TIGERCS_DESIGN_TIME_CONNECTION` or a built-in default. Pass the local
+connection string the Api uses, so the migration cannot go to a different database:
+
+```bash
+dotnet ef database update --project TigerCS.Infrastructure --startup-project TigerCS.Api --connection "<local ConnectionStrings:TigerCsDatabase>"
+```
+
+3. Start both apps, each in its own terminal, then open `https://localhost:7219/CampaignTracking`.
+
+```bash
+dotnet run --project TigerCS.Api --launch-profile https
+```
+
+```bash
+dotnet run --project TigerCS.Web --launch-profile https
+```
+
+4. On **Campaign Mapping**, assign each discovered campaign to its company.
+
+| The page says | Cause |
+|---|---|
+| "The Campaign Tracking tables are missing" | The migration was not applied to the database the Api uses |
+| "TigerCS.Api did not answer" | The Api is not running, or `TigerCsApi:BaseUrl` points elsewhere |
+| "has no Campaign Tracking endpoint" | An older Api build is running |
+| "integration is switched off" | `CampaignTracking:Enabled` is not `true` |
+| "client credentials are not configured" | `ClientId` or `ClientSecret` is missing |
+| "must be full addresses" | `LoginBaseUrl` or `ApiBaseUrl` lacks `https://` |
+| "could not be loaded right now" | Another Api error: read the Api console |
 
 ## Database
 

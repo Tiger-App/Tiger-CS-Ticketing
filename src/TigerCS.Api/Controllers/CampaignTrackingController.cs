@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Data.SqlClient;
 using TigerCS.Api.OpenApi;
 using TigerCS.Application.Modules.CampaignTracking;
 using TigerCS.Domain.Modules.IdentityAndAccess;
@@ -16,6 +18,7 @@ namespace TigerCS.Api.Controllers;
 [Route("api/campaign-tracking")]
 [Authorize(Policy = PolicyNames.AuthenticatedStaff)]
 [Tags(OpenApiTags.Reports)]
+[CampaignTrackingSchemaMissing]
 public class CampaignTrackingController(CampaignTrackingAppService reports, CampaignMappingAppService mapping, ICurrentUserContext currentUser)
     : ControllerBase
 {
@@ -98,4 +101,25 @@ public class CampaignTrackingController(CampaignTrackingAppService reports, Camp
         CampaignMappingOutcome.Duplicate => Problem(statusCode: StatusCodes.Status409Conflict, title: "Duplicate.", detail: result.Error),
         _ => Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid request.", detail: result.Error)
     };
+}
+
+/// <summary>Names the usual cause when the tables are not there: the AddCampaignTracking migration was not applied to this database.</summary>
+public sealed class CampaignTrackingSchemaMissingAttribute : ExceptionFilterAttribute
+{
+    private const int InvalidObjectName = 208;
+
+    public override void OnException(ExceptionContext context)
+    {
+        if (context.Exception is not SqlException { Number: InvalidObjectName } exception) return;
+
+        context.HttpContext.RequestServices.GetRequiredService<ILogger<CampaignTrackingController>>()
+            .LogError(exception, "Campaign Tracking tables are missing. Apply the AddCampaignTracking migration to the database the Api uses.");
+        context.Result = new ObjectResult(new ProblemDetails
+        {
+            Status = StatusCodes.Status503ServiceUnavailable,
+            Title = "Database not migrated.",
+            Detail = "The Campaign Tracking tables are missing. Apply the AddCampaignTracking migration to the database TigerCS.Api uses."
+        }) { StatusCode = StatusCodes.Status503ServiceUnavailable };
+        context.ExceptionHandled = true;
+    }
 }

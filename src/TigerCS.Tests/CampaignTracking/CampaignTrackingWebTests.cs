@@ -24,7 +24,7 @@ public sealed class CampaignTrackingWebTests
                 var no = MetricCellDto.Missing(MetricStates.NotVerified);
                 return Task.FromResult(FakeGenesys.Json(Camel(new CampaignTrackingReportDto(new(2026, 11, 1), new(2026, 11, 30), default, default, Snapshot, DateTime.UtcNow,
                     true, [], new(MetricCellDto.Of(1993), MetricCellDto.Missing(MetricStates.Unavailable), MetricCellDto.Missing(MetricStates.NotActivated), 1),
-                    [new(1, "a", null, "Unassigned", null, null, "Email - Current Month", "Email", false, MetricCellDto.Missing(MetricStates.NotReported), MetricCellDto.Of(1993), no, no, no)],
+                    [new(1, "a", null, "Unassigned", null, null, "Email - Current Month", "Email", "forced_off", false, MetricCellDto.Missing(MetricStates.NotReported), MetricCellDto.Of(1993), no, no, no)],
                     [new("Email", 1, MetricCellDto.Missing(MetricStates.NotReported), MetricCellDto.Of(1993), no, no, no)],
                     new([], true, ["Dubai"], [], []), false))));
             }
@@ -53,7 +53,7 @@ public sealed class CampaignTrackingWebTests
 
         var html = WebUtility.HtmlDecode(await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&channel=Email"));
 
-        foreach (var text in new[] { "Email Outbound Connected", "Voice Call Attempts", "WhatsApp Sent", "Total Campaigns", "1,993", "Not Activated", "Unavailable", "Not verified", "Export Excel", "Refresh", "Unassigned", "Campaign Mapping" })
+        foreach (var text in new[] { "Email Outbound Connected", "Voice Call Attempts", "WhatsApp Sent", "Total Campaigns", "1,993", "Not Activated", "Unavailable", "Not verified", "Export Excel", "Refresh", "Unassigned", "Campaign Mapping", "Forced off" })
             Assert.Contains(text, html);
         Assert.DoesNotContain("style=\"", html);
         var export = Regex.Match(html, "href=\"(/CampaignTracking\\?handler=Export[^\"]*)\"").Groups[1].Value;
@@ -66,6 +66,26 @@ public sealed class CampaignTrackingWebTests
         using var sheet = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
         Assert.Contains("<v>1993</v>", await sheet.ReadToEndAsync());
         Assert.Contains(api.Requests, r => r.Contains($"snapshotId={Api.Snapshot}"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "Apply the AddCampaignTracking migration.")]
+    [InlineData(HttpStatusCode.NotFound, "has no Campaign Tracking endpoint")]
+    [InlineData(HttpStatusCode.InternalServerError, "The TigerCS.Api log shows the error.")]
+    public async Task AFailedReportSaysWhy(HttpStatusCode status, string expected)
+    {
+        using var factory = CollectionsWebHost.Factory(new Failing(status));
+        var html = WebUtility.HtmlDecode(await factory.CreateClient().GetStringAsync("/CampaignTracking"));
+        Assert.Contains(expected, html);
+    }
+
+    private sealed class Failing(HttpStatusCode status) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(status)
+            {
+                Content = new StringContent("{\"detail\":\"Apply the AddCampaignTracking migration.\"}", System.Text.Encoding.UTF8, "application/problem+json")
+            });
     }
 
     [Fact]

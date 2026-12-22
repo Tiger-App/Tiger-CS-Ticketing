@@ -139,7 +139,13 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
         !options.Enabled ? GenesysReadResult<T>.Failed(GenesysReadStatus.Disabled, "The Genesys campaign tracking integration is switched off.")
         : string.IsNullOrWhiteSpace(options.ClientId) || string.IsNullOrWhiteSpace(options.ClientSecret)
             ? GenesysReadResult<T>.Failed(GenesysReadStatus.NotConfigured, "The Genesys client credentials are not configured.")
+        : !IsWebAddress(options.LoginBaseUrl) || !IsWebAddress(options.ApiBaseUrl)
+            ? GenesysReadResult<T>.Failed(GenesysReadStatus.NotConfigured,
+                "CampaignTracking:LoginBaseUrl and CampaignTracking:ApiBaseUrl must be full addresses, for example https://api.mypurecloud.de.")
             : null;
+
+    private static bool IsWebAddress(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     private static GenesysReadResult<T> Unreadable<T>() => GenesysReadResult<T>.Failed(GenesysReadStatus.Unavailable, "Genesys returned an unreadable answer.");
 
