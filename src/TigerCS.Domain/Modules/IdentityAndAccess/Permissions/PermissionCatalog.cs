@@ -125,6 +125,12 @@ public static class Permissions
 
     public const string ReportsView = "Reports.View";
 
+    /// <summary>Open the Campaign Tracking report. Which companies it shows is decided separately (cross-company roles, else per-user company access).</summary>
+    public const string CampaignTrackingView = "CampaignTracking.View";
+
+    /// <summary>Map Genesys campaigns to company, emirate and department, and maintain the campaign companies.</summary>
+    public const string CampaignTrackingManage = "CampaignTracking.Manage";
+
     public const string DashboardView = "Dashboard.View";
 
     /// <summary>Open the Employee Reviews dashboard: customer star ratings of employees, within the caller's own scope (everyone for management, their departments for supervisors, only themselves otherwise).</summary>
@@ -182,6 +188,13 @@ public static class PermissionCatalog
 
         new(Permissions.CampaignsView, PermissionModules.Campaigns, PermissionAction.View, "View campaigns", "Campaign preview."),
         new(Permissions.CampaignsExport, PermissionModules.Campaigns, PermissionAction.Export, "Export campaigns", "Export a campaign list."),
+
+        new(Permissions.CampaignTrackingView, PermissionModules.Campaigns, PermissionAction.View, "View campaign tracking",
+            "Open the Campaign Tracking report (Genesys e-mail, voice and WhatsApp campaign figures) and export it. CS Managers, General Managers, the Chairman/CEO and System Administrators see every company; anyone else needs this granted and sees only the companies given to them on the Campaign Mapping page.",
+            EnforceEffective: true),
+        new(Permissions.CampaignTrackingManage, PermissionModules.Campaigns, PermissionAction.Manage, "Manage campaign mapping",
+            "Assign campaigns to a company, emirate and department, and maintain the campaign company list. The mapping page lists every campaign of every company (no figures). CS Managers and System Administrators have it.",
+            EnforceEffective: true),
 
         new(Permissions.ReportsView, PermissionModules.Reports, PermissionAction.View, "View reports", "Team performance and executive reports."),
 

@@ -419,6 +419,14 @@ public static class InfrastructureServiceCollectionExtensions
         services.Configure<CollectionsOptions>(configuration.GetSection(CollectionsOptions.SectionName));
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<CollectionsOptions>>().Value);
         services.AddScoped<ICollectionsReminderRepository, CollectionsReminderRepository>();
+
+        // Campaign Tracking - read-only Genesys campaign report and campaign-to-company mapping. The Genesys client is registered by
+        // AddTigerCsIntegrations; nothing is read while CampaignTracking:Enabled is false.
+        services.AddScoped<TigerCS.Application.Modules.CampaignTracking.ICampaignTrackingRepository, TigerCS.Infrastructure.Modules.CampaignTracking.CampaignTrackingRepository>();
+        services.AddSingleton<TigerCS.Application.Modules.CampaignTracking.CampaignSnapshotCache>();
+        services.AddScoped<TigerCS.Application.Modules.CampaignTracking.CampaignDiscovery>();
+        services.AddScoped<TigerCS.Application.Modules.CampaignTracking.CampaignTrackingAppService>();
+        services.AddScoped<TigerCS.Application.Modules.CampaignTracking.CampaignMappingAppService>();
         services.AddScoped<ICollectionsUnitOfWork, CollectionsUnitOfWork>();
         services.AddScoped<CollectionsAuthorizationService>();
         services.AddScoped<CollectionsClock>();

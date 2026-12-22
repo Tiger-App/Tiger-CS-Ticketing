@@ -262,6 +262,170 @@ namespace TigerCS.Infrastructure.Persistence.Migrations
                     b.ToTable("OutboxMessages", (string)null);
                 });
 
+            modelBuilder.Entity("TigerCS.Domain.Modules.CampaignTracking.CampaignCompany", b =>
+                {
+                    b.Property<int>("CampaignCompanyId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CampaignCompanyId"));
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte?>("TicketCompany")
+                        .HasColumnType("tinyint");
+
+                    b.HasKey("CampaignCompanyId");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("CampaignCompanies", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            CampaignCompanyId = 1,
+                            IsActive = true,
+                            Name = "Tiger Properties",
+                            TicketCompany = (byte)1
+                        },
+                        new
+                        {
+                            CampaignCompanyId = 2,
+                            IsActive = true,
+                            Name = "Tasleeh",
+                            TicketCompany = (byte)2
+                        },
+                        new
+                        {
+                            CampaignCompanyId = 3,
+                            IsActive = true,
+                            Name = "Sabeel",
+                            TicketCompany = (byte)3
+                        },
+                        new
+                        {
+                            CampaignCompanyId = 4,
+                            IsActive = true,
+                            Name = "Hirmas",
+                            TicketCompany = (byte)4
+                        },
+                        new
+                        {
+                            CampaignCompanyId = 5,
+                            IsActive = true,
+                            Name = "Holiday Homes"
+                        },
+                        new
+                        {
+                            CampaignCompanyId = 6,
+                            IsActive = true,
+                            Name = "Samaya"
+                        });
+                });
+
+            modelBuilder.Entity("TigerCS.Domain.Modules.CampaignTracking.CampaignCompanyAccess", b =>
+                {
+                    b.Property<int>("CampaignCompanyAccessId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CampaignCompanyAccessId"));
+
+                    b.Property<int>("CampaignCompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("GrantedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("GrantedByEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("CampaignCompanyAccessId");
+
+                    b.HasIndex("CampaignCompanyId");
+
+                    b.HasIndex("EmployeeId", "CampaignCompanyId")
+                        .IsUnique();
+
+                    b.ToTable("CampaignCompanyAccess", (string)null);
+                });
+
+            modelBuilder.Entity("TigerCS.Domain.Modules.CampaignTracking.GenesysCampaign", b =>
+                {
+                    b.Property<int>("GenesysCampaignRecordId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("GenesysCampaignRecordId"));
+
+                    b.Property<int?>("CampaignCompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Channel")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int?>("DepartmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DivisionName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Emirate")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("FirstDiscoveredAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("GenesysCampaignId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<bool>("IsMissingFromGenesys")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("LastSeenAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("MappedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("MappedByEmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Status")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.HasKey("GenesysCampaignRecordId");
+
+                    b.HasIndex("CampaignCompanyId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("GenesysCampaignId")
+                        .IsUnique();
+
+                    b.ToTable("GenesysCampaigns", (string)null);
+                });
+
             modelBuilder.Entity("TigerCS.Domain.Modules.ClassificationAndRouting.Category", b =>
                 {
                     b.Property<int>("CategoryId")
@@ -5036,6 +5200,34 @@ namespace TigerCS.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("IdempotencyRecord");
+                });
+
+            modelBuilder.Entity("TigerCS.Domain.Modules.CampaignTracking.CampaignCompanyAccess", b =>
+                {
+                    b.HasOne("TigerCS.Domain.Modules.CampaignTracking.CampaignCompany", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignCompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TigerCS.Domain.Modules.IdentityAndAccess.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TigerCS.Domain.Modules.CampaignTracking.GenesysCampaign", b =>
+                {
+                    b.HasOne("TigerCS.Domain.Modules.CampaignTracking.CampaignCompany", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TigerCS.Domain.Modules.IdentityAndAccess.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("TigerCS.Domain.Modules.ClassificationAndRouting.Category", b =>

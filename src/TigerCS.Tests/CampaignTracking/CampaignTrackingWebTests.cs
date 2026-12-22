@@ -1,0 +1,80 @@
+extern alias TigerCsWeb;
+
+using System.IO.Compression;
+using System.Net;
+using System.Text.RegularExpressions;
+using TigerCS.Application.Modules.CampaignTracking;
+using TigerCS.Tests.Web;
+
+namespace TigerCS.Tests.CampaignTracking;
+
+/// <summary>The rendered pages over a fake Api: what a CS Manager sees, and that the export is the snapshot on screen.</summary>
+public sealed class CampaignTrackingWebTests
+{
+    private sealed class Api : HttpMessageHandler
+    {
+        public static readonly Guid Snapshot = Guid.NewGuid();
+        public List<string> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            lock (Requests) Requests.Add(request.RequestUri!.PathAndQuery);
+            if (request.RequestUri!.AbsolutePath == "/api/campaign-tracking")
+            {
+                var no = MetricCellDto.Missing(MetricStates.NotVerified);
+                return Task.FromResult(FakeGenesys.Json(Camel(new CampaignTrackingReportDto(new(2026, 11, 1), new(2026, 11, 30), default, default, Snapshot, DateTime.UtcNow,
+                    true, [], new(MetricCellDto.Of(1993), MetricCellDto.Missing(MetricStates.Unavailable), MetricCellDto.Missing(MetricStates.NotActivated), 1),
+                    [new(1, "a", null, "Unassigned", null, null, "Email - Current Month", "Email", false, MetricCellDto.Missing(MetricStates.NotReported), MetricCellDto.Of(1993), no, no, no)],
+                    [new("Email", 1, MetricCellDto.Missing(MetricStates.NotReported), MetricCellDto.Of(1993), no, no, no)],
+                    new([], true, ["Dubai"], [], []), false))));
+            }
+
+            if (request.RequestUri.AbsolutePath == "/api/campaign-tracking/mappings")
+            {
+                return Task.FromResult(FakeGenesys.Json(Camel(new CampaignMappingPageDto(
+                    [new(1, "a", "Email - Current Month", "Email", "Tiger_Properties", "on", false, null, null, null, null)],
+                    [new(1, "Tiger Properties", true, true)], [], ["Dubai"], []))));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+
+        // FakeGenesys.Json serializes property names as written; the Api answers camelCase.
+        private static System.Text.Json.JsonElement Camel<T>(T value) =>
+            System.Text.Json.JsonSerializer.SerializeToElement(value, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    }
+
+    [Fact]
+    public async Task ThePageShowsFiguresOrReasons_AndExportUsesTheSnapshotOnScreen()
+    {
+        var api = new Api();
+        using var factory = CollectionsWebHost.Factory(api);
+        var client = factory.CreateClient();
+
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&channel=Email"));
+
+        foreach (var text in new[] { "Email Outbound Connected", "Voice Call Attempts", "WhatsApp Sent", "Total Campaigns", "1,993", "Not Activated", "Unavailable", "Not verified", "Export Excel", "Refresh", "Unassigned", "Campaign Mapping" })
+            Assert.Contains(text, html);
+        Assert.DoesNotContain("style=\"", html);
+        var export = Regex.Match(html, "href=\"(/CampaignTracking\\?handler=Export[^\"]*)\"").Groups[1].Value;
+        Assert.Contains($"snapshotId={Api.Snapshot}", export);
+        Assert.Contains("channel=Email", export);
+
+        var file = await client.GetAsync(export);
+        Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", file.Content.Headers.ContentType!.MediaType);
+        using var zip = new ZipArchive(await file.Content.ReadAsStreamAsync());
+        using var sheet = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        Assert.Contains("<v>1993</v>", await sheet.ReadToEndAsync());
+        Assert.Contains(api.Requests, r => r.Contains($"snapshotId={Api.Snapshot}"));
+    }
+
+    [Fact]
+    public async Task TheMappingPageRenders()
+    {
+        using var factory = CollectionsWebHost.Factory(new Api());
+        var html = await factory.CreateClient().GetStringAsync("/CampaignTracking/Mapping");
+        Assert.Contains("Email - Current Month", html);
+        Assert.Contains("Unassigned", html);
+        Assert.Contains("__RequestVerificationToken", html);
+    }
+}

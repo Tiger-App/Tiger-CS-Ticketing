@@ -1,0 +1,34 @@
+using Microsoft.EntityFrameworkCore;
+using TigerCS.Application.Modules.CampaignTracking;
+using TigerCS.Domain.Modules.CampaignTracking;
+using TigerCS.Infrastructure.Persistence;
+
+namespace TigerCS.Infrastructure.Modules.CampaignTracking;
+
+public sealed class CampaignTrackingRepository(TigerCsDbContext db) : ICampaignTrackingRepository
+{
+    public Task<List<GenesysCampaign>> ListCampaignsAsync(CancellationToken cancellationToken) => db.GenesysCampaigns.ToListAsync(cancellationToken);
+
+    public Task<GenesysCampaign?> FindCampaignAsync(int recordId, CancellationToken cancellationToken) =>
+        db.GenesysCampaigns.FirstOrDefaultAsync(c => c.GenesysCampaignRecordId == recordId, cancellationToken);
+
+    public Task<List<CampaignCompany>> ListCompaniesAsync(CancellationToken cancellationToken) => db.CampaignCompanies.ToListAsync(cancellationToken);
+
+    public Task<List<CampaignCompanyAccess>> ListAccessAsync(Guid? employeeId, CancellationToken cancellationToken) =>
+        db.CampaignCompanyAccess.Where(a => employeeId == null || a.EmployeeId == employeeId).ToListAsync(cancellationToken);
+
+    public async Task<List<(int DepartmentId, string Name, bool IsActive)>> ListDepartmentsAsync(CancellationToken cancellationToken) =>
+        (await db.Departments.AsNoTracking().Select(d => new { d.DepartmentId, d.Name, d.IsActive }).ToListAsync(cancellationToken))
+        .Select(d => (d.DepartmentId, d.Name, d.IsActive)).ToList();
+
+    public async Task<List<(Guid EmployeeId, string Name)>> ListActiveEmployeesAsync(CancellationToken cancellationToken) =>
+        (await db.Employees.AsNoTracking().Where(e => e.DeactivatedAtUtc == null).Select(e => new { e.EmployeeId, e.DisplayName }).ToListAsync(cancellationToken))
+        .Select(e => (e.EmployeeId, e.DisplayName)).ToList();
+
+    public void Add(GenesysCampaign campaign) => db.GenesysCampaigns.Add(campaign);
+    public void Add(CampaignCompany company) => db.CampaignCompanies.Add(company);
+    public void Add(CampaignCompanyAccess access) => db.CampaignCompanyAccess.Add(access);
+    public void Remove(CampaignCompanyAccess access) => db.CampaignCompanyAccess.Remove(access);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
+}

@@ -35,6 +35,7 @@
     Add("reports", "Team Performance", "/Reports/TeamPerformance", Permissions.ReportsView, ReportsPolicy.AppliesTo(currentUser));
     // Management Dashboard: role-only (CS Manager, General Manager, Chairman/CEO, System Administrator). Hidden from everyone else; the Api enforces it regardless.
     if (ManagementDashboardPolicy.AppliesTo(currentUser)) { items.Add(("management", "Management Dashboard", "/ManagementDashboard")); }
+    Add("campaigntracking", "Campaign Tracking", "/CampaignTracking", Permissions.CampaignTrackingView, CampaignTrackingPolicy.HasRole(currentUser, CampaignTrackingPolicy.ViewRoles));
     var adminRole = AdministrationPolicy.AppliesTo(currentUser);
     if (access.CanReach(Permissions.AdminUsersView, adminRole) || access.CanReach(Permissions.AdminConfigurationView, adminRole))
     {
@@ -49,7 +50,7 @@
 @{
     // Presentation only: the same visible items as before, grouped for a compact bar. A group (Customers, Performance) shows only the children this
     // employee may reach; with a single reachable child it is rendered as that child's own plain link, and with none it is not rendered at all.
-    string? ActiveGroupOf(string key) => (key is "customers" or "customerunits") ? "customers" : (key is "employeereviews" or "reports" or "management") ? "performance" : null;
+    string? ActiveGroupOf(string key) => (key is "customers" or "customerunits") ? "customers" : (key is "employeereviews" or "reports" or "management" or "campaigntracking") ? "performance" : null;
     var entries = new List<(string Key, string Label, string? Href, List<(string Key, string Label, string Href)>? Children)>();
     void Leaf(string key)
     {
@@ -65,7 +66,7 @@
     Group("customers", "Customers", "customers", "customerunits");
     Leaf("tickets");
     Leaf("collections");
-    Group("performance", "Performance", "employeereviews", "reports", "management");
+    Group("performance", "Performance", "employeereviews", "reports", "management", "campaigntracking");
     Leaf("admin");
     var activeGroup = ActiveGroupOf(active);
 }

@@ -80,6 +80,15 @@ public class ProtectedEndpointInventoryTests : IClassFixture<TigerCsApiFactory>
         ["GET /api/tickets/{ticketId:long}/customer-history"] = nameof(SystemAdministratorEndpointAuthorizationTests.GetTicketCustomerHistory_Returns200),
         ["GET /api/tickets/{ticketId:long}/customer-profile"] = nameof(SystemAdministratorEndpointAuthorizationTests.GetTicketCustomerProfile_Returns200),
 
+        ["GET /api/campaign-tracking"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
+        ["GET /api/campaign-tracking/company-access"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
+        ["POST /api/campaign-tracking/company-access"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
+        ["DELETE /api/campaign-tracking/company-access/{employeeId:guid}/{companyId:int}"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
+        ["GET /api/campaign-tracking/mappings"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
+        ["PUT /api/campaign-tracking/mappings/{campaignId:int}"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
+        ["POST /api/campaign-tracking/companies"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
+        ["PUT /api/campaign-tracking/companies/{companyId:int}"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
+
         // Genesys integration phase 1 — the inbound boundary and the ticket's
         // conversation-history read.
         // The three Genesys contracts.
