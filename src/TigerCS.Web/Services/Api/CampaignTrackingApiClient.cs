@@ -28,6 +28,9 @@ public sealed class CampaignTrackingApiClient(HttpClient httpClient, ILogger<Cam
     public Task<ApiResult<CampaignMappingPageDto>> GetMappingsAsync(bool discover, CancellationToken cancellationToken) =>
         GetAsync<CampaignMappingPageDto>($"{Root}/mappings?discover={(discover ? "true" : "false")}", cancellationToken);
 
+    public Task<ApiResult<object?>> AssignCompanyAsync(BulkCampaignCompanyDto request, CancellationToken cancellationToken) =>
+        PutAsync<BulkCampaignCompanyDto, object?>($"{Root}/mappings/company", request, cancellationToken);
+
     public Task<ApiResult<object?>> MapAsync(int campaignId, UpdateCampaignMappingDto request, CancellationToken cancellationToken) =>
         PutAsync<UpdateCampaignMappingDto, object?>($"{Root}/mappings/{campaignId.ToString(CultureInfo.InvariantCulture)}", request, cancellationToken);
 

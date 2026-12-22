@@ -86,9 +86,35 @@ public sealed class CampaignMappingAppService(
             Guid.NewGuid(), cancellationToken);
         await repository.SaveChangesAsync(cancellationToken);
         return CampaignMappingResult.Ok;
-
-        static string Describe(GenesysCampaign c) => $"CompanyId={c.CampaignCompanyId};Emirate={c.Emirate};DepartmentId={c.DepartmentId}";
     }
+
+    /// <summary>Assigns a company to the chosen campaigns, all or none. Emirate and department are not touched.</summary>
+    public async Task<CampaignMappingResult> AssignCompanyAsync(BulkCampaignCompanyDto request, Guid actor, CancellationToken cancellationToken)
+    {
+        var ids = request.CampaignIds?.Distinct().ToList() ?? [];
+        if (ids.Count is 0 or > MaxBulkCampaigns) return CampaignMappingResult.Invalid($"Choose between 1 and {MaxBulkCampaigns} campaigns.");
+        var company = (await repository.ListCompaniesAsync(cancellationToken)).FirstOrDefault(c => c.CampaignCompanyId == request.CompanyId);
+        if (company is null || !company.IsActive) return CampaignMappingResult.Invalid("Choose an active company.");
+        var campaigns = (await repository.ListCampaignsAsync(cancellationToken)).Where(c => ids.Contains(c.GenesysCampaignRecordId)).ToList();
+        if (campaigns.Count != ids.Count) return CampaignMappingResult.NotFound("A chosen campaign does not exist. Reload the page.");
+
+        var now = time.GetUtcNow().UtcDateTime;
+        var correlation = Guid.NewGuid();
+        foreach (var campaign in campaigns.Where(c => c.CampaignCompanyId != company.CampaignCompanyId))
+        {
+            var before = Describe(campaign);
+            campaign.Map(company.CampaignCompanyId, campaign.Emirate, campaign.DepartmentId, actor, now);
+            await audit.WriteAsync(actor, "CampaignTracking.CampaignMapped", "GenesysCampaign", campaign.GenesysCampaignId, before, Describe(campaign),
+                correlation, cancellationToken);
+        }
+
+        await repository.SaveChangesAsync(cancellationToken);
+        return CampaignMappingResult.Ok;
+    }
+
+    private const int MaxBulkCampaigns = 500;
+
+    private static string Describe(GenesysCampaign c) => $"CompanyId={c.CampaignCompanyId};Emirate={c.Emirate};DepartmentId={c.DepartmentId}";
 
     /// <summary>A null <c>companyId</c> adds a company; otherwise it is renamed, activated or deactivated.</summary>
     public async Task<CampaignMappingResult> SaveCompanyAsync(int? companyId, SaveCampaignCompanyDto request, Guid actor, CancellationToken cancellationToken)

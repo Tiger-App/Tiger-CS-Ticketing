@@ -173,6 +173,7 @@ public class SwaggerDocumentTests(SwaggerDocumentFixture fixture) : IClassFixtur
         "DELETE /api/campaign-tracking/company-access/{employeeId}/{companyId}",
         "GET /api/campaign-tracking/mappings",
         "PUT /api/campaign-tracking/mappings/{campaignId}",
+        "PUT /api/campaign-tracking/mappings/company",
         "POST /api/campaign-tracking/companies",
         "PUT /api/campaign-tracking/companies/{companyId}",
         "GET /api/reports/team-performance",

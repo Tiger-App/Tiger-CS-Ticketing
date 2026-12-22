@@ -78,6 +78,7 @@ All under `/api/campaign-tracking`, staff JWT required.
 | `GET ?from&to&companyId&emirate&departmentId&campaignId&channel&refresh&snapshotId` | `CampaignTracking.View` | 200 report; 400 bad dates/channel; 409 snapshot expired |
 | `GET /mappings?discover=true` | `CampaignTracking.Manage` | campaigns, companies, departments, emirates, source status |
 | `PUT /mappings/{campaignId}` `{companyId, emirate, departmentId}` | Manage | 204; 400; 404 |
+| `PUT /mappings/company` `{campaignIds, companyId}` | Manage | 204; 400; 404 (all or none) |
 | `POST /companies`, `PUT /companies/{companyId}` `{name, isActive}` | Manage | 204; 400; 404; 409 duplicate |
 | `GET`, `POST {employeeId, companyId}`, `DELETE /{employeeId}/{companyId}` on `/company-access` | System Administrator | 200 / 204 |
 
@@ -148,7 +149,8 @@ dotnet run --project TigerCS.Api --launch-profile https
 dotnet run --project TigerCS.Web --launch-profile https
 ```
 
-4. On **Campaign Mapping**, assign each discovered campaign to its company.
+4. On **Campaign Mapping**, tick campaigns (the header box ticks all unassigned ones), choose the company and press **Assign to ticked**.
+   Emirate and department are left as they are. For the first 11 campaigns there is also `Map_GenesysCampaigns_TigerProperties.sql`, a dry run by default.
 
 | The page says | Cause |
 |---|---|

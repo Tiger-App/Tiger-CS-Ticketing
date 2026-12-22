@@ -83,6 +83,9 @@ public sealed record CompanyAccessPageDto(
 
 public sealed record UpdateCampaignMappingDto(int? CompanyId, string? Emirate, int? DepartmentId);
 
+/// <summary>Assigns one company to several campaigns. Each campaign keeps its emirate and department.</summary>
+public sealed record BulkCampaignCompanyDto(IReadOnlyList<int>? CampaignIds, int CompanyId);
+
 public sealed record SaveCampaignCompanyDto(string Name, bool IsActive = true);
 
 public sealed record CompanyAccessChangeDto(Guid EmployeeId, int CompanyId);
