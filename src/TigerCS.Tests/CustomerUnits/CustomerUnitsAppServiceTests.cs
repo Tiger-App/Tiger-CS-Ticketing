@@ -35,7 +35,7 @@ public sealed class CustomerUnitsAppServiceTests
     private static CrmUnitOwnerDto Owner(int customer, string project, string unit, int status = 8, string? statusName = "Sold", string? name = null, string? mobile = "0501234567",
         int customerType = 1, int leadId = 0, int? projectId = null, string projectName = "Project") =>
         FakeCrmUnitOwnersGateway.Owner(customer, project, unit, name ?? $"Customer {customer}", mobile, leadStatus: status, statusName: statusName, customerType: customerType, leadId: leadId)
-            with { ProjectId = projectId ?? int.Parse(project[2..]), ProjectName = projectName, UnitId = customer * 1000 + int.Parse(unit) };
+            with { ProjectId = projectId ?? int.Parse(project[2..]), ProjectName = projectName, UnitId = customer * 1000 + (int.TryParse(unit, out var unitNo) ? unitNo : 1) };
 
     private static CrmUnitOwnerDto[] Mixed() =>
     [
@@ -162,6 +162,135 @@ public sealed class CustomerUnitsAppServiceTests
         Assert.Equal(["Contract Buyer"], (await service.ListAsync(new(Phone: "22222"))).Items.Select(i => i.CustomerName));
         Assert.Empty((await service.ListAsync(new(Phone: "abc"))).Items);
         Assert.Empty((await service.ListAsync(new(Phone: "05"))).Items);   // too short to be a number: matches nothing rather than everything
+    }
+
+    // ---- partial (contains) search ----
+
+    private static CrmUnitOwnerDto[] Search210() =>
+    [
+        Owner(1, "TP140", "210-A", name: "Alpha", mobile: "0501110001", projectName: "Al Ghaf"),
+        Owner(2, "TP140", "210-B", name: "Bravo", mobile: "0501110002", projectName: "Al Ghaf"),
+        Owner(3, "TP140", "2101", status: 9, statusName: "Contract", name: "Charlie", mobile: "0502220003", projectName: "Al Ghaf"),
+        Owner(4, "TP124", "1210", name: "Delta", mobile: "0503330004", projectName: "Blue Wave"),
+        Owner(5, "TP124", "310", name: "Echo", mobile: "0504440005", projectName: "Blue Wave"),
+        Owner(6, "TP124", "220", name: "Foxtrot", mobile: "0505550006", projectName: "Blue Wave"),
+        Owner(7, "TP140", "210-C", status: 6, statusName: "Cancelled", name: "Golf", mobile: "0506660007", projectName: "Al Ghaf"),   // Cancelled: never listed, however well it matches
+        Owner(8, "TP140", "210-D", status: 4, statusName: "Approved", name: "Hotel", mobile: "0507770008", projectName: "Al Ghaf"),    // Approved: never listed
+    ];
+
+    [Fact]
+    public async Task Searching_210_returns_every_unit_that_contains_it_in_the_number_and_never_one_that_does_not()
+    {
+        var (service, _) = await ArrangeAsync(Search210());
+        var result = await service.ListAsync(new(Unit: "210"));
+
+        Assert.Equal(["1210", "210-A", "210-B", "2101"], result.Items.Select(i => i.UnitNumber).Order(StringComparer.Ordinal));   // 310 and 220 do not contain "210"
+    }
+
+    [Fact]
+    public async Task The_unit_search_also_matches_inside_the_unit_code()
+    {
+        var (service, _) = await ArrangeAsync(Search210());
+
+        Assert.Equal(["Alpha", "Bravo", "Charlie"], (await service.ListAsync(new(Unit: "TP140-210"))).Items.Select(i => i.CustomerName).Order(StringComparer.Ordinal));
+        Assert.Equal(3, (await service.ListAsync(new(Unit: "P140"))).TotalCount);   // the middle of a code: the three eligible TP140 units
+    }
+
+    [Theory]
+    [InlineData("210")]
+    [InlineData("  210  ")]
+    [InlineData("\t210\n")]
+    public async Task The_unit_search_trims_the_input(string term)
+    {
+        var (service, _) = await ArrangeAsync(Search210());
+        Assert.Equal(4, (await service.ListAsync(new(Unit: term))).TotalCount);
+    }
+
+    [Theory]
+    [InlineData("210-a")]
+    [InlineData("210-A")]
+    [InlineData("tp140-210-a")]
+    [InlineData("  Tp140-210-A ")]
+    public async Task The_unit_search_ignores_case(string term)
+    {
+        var (service, _) = await ArrangeAsync(Search210());
+        Assert.Equal(["Alpha"], (await service.ListAsync(new(Unit: term))).Items.Select(i => i.CustomerName));
+    }
+
+    [Fact]
+    public async Task A_blank_unit_search_is_no_filter_and_only_Sold_and_Contract_are_ever_listed()
+    {
+        var (service, _) = await ArrangeAsync(Search210());
+
+        Assert.Equal(6, (await service.ListAsync(new(Unit: "   "))).TotalCount);   // 8 relations - the Cancelled and the Approved one
+        Assert.DoesNotContain(("Golf"), (await service.ListAsync(new())).Items.Select(i => i.CustomerName));
+        Assert.DoesNotContain("Hotel", (await service.ListAsync(new(Unit: "210"))).Items.Select(i => i.CustomerName));
+    }
+
+    [Fact]
+    public async Task The_partial_unit_search_keeps_the_selected_project_and_status()
+    {
+        var (service, _) = await ArrangeAsync(Search210());
+
+        Assert.Equal(["1210"], (await service.ListAsync(new(Unit: "210", ProjectId: 124))).Items.Select(i => i.UnitNumber));
+        Assert.Equal(["2101"], (await service.ListAsync(new(Unit: "210", Status: "Contract"))).Items.Select(i => i.UnitNumber));
+        Assert.Equal(["210-A", "210-B"], (await service.ListAsync(new(Unit: "210", ProjectId: 140, Status: "Sold"))).Items.Select(i => i.UnitNumber).Order(StringComparer.Ordinal));
+        Assert.Empty((await service.ListAsync(new(Unit: "210", ProjectId: 124, Status: "Contract"))).Items);
+    }
+
+    [Theory]
+    [InlineData("050 111")]
+    [InlineData("50111")]
+    [InlineData("0501110")]
+    [InlineData("+97150111")]
+    [InlineData("00971 50 111")]
+    [InlineData("(050) 111")]
+    public async Task A_partial_phone_in_any_written_form_finds_the_numbers_that_contain_it(string phone)
+    {
+        var (service, _) = await ArrangeAsync(Search210());
+        Assert.Equal(["Alpha", "Bravo"], (await service.ListAsync(new(Phone: phone))).Items.Select(i => i.CustomerName).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("1110002", "Bravo")]       // the middle of a number
+    [InlineData("0112", "")]               // 4 digits that are in no number
+    public async Task A_partial_phone_matches_anywhere_in_the_normalised_number(string phone, string expected)
+    {
+        var (service, _) = await ArrangeAsync(Search210());
+        Assert.Equal(expected.Length == 0 ? [] : new[] { expected }, (await service.ListAsync(new(Phone: phone))).Items.Select(i => i.CustomerName));
+    }
+
+    [Fact]
+    public async Task Unit_phone_project_and_status_combine_and_the_filter_is_applied_before_paging()
+    {
+        // 120 Contract + 120 Sold units "5NN" in project 140, 30 more in project 124: the filter decides what is counted and paged.
+        var owners = Enumerable.Range(1, 120).Select(i => Owner(i, "TP140", $"5{i:000}", status: 9, statusName: "Contract", name: $"C{i:000}", mobile: $"05011{i:00000}", projectName: "Al Ghaf"))
+            .Concat(Enumerable.Range(121, 120).Select(i => Owner(i, "TP140", $"5{i:000}", status: 8, statusName: "Sold", name: $"S{i:000}", mobile: $"05011{i:00000}", projectName: "Al Ghaf")))
+            .Concat(Enumerable.Range(241, 30).Select(i => Owner(i, "TP124", $"5{i:000}", status: 9, statusName: "Contract", name: $"B{i:000}", mobile: $"05011{i:00000}", projectName: "Blue Wave")))
+            .ToArray();
+        var (service, store) = await ArrangeAsync(owners);
+
+        var all = await service.ListAsync(new(Unit: "5", ProjectId: 140, Status: "Contract", Phone: "05011"));
+        Assert.Equal(120, all.TotalCount);                      // counted after filtering, not the 270 rows
+        Assert.Equal(50, all.Items.Count);
+        Assert.All(all.Items, i => Assert.Equal("Contract", i.Status));
+        Assert.Equal(20, (await service.ListAsync(new(Unit: "5", ProjectId: 140, Status: "Contract", Phone: "05011", Page: 3))).Items.Count);
+        Assert.Equal(50, (await service.ListAsync(new(Unit: "5", ProjectId: 140, Status: "Contract", Phone: "05011", Page: 2))).Items.Count);
+        Assert.Equal(30, (await service.ListAsync(new(ProjectId: 124))).TotalCount);
+    }
+
+    [Fact]
+    public void The_normalisers_trim_and_strip_the_prefixes_the_stored_number_does_not_have()
+    {
+        Assert.Equal("210 A", CustomerUnitsAppService.NormaliseUnit("  210    A "));
+        Assert.Null(CustomerUnitsAppService.NormaliseUnit("   "));
+        Assert.Null(CustomerUnitsAppService.NormaliseUnit(null));
+        Assert.Equal("50111", CustomerUnitsAppService.NormalisePhone("050 111"));
+        Assert.Equal("97150111", CustomerUnitsAppService.NormalisePhone("+971 50 111"));
+        Assert.Equal("97150111", CustomerUnitsAppService.NormalisePhone("00971-50-111"));
+        Assert.Null(CustomerUnitsAppService.NormalisePhone("050"));     // too short: nothing, not everything
+        Assert.Null(CustomerUnitsAppService.NormalisePhone("abc"));
+        Assert.Null(CustomerUnitsAppService.NormalisePhone(null));
     }
 
     [Fact]

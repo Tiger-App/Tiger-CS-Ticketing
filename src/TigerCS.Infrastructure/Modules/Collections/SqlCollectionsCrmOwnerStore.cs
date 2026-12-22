@@ -139,30 +139,14 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
 
     public async Task<CrmCustomerUnitPage> ListCustomerUnitsAsync(CrmCustomerUnitQuery query, CancellationToken cancellationToken)
     {
-        var where = new System.Text.StringBuilder();
+        var filter = CustomerUnitsSqlFilter.Build(query);
         await using var connection = new SqlConnection(ConnectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = new SqlCommand { Connection = connection, CommandTimeout = 60 };
-        if (query.ProjectId is { } projectId)
+        foreach (var p in filter.Parameters)
         {
-            where.Append(" AND o.ProjectId = @ProjectId");
-            command.Parameters.Add("@ProjectId", SqlDbType.Int).Value = projectId;
-        }
-        if (!string.IsNullOrWhiteSpace(query.Unit))
-        {
-            // The unit number as CRM holds it, or the unit code in any written form ('TP140-101', '140-101', ' tp140-101 ').
-            where.Append(" AND (o.UnitNumber = @Unit OR o.UnitKey = dbo.fn_CollectionsUnitKey(@Unit) COLLATE Latin1_General_BIN2)");
-            command.Parameters.Add("@Unit", SqlDbType.NVarChar, 200).Value = query.Unit.Trim();
-        }
-        if (!string.IsNullOrEmpty(query.PhoneE164))
-        {
-            where.Append(" AND o.PhoneNorm = @PhoneE164");
-            command.Parameters.Add("@PhoneE164", SqlDbType.NVarChar, 50).Value = query.PhoneE164;
-        }
-        else if (!string.IsNullOrEmpty(query.PhoneDigits))
-        {
-            where.Append(" AND REPLACE(REPLACE(o.PhoneNorm, N'+', N''), N' ', N'') LIKE N'%' + @PhoneDigits + N'%'");
-            command.Parameters.Add("@PhoneDigits", SqlDbType.NVarChar, 50).Value = query.PhoneDigits;
+            var parameter = p.Size > 0 ? command.Parameters.Add(p.Name, p.Type, p.Size) : command.Parameters.Add(p.Name, p.Type);
+            parameter.Value = p.Value;
         }
         command.Parameters.Add("@Offset", SqlDbType.Int).Value = (query.Page - 1) * query.PageSize;
         command.Parameters.Add("@PageSize", SqlDbType.Int).Value = query.PageSize;
@@ -172,7 +156,7 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
             status = " WHERE LeadStatus = @LeadStatus";
             command.Parameters.Add("@LeadStatus", SqlDbType.Int).Value = leadStatus;
         }
-        command.CommandText = string.Format(System.Globalization.CultureInfo.InvariantCulture, CustomerUnitsCte, where) + $"""
+        command.CommandText = string.Format(System.Globalization.CultureInfo.InvariantCulture, CustomerUnitsCte, filter.Where) + $"""
 
             SELECT CustomerId, FullName, Mobile, PhoneNorm, ProjectId, ProjectCode, ProjectName, UnitId, UnitNumber, UnitKey, LeadStatus, COUNT(*) OVER() AS Total
               FROM g{status}

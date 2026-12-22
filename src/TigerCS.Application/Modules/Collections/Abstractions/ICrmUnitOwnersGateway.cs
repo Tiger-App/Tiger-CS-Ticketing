@@ -30,8 +30,8 @@ public sealed record CrmOwnerState(bool Loaded, DateTime? LastSuccessUtc, DateTi
 public sealed record CrmUnitLink(CrmLinkStatus Status, int Customers, int CustomerId, int CrmUnitId, int LeadId, SourceContact Contact);
 
 
-/// <summary>The Customer Units page's read of the CRM owner snapshot: filters are already normalised. <c>LeadStatus</c> 8 = Sold, 9 = Contract, null = both.</summary>
-public sealed record CrmCustomerUnitQuery(int? ProjectId, string? Unit, string? PhoneE164, string? PhoneDigits, int? LeadStatus, int Page, int PageSize);
+/// <summary>The Customer Units page's read of the CRM owner snapshot: filters are already normalised (<c>Unit</c> is a trimmed contains-term, <c>PhoneDigits</c> the digits to find inside the normalised phone). <c>LeadStatus</c> 8 = Sold, 9 = Contract, null = both.</summary>
+public sealed record CrmCustomerUnitQuery(int? ProjectId, string? Unit, string? PhoneDigits, int? LeadStatus, int Page, int PageSize);
 
 /// <summary>One customer-unit relationship of the current CRM run (one row per customer and unit; Sold wins over Contract when a customer holds both leads of the unit).</summary>
 public sealed record CrmCustomerUnitRow(
