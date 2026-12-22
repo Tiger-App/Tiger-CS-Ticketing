@@ -197,6 +197,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IDocumentDeliveryTicketHandler>(sp => sp.GetRequiredService<DocumentDeliveryTicketService>());
         services.AddScoped<CrmDocumentCopyAppService>();
         services.AddScoped<CustomerDocumentsAppService>();
+        services.AddScoped<TigerCS.Application.Modules.CrmMessages.Services.CustomerMessagesAppService>();
         services.AddScoped<ICustomerOtpChallengeRepository, CustomerOtpChallengeRepository>();
         services.AddSingleton<IOtpCodeGenerator, RandomOtpCodeGenerator>();
         services.AddScoped<CrmBuyerVerificationCache>();

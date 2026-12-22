@@ -218,6 +218,8 @@ public class ProtectedEndpointInventoryTests : IClassFixture<TigerCsApiFactory>
         ["GET /api/customers/{customerKey}/documents"] = nameof(CrmDocuments.CustomerDocumentsEndpointTests.SystemAdministrator_IsAuthorizedOnEveryDocumentsRoute_ThroughTheOverride),
         ["GET /api/customers/{customerKey}/documents/{crmLeadId:int}/{documentType}/{recordId}/file"] = nameof(CrmDocuments.CustomerDocumentsEndpointTests.SystemAdministrator_IsAuthorizedOnEveryDocumentsRoute_ThroughTheOverride),
         ["POST /api/customers/{customerKey}/documents/send"] = nameof(CrmDocuments.CustomerDocumentsEndpointTests.SystemAdministrator_IsAuthorizedOnEveryDocumentsRoute_ThroughTheOverride),
+        ["GET /api/customers/{customerKey}/messages"] = nameof(CrmMessages.CustomerMessagesEndpointTests.SystemAdministrator_IsAuthorizedOnEveryMessagesRoute_ThroughTheOverride),
+        ["GET /api/customers/{customerKey}/messages/{messageId}/content"] = nameof(CrmMessages.CustomerMessagesEndpointTests.SystemAdministrator_IsAuthorizedOnEveryMessagesRoute_ThroughTheOverride),
         ["GET /api/dashboard"] = nameof(SystemAdministratorEndpointAuthorizationTests.GetDashboard_Returns200),
         ["GET /api/management-dashboard"] = nameof(TigerCS.Tests.ManagementDashboard.ManagementDashboardEndpointsTests.SystemAdministrator_IsAuthorizedOnEveryEndpoint_ThroughTheOverride),
         ["GET /api/management-dashboard/tickets"] = nameof(TigerCS.Tests.ManagementDashboard.ManagementDashboardEndpointsTests.SystemAdministrator_IsAuthorizedOnEveryEndpoint_ThroughTheOverride),

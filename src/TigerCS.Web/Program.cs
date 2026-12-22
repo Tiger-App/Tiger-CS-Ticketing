@@ -132,6 +132,10 @@ builder.Services.AddScoped<CustomerPaymentPanelLoader>();
 builder.Services.AddHttpClient<CustomerDocumentsApiClient>(client => { client.BaseAddress = new Uri(apiBaseUrl); client.Timeout = TimeSpan.FromSeconds(90); })
     .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddScoped<CustomerDocumentsPanelLoader>();
+// Customer Details · Messages History tab (CRM message history, read live through the Api; nothing stored in Web).
+builder.Services.AddHttpClient<CustomerMessagesApiClient>(client => { client.BaseAddress = new Uri(apiBaseUrl); client.Timeout = TimeSpan.FromSeconds(60); })
+    .AddHttpMessageHandler<BearerTokenHandler>();
+builder.Services.AddScoped<CustomerMessagesPanelLoader>();
 builder.Services.AddHttpClient<DashboardApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<AdminApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
@@ -226,7 +230,12 @@ app.Use(async (context, next) =>
     context.Response.OnStarting(() =>
     {
         context.Response.Headers.Remove("X-Frame-Options");
-        context.Response.Headers["Content-Security-Policy"] = ticketingCsp;
+        // One response sets its own, stricter policy: a customer's message body (untrusted HTML from CRM) is served sandboxed.
+        if (!context.Items.ContainsKey(TigerCS.Web.Services.CustomerMessageContentPage.CspOverrideKey))
+        {
+            context.Response.Headers["Content-Security-Policy"] = ticketingCsp;
+        }
+
         return Task.CompletedTask;
     });
 

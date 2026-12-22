@@ -828,6 +828,7 @@ textarea.form-control { min-height: 96px; resize: vertical; padding: var(--space
 #tab-interactions:checked ~ .tabs-body #panel-interactions,
 #tab-payment:checked ~ .tabs-body #panel-payment,
 #tab-documents:checked ~ .tabs-body #panel-documents,
+#tab-messages:checked ~ .tabs-body #panel-messages,
 #tab-changes:checked ~ .tabs-body #panel-changes { display: block; }
 
 /* Edit Customer, manual properties and the change history */
@@ -4244,4 +4245,27 @@ a.mgmt-score__link:focus-visible { outline: 2px solid var(--color-accent-ink); o
   .nav-menu__panel { position: static; min-width: 0; max-width: none; margin: 0 0 4px 12px; padding: 0 0 0 8px; border: 0; border-left: 1px solid var(--color-border); border-radius: 0; box-shadow: none; background: transparent; }
   .nav-menu__item { height: 38px; font-size: 14px; }
   .app-header--shell .search-field:focus-within { position: fixed; top: 9px; left: 12px; right: 12px; width: auto; }
+}
+
+/* Customer Details · Messages History tab: filter bar + compact table (same density as the Documents tab). */
+.messages-tab { display: flex; flex-direction: column; gap: var(--space-2); }
+.messages-tab[aria-busy='true'] { opacity: .55; pointer-events: none; }
+.messages-tab .alert { margin-bottom: 0; padding: var(--space-2) var(--space-3); font-size: 13px; line-height: 1.4; }
+.messages-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); margin: 0; }
+.messages-filters .field-group { gap: 2px; min-width: 130px; }
+.messages-filters__actions { display: flex; gap: var(--space-2); }
+.messages-table td, .messages-table th { vertical-align: top; }
+.messages-nowrap { white-space: nowrap; }
+.messages-address, .messages-text { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messages-text--wide { max-width: 320px; }
+.messages-error { color: var(--color-danger, #b3261e); }
+.messages-actions-col { width: 1%; white-space: nowrap; text-align: right; }
+.messages-status { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--color-border); background: var(--color-bg); }
+.messages-status--ok { color: var(--color-success, #1b6e3c); }
+.messages-status--failed { color: var(--color-danger, #b3261e); border-color: currentColor; }
+.messages-pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.messages-pager > div { display: flex; gap: .5rem; }
+@media (max-width: 560px) {
+  .messages-address, .messages-text, .messages-text--wide { max-width: 140px; }
+  .messages-filters .field-group { flex: 1 1 130px; }
 }

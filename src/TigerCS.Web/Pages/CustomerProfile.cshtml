@@ -232,7 +232,7 @@
         </section>
 
         <div class="tabs-card tabs-card--page">
-            <input type="radio" name="customerProfileTab" id="tab-overview" class="tab-input" checked="@(!Model.PaymentTabActive && !Model.DocumentsTabActive && !Model.UnitsTabActive && !Model.HistoryTabActive)" />
+            <input type="radio" name="customerProfileTab" id="tab-overview" class="tab-input" checked="@(!Model.PaymentTabActive && !Model.DocumentsTabActive && !Model.MessagesTabActive && !Model.UnitsTabActive && !Model.HistoryTabActive)" />
             <label class="tab-label" for="tab-overview">Overview</label>
             <input type="radio" name="customerProfileTab" id="tab-contact" class="tab-input" />
             <label class="tab-label" for="tab-contact">Contact Info</label>
@@ -246,6 +246,8 @@
             <label class="tab-label" for="tab-payment">Payment</label>
             <input type="radio" name="customerProfileTab" id="tab-documents" class="tab-input" checked="@Model.DocumentsTabActive" />
             <label class="tab-label" for="tab-documents">Documents</label>
+            <input type="radio" name="customerProfileTab" id="tab-messages" class="tab-input" checked="@Model.MessagesTabActive" />
+            <label class="tab-label" for="tab-messages">Messages History</label>
             @if (Model.CanViewHistory)
             {
                 <input type="radio" name="customerProfileTab" id="tab-changes" class="tab-input" checked="@Model.HistoryTabActive" />
@@ -658,6 +660,15 @@
                 <div class="tab-panel" id="panel-documents" data-documents-src="/Customers/@Uri.EscapeDataString(Model.CustomerKey)?handler=DocumentsPanel">
                     <span id="documents" class="anchor-target"></span>
                     <partial name="_CustomerDocumentsTab" model="Model.DocumentsPanel" />
+                </div>
+
+                @* ---- Messages History ---- *@
+                @* Nothing is asked of CRM while the page loads: a loading placeholder that site.js replaces with ?handler=MessagesPanel
+                   when the tab opens (and again on every filter / page change), or the panel rendered here for ?tab=messages
+                   (no-JS path, Retry). *@
+                <div class="tab-panel" id="panel-messages" data-messages-src="/Customers/@Uri.EscapeDataString(Model.CustomerKey)?handler=MessagesPanel">
+                    <span id="messages" class="anchor-target"></span>
+                    <partial name="_CustomerMessagesTab" model="Model.MessagesPanel" />
                 </div>
 
                 @* ---- Change History: who changed which detail, from what to what. Personal data: only for Customers.ViewHistory. ---- *@
