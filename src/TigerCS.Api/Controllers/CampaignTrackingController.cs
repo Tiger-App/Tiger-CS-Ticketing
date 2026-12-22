@@ -61,6 +61,12 @@ public class CampaignTrackingController(CampaignTrackingAppService reports, Camp
     public async Task<IActionResult> Map(int campaignId, UpdateCampaignMappingDto request, CancellationToken cancellationToken) =>
         ToResult(await mapping.MapAsync(campaignId, request, currentUser.EmployeeId, cancellationToken));
 
+    /// <summary>Assigns one company to several campaigns, keeping each campaign's emirate and department.</summary>
+    [HttpPut("mappings/company")]
+    [RequirePermission(Permissions.CampaignTrackingManage)]
+    public async Task<IActionResult> AssignCompany(BulkCampaignCompanyDto request, CancellationToken cancellationToken) =>
+        ToResult(await mapping.AssignCompanyAsync(request, currentUser.EmployeeId, cancellationToken));
+
     /// <summary>Adds a campaign company.</summary>
     [HttpPost("companies")]
     [RequirePermission(Permissions.CampaignTrackingManage)]

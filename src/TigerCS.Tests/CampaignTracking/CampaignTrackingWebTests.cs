@@ -96,5 +96,8 @@ public sealed class CampaignTrackingWebTests
         Assert.Contains("Email - Current Month", html);
         Assert.Contains("Unassigned", html);
         Assert.Contains("__RequestVerificationToken", html);
+        Assert.Contains("form=\"bulk-assign\"", html);
+        Assert.Contains("Assign to ticked", html);
+        Assert.DoesNotContain("style=\"", html);
     }
 }

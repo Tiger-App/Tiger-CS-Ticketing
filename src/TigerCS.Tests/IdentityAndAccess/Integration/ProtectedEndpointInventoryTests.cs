@@ -85,6 +85,7 @@ public class ProtectedEndpointInventoryTests : IClassFixture<TigerCsApiFactory>
         ["POST /api/campaign-tracking/company-access"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
         ["DELETE /api/campaign-tracking/company-access/{employeeId:guid}/{companyId:int}"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
         ["GET /api/campaign-tracking/mappings"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
+        ["PUT /api/campaign-tracking/mappings/company"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
         ["PUT /api/campaign-tracking/mappings/{campaignId:int}"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
         ["POST /api/campaign-tracking/companies"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),
         ["PUT /api/campaign-tracking/companies/{companyId:int}"] = nameof(SystemAdministratorEndpointAuthorizationTests.CampaignTrackingEndpoints_AuthorizedThroughTheOverride),

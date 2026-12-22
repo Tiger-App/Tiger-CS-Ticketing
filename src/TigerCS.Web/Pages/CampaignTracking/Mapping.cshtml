@@ -54,10 +54,26 @@
             }
             else
             {
+                <div class="ct-inline">
+                    <form method="post" id="bulk-assign" asp-page-handler="Assign">
+                        <div class="field-group">
+                            <label class="field-label" for="bulkCompany">Company for ticked campaigns</label>
+                            <select class="field-select" id="bulkCompany" name="companyId" required>
+                                <option value="">Choose…</option>
+                                @foreach (var o in data.Companies.Where(o => o.IsActive))
+                                {
+                                    <option value="@o.CompanyId">@o.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-primary">Assign to ticked</button>
+                    </form>
+                </div>
                 <div class="table-scroll">
                     <table class="data-table ct-table">
                         <thead>
                             <tr>
+                                <th scope="col"><input type="checkbox" data-tick-unassigned aria-label="Tick all unassigned campaigns" title="Tick all unassigned" /></th>
                                 <th scope="col">Campaign Name</th>
                                 <th scope="col">Channel</th>
                                 <th scope="col">Genesys Division</th>
@@ -72,6 +88,7 @@
                             {
                                 var formId = $"map-{c.CampaignId}";
                                 <tr>
+                                    <td><input type="checkbox" name="campaignIds" value="@c.CampaignId" form="bulk-assign" data-unassigned="@(c.CompanyId is null ? "true" : "false")" aria-label="Select @c.CampaignName" /></td>
                                     <td class="cell-primary" title="@c.GenesysCampaignId">
                                         @c.CampaignName
                                         @if (c.MissingFromGenesys)
@@ -218,3 +235,5 @@
         }
     }
 </div>
+
+<script src="~/js/campaign-mapping.js" asp-append-version="true"></script>

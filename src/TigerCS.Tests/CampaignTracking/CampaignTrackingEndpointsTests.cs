@@ -191,6 +191,33 @@ public sealed class CampaignTrackingEndpointsTests
     }
 
     [Fact]
+    public async Task BulkAssignment_SetsOnlyTheCompany_AndIsAllOrNothing()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        var page = await MappingsAsync(manager);
+        var ids = page.Campaigns.Select(c => c.CampaignId).ToArray();
+        Assert.Equal(11, ids.Length);
+        var tiger = page.Companies.Single(c => c.Name == "Tiger Properties").CompanyId;
+        var other = page.Companies.Single(c => c.Name == "Samaya").CompanyId;
+        await MapAsync(manager, ids[0], other, "Dubai");
+
+        var bad = await manager.PutAsJsonAsync($"{Report}/mappings/company", new BulkCampaignCompanyDto([.. ids, int.MaxValue], tiger));
+        Assert.Equal(HttpStatusCode.NotFound, bad.StatusCode);
+        Assert.Equal(10, (await MappingsAsync(manager)).Campaigns.Count(c => c.CompanyId is null));
+
+        var response = await manager.PutAsJsonAsync($"{Report}/mappings/company", new BulkCampaignCompanyDto(ids[1..], tiger));
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var after = (await MappingsAsync(manager)).Campaigns;
+        Assert.Equal(10, after.Count(c => c.CompanyId == tiger && c.Emirate is null && c.DepartmentId is null));
+        Assert.Equal((other, "Dubai"), after.Where(c => c.CampaignId == ids[0]).Select(c => (c.CompanyId!.Value, c.Emirate)).Single());
+
+        var (agent, _) = await SignInAsync(factory, Roles.CsAgent);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await agent.PutAsJsonAsync($"{Report}/mappings/company", new BulkCampaignCompanyDto(ids, tiger))).StatusCode);
+    }
+
+    [Fact]
     public async Task ManagingNeedsItsPermission_AndCompanyAccessNeedsAnAdministrator()
     {
         using var factory = Factory();
