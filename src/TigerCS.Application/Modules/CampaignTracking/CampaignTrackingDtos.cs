@@ -43,7 +43,7 @@ public sealed record CampaignTrackingRequestDto(
 
 public sealed record CampaignRowDto(
     int CampaignId, string GenesysCampaignId, int? CompanyId, string Company, string? Emirate, string? Department, string CampaignName, string Channel,
-    bool MissingFromGenesys, MetricCellDto Attempted, MetricCellDto Connected, MetricCellDto Sent, MetricCellDto Failed, MetricCellDto Delivered);
+    string? Status, bool MissingFromGenesys, MetricCellDto Attempted, MetricCellDto Connected, MetricCellDto Sent, MetricCellDto Failed, MetricCellDto Delivered);
 
 /// <summary>Totals are per channel: a connected call, a connected e-mail and a sent message are different things and are never added together.</summary>
 public sealed record ChannelTotalDto(string Channel, int Campaigns, MetricCellDto Attempted, MetricCellDto Connected, MetricCellDto Sent,

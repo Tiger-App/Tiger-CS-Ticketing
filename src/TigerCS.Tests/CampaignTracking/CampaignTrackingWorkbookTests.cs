@@ -10,7 +10,7 @@ namespace TigerCS.Tests.CampaignTracking;
 public sealed class CampaignTrackingWorkbookTests
 {
     private static CampaignRowDto Row(string name, string channel, MetricCellDto attempted, MetricCellDto connected) =>
-        new(1, name, 1, "Tiger Properties", null, null, name, channel, false, attempted, connected,
+        new(1, name, 1, "Tiger Properties", null, null, name, channel, "on", false, attempted, connected,
             MetricCellDto.Missing(MetricStates.NotVerified), MetricCellDto.Missing(MetricStates.NotVerified), MetricCellDto.Missing(MetricStates.NotVerified));
 
     [Fact]
@@ -37,10 +37,10 @@ public sealed class CampaignTrackingWorkbookTests
         var rows = Sheet("xl/worksheets/sheet1.xml");
         Assert.Equal(CampaignTrackingWorkbook.Headers, rows[0]);
         Assert.Equal("=HYPERLINK(1)", rows[1][2]);
-        Assert.Equal(3107, rows[1..3].Sum(r => long.Parse(r[5])));
-        Assert.Equal("3107", rows[3][5]);
-        Assert.Equal("Not reported", rows[3][4]);
-        Assert.DoesNotContain(rows.Skip(1).SelectMany(r => r.Skip(4)), v => v == "0");
+        Assert.Equal(3107, rows[1..3].Sum(r => long.Parse(r[6])));
+        Assert.Equal("3107", rows[3][6]);
+        Assert.Equal("Not reported", rows[3][5]);
+        Assert.DoesNotContain(rows.Skip(1).SelectMany(r => r.Skip(5)), v => v == "0");
 
         var summary = Sheet("xl/worksheets/sheet2.xml").ToDictionary(r => r[0], r => r[1]);
         Assert.Equal("3107", summary["Email Outbound Connected"]);

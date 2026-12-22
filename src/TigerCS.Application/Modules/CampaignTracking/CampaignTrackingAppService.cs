@@ -224,7 +224,8 @@ public sealed class CampaignTrackingAppService(
         }
 
         return new(c.GenesysCampaignRecordId, c.GenesysCampaignId, c.CampaignCompanyId, company, c.Emirate, department, NameOf(c), ChannelLabel(c.Channel),
-            c.IsMissingFromGenesys,
+            // The last status Genesys reported; a campaign it no longer lists has no current one.
+            c.IsMissingFromGenesys ? null : c.Status, c.IsMissingFromGenesys,
             // A voice dialer campaign with no analytics group did nothing: zero. E-mail is measured by "connected"; attempts only if Genesys sends them.
             Activity(Attempted, absentIsZero: c.Channel == CampaignChannel.Voice),
             Activity(Connected, absentIsZero: c.Channel is CampaignChannel.Voice or CampaignChannel.Email),
