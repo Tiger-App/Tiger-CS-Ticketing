@@ -10,6 +10,7 @@ namespace TigerCS.Tests.Collections.Review;
 /// The Floor filter on the stored review data that Manual lists, approvals, dispatches and the Auto approval use: the list a person previews is exactly the list that is approved and uploaded, All Floors changes
 /// nothing, and the scheduled Auto job (which has no filter of its own) is untouched.
 /// </summary>
+[Collection(TigerCS.Tests.Collections.Review.AutoDispatchRunLockCollection.Name)]
 public sealed class ReviewFloorFilterTests
 {
     private static readonly DateOnly Today = new(2026, 10, 15);

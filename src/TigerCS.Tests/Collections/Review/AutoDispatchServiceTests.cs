@@ -15,6 +15,7 @@ namespace TigerCS.Tests.Collections.Review;
 /// Auto sending mode: on the scheduled date of each approved campaign the dispatcher prepares and dispatches the eligible customers by itself, with no person confirming, but only while the separate
 /// <c>AutoSendingEnabled</c> switch is on (off by default). Everything a person's send is subject to still applies. The harness clock starts on 14 Oct 2026, the Current Month day.
 /// </summary>
+[Collection(TigerCS.Tests.Collections.Review.AutoDispatchRunLockCollection.Name)]
 public sealed class AutoDispatchServiceTests
 {
     private const string CurrentMonthList = "79e5ae74-ea6e-4941-b76d-45ddf487d8d1";

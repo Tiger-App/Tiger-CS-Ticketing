@@ -18,6 +18,7 @@ namespace TigerCS.Tests.Collections.History;
 /// The Genesys Campaign History over the REAL approval and upload pipeline (SQLite, scripted Genesys): what a person approved and what Genesys answered is what the history shows,
 /// with no invented success, no merged units and no call outcome.
 /// </summary>
+[Collection(TigerCS.Tests.Collections.Review.AutoDispatchRunLockCollection.Name)]
 public sealed class GenesysHistoryServiceTests
 {
     private sealed class ThrowingUploadClient(FakeGenesysClient inner) : IGenesysOutboundClient
