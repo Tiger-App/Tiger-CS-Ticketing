@@ -6,7 +6,7 @@ ticketing or the existing Genesys integrations.
 
 ![Campaign Tracking](campaign-tracking/campaign-tracking.png)
 
-Screenshots come from a local run against a stand-in Genesys serving test figures. Campaign names, the sixth voice campaign and the
+Screenshots come from a local run against a stand-in Genesys serving test figures. Campaign names, the sixth voice campaign and
 every outcome count are made up, not organization data. See also
 [the mapping page](campaign-tracking/campaign-mapping.png).
 
@@ -102,7 +102,7 @@ All under `/api/campaign-tracking`, staff JWT required.
 | `GET`, `POST {employeeId, companyId}`, `DELETE /{employeeId}/{companyId}` on `/company-access` | System Administrator | 200 / 204 |
 
 Dates are `yyyy-MM-dd` (default: current month to today, at most 186 days). `channel` is `All`, `Email`, `Voice` or `WhatsApp`. `companyId=0` is Unassigned.
-Each figure is `{ "value": 1993, "state": "Reported" }` or `{ "value": null, "state": "NotVerified" }`. `sources[]` says which Genesys reads worked. Export
+Each figure is `{ "value": 1993, "state": "Reported" }` or `{ "value": null, "state": "NotDetermined" }`. `sources[]` says which Genesys reads worked. Export
 Excel is a web-page download that reuses the report's `snapshotId`, so the file holds the figures on screen.
 
 ## Configuration (TigerCS.Api)
