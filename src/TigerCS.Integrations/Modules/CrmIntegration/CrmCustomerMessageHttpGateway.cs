@@ -1,8 +1,6 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TigerCS.Application.Modules.CrmMessages.Abstractions;
@@ -10,24 +8,27 @@ using TigerCS.Application.Modules.CrmMessages.Abstractions;
 namespace TigerCS.Integrations.Modules.CrmIntegration;
 
 /// <summary>
-/// Tiger CRM's customer message history (<c>tblBroadcastRecipients</c> joined to <c>tblBroadcast</c>), over the existing
-/// <c>Crm</c> configuration and the same server-side authentication convention as <see cref="CrmDocumentHttpGateway"/>:
-/// <c>X-SECRET-KEY</c> from <c>Crm:SecretKey</c>, never from a caller. Redirects are not followed (the credential must not leave
-/// the CRM host).
-///
-/// <list type="bullet">
-/// <item><c>POST {Crm:BaseUrl}/TicketingSystem/GetCustomerMessages</c> with
-/// <c>{ CustomerID, MessageType?, Status?, DateFrom?, DateTo?, Page, PageSize, SortOrder: "Desc" }</c> (dates as <c>yyyy-MM-dd</c>, both inclusive)
-/// → <c>{ customerId, totalCount, page, pageSize, messageTypes?, statuses?, messages: [{ messageId, sentDate, type, toAddress, subject, message, status, errorMessage, hasContent }] }</c>.</item>
-/// <item><c>POST {Crm:BaseUrl}/TicketingSystem/GetCustomerMessageContent</c> with <c>{ CustomerID, MessageID }</c>
-/// → <c>{ customerId, messageId, type, subject, contentType: "html"|"text", content }</c>.</item>
-/// </list>
+/// Tiger CRM's customer message history (<c>tblBroadcastRecipients</c> joined to <c>tblBroadcast</c>), over the existing <c>Crm</c>
+/// configuration and the same server-side authentication convention as <see cref="CrmDocumentHttpGateway"/>: <c>X-SECRET-KEY</c> from
+/// <c>Crm:SecretKey</c>, never from a caller. Redirects are not followed (the credential must not leave the CRM host).
 ///
 /// <para>
-/// Every status CRM can answer is handled explicitly: 200 (parsed and <b>checked to be for the customer — and message — asked
-/// about</b>), 404 (nothing on record: an empty page / no content), 400, 401, 403 and 5xx, timeouts and connection failures
-/// (<see cref="CrmMessageSourceFailure"/>). Property names are matched case-insensitively. CRM message types and statuses are
-/// opaque text, so every type CRM returns (email, SMS, WhatsApp, …) is carried through unchanged.
+/// <b>Verified contract</b> (tested by hand against the real CRM — HTTP 200, <c>TotalCount</c> 4025 for customer 296050):
+/// <c>GET {Crm:BaseUrl}/TicketingSystem/GetCustomerMessages?customerID={id}&amp;page={n}&amp;pageSize={n}</c>, no body, answering
+/// <c>{ StatusCode, StatusMessage, TotalCount, Page, PageSize, Data: [{ ID, ToAddress, Type, Subject, Message, Status, SentDate, ErrorMessage }] }</c>
+/// with <c>SentDate</c> as <c>yyyy-MM-dd HH:mm:ss</c>.
+/// </para>
+///
+/// <para>
+/// <b>Limits of that contract, on purpose not papered over:</b> the response has no <c>CustomerId</c> (so the answer cannot be checked to be
+/// for the customer asked about) and no <c>HasContent</c>; CRM offers no type/status/date filter and no content endpoint, so none is called here.
+/// </para>
+///
+/// <para>
+/// Every outcome is explicit: a <b>200</b> whose body matches the contract (and whose <c>StatusCode</c> is 200) is the only way to get a page — a
+/// page with zero messages is an empty history only then. <b>404 is an integration error</b> (<see cref="CrmMessageSourceFailure.EndpointNotFound"/>),
+/// as are 400, 401, 403 and a malformed or non-success body; 5xx, timeouts and connection failures are <see cref="CrmMessageSourceFailure.Unavailable"/>.
+/// Logs carry the path, the status, the content type and field names — never the query's customer id, message text or the credential.
 /// </para>
 /// </summary>
 public sealed class CrmCustomerMessageHttpGateway(
@@ -36,153 +37,87 @@ public sealed class CrmCustomerMessageHttpGateway(
 {
     private const string SecretHeaderName = "X-SECRET-KEY";
     private const string ListPath = "TicketingSystem/GetCustomerMessages";
-    private const string ContentPath = "TicketingSystem/GetCustomerMessageContent";
-    private const int MaxContentChars = 2_000_000;
-
-    private sealed record ListRequest(
-        [property: JsonPropertyName("CustomerID")] int CustomerId,
-        [property: JsonPropertyName("MessageType")] string? MessageType,
-        [property: JsonPropertyName("Status")] string? Status,
-        [property: JsonPropertyName("DateFrom")] string? DateFrom,
-        [property: JsonPropertyName("DateTo")] string? DateTo,
-        [property: JsonPropertyName("Page")] int Page,
-        [property: JsonPropertyName("PageSize")] int PageSize,
-        [property: JsonPropertyName("SortOrder")] string SortOrder);
-
-    private sealed record ContentRequest(
-        [property: JsonPropertyName("CustomerID")] int CustomerId,
-        [property: JsonPropertyName("MessageID")] long MessageId);
+    private const string SentDateFormat = "yyyy-MM-dd HH:mm:ss";
 
     public async Task<CrmMessagePage> ListAsync(CrmMessageQuery query, CancellationToken cancellationToken = default)
     {
-        var body = new ListRequest(
-            query.CustomerId, query.Type, query.Status,
-            query.DateFrom?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            query.DateTo?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            query.Page, query.PageSize, "Desc");
-
-        using var request = Build(ListPath, body);
-        using var response = await SendAsync(request, "GetCustomerMessages", cancellationToken);
-
-        switch (response.StatusCode)
+        var secretKey = options.Value.SecretKey;
+        if (string.IsNullOrWhiteSpace(secretKey))
         {
-            case HttpStatusCode.OK:
-                using (var document = await ReadJsonAsync(response, cancellationToken))
-                {
-                    return ParseList(document.RootElement, query);
-                }
-
-            case HttpStatusCode.NotFound:
-                // Unknown customer, or nothing on record: a normal empty history.
-                return new CrmMessagePage(query.CustomerId, 0, query.Page, query.PageSize, [], [], []);
-
-            default:
-                throw FailureFor(response.StatusCode, "GetCustomerMessages");
+            logger.LogError("Crm:SecretKey is not configured — cannot call CRM for customer messages. See docs/DEV-SETUP.md §3a.");
+            throw new CrmMessageSourceException(CrmMessageSourceFailure.AuthenticationFailed, "Crm:SecretKey is not configured.");
         }
-    }
 
-    public async Task<CrmMessageContent?> GetContentAsync(int customerId, long messageId, CancellationToken cancellationToken = default)
-    {
-        using var request = Build(ContentPath, new ContentRequest(customerId, messageId));
-        using var response = await SendAsync(request, "GetCustomerMessageContent", cancellationToken);
+        var uri = string.Create(CultureInfo.InvariantCulture, $"{ListPath}?customerID={query.CustomerId}&page={query.Page}&pageSize={query.PageSize}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.TryAddWithoutValidation(SecretHeaderName, secretKey);
 
-        switch (response.StatusCode)
+        using var response = await SendAsync(request, cancellationToken);
+        var contentType = response.Content.Headers.ContentType?.MediaType ?? "none";
+        logger.LogInformation("CRM GET {Path} answered {StatusCode} ({ContentType}).", ListPath, (int)response.StatusCode, contentType);
+
+        if (response.StatusCode != HttpStatusCode.OK)
         {
-            case HttpStatusCode.OK:
-                using (var document = await ReadJsonAsync(response, cancellationToken))
-                {
-                    return ParseContent(document.RootElement, customerId, messageId);
-                }
-
-            case HttpStatusCode.NotFound:
-                // "No such message" and "not this customer's message" are indistinguishable by design.
-                return null;
-
-            default:
-                throw FailureFor(response.StatusCode, "GetCustomerMessageContent");
+            throw FailureFor(response.StatusCode);
         }
+
+        using var document = await ReadJsonAsync(response, cancellationToken);
+        return Parse(document.RootElement, query);
     }
 
     // ---- parsing ----
 
-    private CrmMessagePage ParseList(JsonElement root, CrmMessageQuery query)
+    private CrmMessagePage Parse(JsonElement root, CrmMessageQuery query)
     {
         if (root.ValueKind != JsonValueKind.Object)
         {
             throw Invalid("The response is not a JSON object.");
         }
 
-        if (TryGet(root, "success", out var success) && success.ValueKind == JsonValueKind.False)
+        // The envelope's own verdict: anything other than StatusCode 200 is not a successful answer, whatever the HTTP status said.
+        if (!TryGetLong(root, "StatusCode", out var envelopeStatus) || envelopeStatus != 200)
         {
-            throw Invalid("CRM reported success=false.");
+            logger.LogWarning("CRM GetCustomerMessages returned an envelope without StatusCode 200.");
+            throw Invalid("The response does not report StatusCode 200.");
         }
 
-        // The answer must be for the customer asked about — the ownership guarantee at the wire.
-        if (!TryGetLong(root, "customerId", out var echoed) || echoed != query.CustomerId)
+        if (!TryGetLong(root, "TotalCount", out var total) || total < 0 || total > int.MaxValue)
         {
-            throw Invalid("The response does not name the customer that was requested.");
+            throw Invalid("The response has no valid TotalCount.");
+        }
+
+        if (!TryGet(root, "Data", out var data) || data.ValueKind != JsonValueKind.Array)
+        {
+            throw Invalid("The response has no Data array.");
         }
 
         var messages = new List<CrmMessage>();
-        if (TryGet(root, "messages", out var items) && items.ValueKind == JsonValueKind.Array)
+        foreach (var item in data.EnumerateArray())
         {
-            foreach (var item in items.EnumerateArray())
+            if (item.ValueKind != JsonValueKind.Object)
             {
-                if (item.ValueKind != JsonValueKind.Object)
-                {
-                    throw Invalid("A message is not a JSON object.");
-                }
-
-                var id = GetIdText(item, "messageId") ?? throw Invalid("A message has no messageId.");
-                messages.Add(new CrmMessage(
-                    id, GetDate(item, "sentDate"), GetString(item, "type") ?? "Unknown", GetString(item, "toAddress"),
-                    GetString(item, "subject"), GetString(item, "message"), GetString(item, "status"), GetString(item, "errorMessage"),
-                    TryGet(item, "hasContent", out var has) && has.ValueKind == JsonValueKind.True));
+                throw Invalid("A message is not a JSON object.");
             }
+
+            var id = GetIdText(item, "ID") ?? throw Invalid("A message has no ID.");
+            messages.Add(new CrmMessage(
+                id, GetSentDate(item), GetString(item, "Type") ?? "Unknown", GetString(item, "ToAddress"), GetString(item, "Subject"),
+                GetString(item, "Message"), GetString(item, "Status"), GetString(item, "ErrorMessage")));
         }
 
-        var total = TryGetLong(root, "totalCount", out var t) && t >= 0 ? (int)Math.Min(t, int.MaxValue) : messages.Count;
-        var page = TryGetLong(root, "page", out var p) && p > 0 ? (int)Math.Min(p, int.MaxValue) : query.Page;
-        var pageSize = TryGetLong(root, "pageSize", out var s) && s > 0 ? (int)Math.Min(s, int.MaxValue) : query.PageSize;
-        return new CrmMessagePage(query.CustomerId, total, page, pageSize, messages, GetStrings(root, "messageTypes"), GetStrings(root, "statuses"));
-    }
-
-    private CrmMessageContent ParseContent(JsonElement root, int customerId, long messageId)
-    {
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            throw Invalid("The response is not a JSON object.");
-        }
-
-        if (!TryGetLong(root, "customerId", out var echoedCustomer) || echoedCustomer != customerId
-            || GetIdText(root, "messageId") is not { } echoedMessage
-            || !string.Equals(echoedMessage, messageId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
-        {
-            throw Invalid("The response does not name the customer and message that were requested.");
-        }
-
-        var content = GetString(root, "content") ?? string.Empty;
-        if (content.Length > MaxContentChars)
-        {
-            throw Invalid("The message content is larger than TigerCS will show.");
-        }
-
-        var isHtml = string.Equals(GetString(root, "contentType"), "html", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(GetString(root, "contentType"), "text/html", StringComparison.OrdinalIgnoreCase);
-        return new CrmMessageContent(echoedMessage, GetString(root, "type") ?? "Unknown", GetString(root, "subject"), isHtml, content);
+        var page = TryGetLong(root, "Page", out var p) && p > 0 ? (int)Math.Min(p, int.MaxValue) : query.Page;
+        var pageSize = TryGetLong(root, "PageSize", out var s) && s > 0 ? (int)Math.Min(s, int.MaxValue) : query.PageSize;
+        return new CrmMessagePage((int)total, page, pageSize, messages);
     }
 
     private static bool TryGet(JsonElement element, string name, out JsonElement value)
     {
-        if (element.ValueKind == JsonValueKind.Object)
+        foreach (var property in element.EnumerateObject())
         {
-            foreach (var property in element.EnumerateObject())
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
             {
-                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    value = property.Value;
-                    return true;
-                }
+                value = property.Value;
+                return true;
             }
         }
 
@@ -190,8 +125,9 @@ public sealed class CrmCustomerMessageHttpGateway(
         return false;
     }
 
+    /// <summary>CRM sends empty text as <c>""</c>; that is "none", not a value.</summary>
     private static string? GetString(JsonElement element, string name) =>
-        TryGet(element, name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        TryGet(element, name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString() : null;
 
     private static string? GetIdText(JsonElement element, string name)
     {
@@ -224,32 +160,26 @@ public sealed class CrmCustomerMessageHttpGateway(
         };
     }
 
-    private static DateTime? GetDate(JsonElement element, string name) =>
-        GetString(element, name) is { } text
-        && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var date)
-            ? date
-            : null;
-
-    private static IReadOnlyList<string> GetStrings(JsonElement element, string name) =>
-        TryGet(element, name, out var v) && v.ValueKind == JsonValueKind.Array
-            ? v.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).Where(s => !string.IsNullOrWhiteSpace(s)).ToList()
-            : [];
-
-    // ---- plumbing ----
-
-    private HttpRequestMessage Build<T>(string path, T body)
+    /// <summary>Exactly <c>yyyy-MM-dd HH:mm:ss</c>, as CRM sends it. An absent or empty date is none; a present one in another shape is a broken contract.</summary>
+    private static DateTime? GetSentDate(JsonElement item)
     {
-        var secretKey = options.Value.SecretKey;
-        if (string.IsNullOrWhiteSpace(secretKey))
+        if (!TryGet(item, "SentDate", out var v) || v.ValueKind == JsonValueKind.Null)
         {
-            logger.LogError("Crm:SecretKey is not configured — cannot call CRM for customer messages. See docs/DEV-SETUP.md §3a.");
-            throw new CrmMessageSourceException(CrmMessageSourceFailure.AuthenticationFailed, "Crm:SecretKey is not configured.");
+            return null;
         }
 
-        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
-        request.Headers.TryAddWithoutValidation(SecretHeaderName, secretKey);
-        return request;
+        var text = v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        return DateTime.TryParseExact(text, SentDateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : throw Invalid("A message's SentDate is not in the form yyyy-MM-dd HH:mm:ss.");
     }
+
+    // ---- plumbing ----
 
     private async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
@@ -259,12 +189,12 @@ public sealed class CrmCustomerMessageHttpGateway(
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
-            logger.LogWarning(ex, "CRM customer messages returned a malformed body.");
+            logger.LogWarning("CRM GetCustomerMessages returned a body that is not JSON.");
             throw new CrmMessageSourceException(CrmMessageSourceFailure.InvalidResponse, "CRM returned a malformed response body.", ex);
         }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, string operation, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         try
         {
@@ -272,35 +202,38 @@ public sealed class CrmCustomerMessageHttpGateway(
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "CRM {Operation} timed out.", operation);
+            logger.LogWarning("CRM GetCustomerMessages timed out.");
             throw new CrmMessageSourceException(CrmMessageSourceFailure.Unavailable, "CRM request timed out.", ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
             // InvalidOperationException: unconfigured Crm:BaseUrl (relative URI, no base address).
-            logger.LogWarning(ex, "CRM {Operation} could not be reached.", operation);
+            logger.LogWarning("CRM GetCustomerMessages could not be reached ({Reason}).", ex.GetType().Name);
             throw new CrmMessageSourceException(CrmMessageSourceFailure.Unavailable, "CRM could not be reached.", ex);
         }
     }
 
-    private CrmMessageSourceException FailureFor(HttpStatusCode status, string operation)
+    private CrmMessageSourceException FailureFor(HttpStatusCode status)
     {
         switch (status)
         {
             case HttpStatusCode.BadRequest:
-                logger.LogError("CRM {Operation} returned 400 Bad Request — the request does not match CRM's contract.", operation);
+                logger.LogError("CRM GetCustomerMessages returned 400 Bad Request — the request does not match CRM's contract.");
                 return new CrmMessageSourceException(CrmMessageSourceFailure.RequestRejected, "CRM rejected the request (400).");
             case HttpStatusCode.Unauthorized:
-                logger.LogError("CRM {Operation} returned 401 Unauthorized — check Crm:SecretKey.", operation);
+                logger.LogError("CRM GetCustomerMessages returned 401 Unauthorized — check Crm:SecretKey.");
                 return new CrmMessageSourceException(CrmMessageSourceFailure.AuthenticationFailed, "CRM rejected the configured secret key (401).");
             case HttpStatusCode.Forbidden:
-                logger.LogError("CRM {Operation} returned 403 Forbidden.", operation);
+                logger.LogError("CRM GetCustomerMessages returned 403 Forbidden.");
                 return new CrmMessageSourceException(CrmMessageSourceFailure.AccessDenied, "CRM denied access (403).");
+            case HttpStatusCode.NotFound:
+                logger.LogError("CRM GetCustomerMessages returned 404 — the route is missing or not deployed. This is not an empty history.");
+                return new CrmMessageSourceException(CrmMessageSourceFailure.EndpointNotFound, "CRM does not serve this route (404).");
             case HttpStatusCode.Moved or HttpStatusCode.Redirect or HttpStatusCode.RedirectMethod or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect:
-                logger.LogWarning("CRM {Operation} answered with a redirect; redirects are not followed with the CRM credential.", operation);
+                logger.LogWarning("CRM GetCustomerMessages answered with a redirect; redirects are not followed with the CRM credential.");
                 return new CrmMessageSourceException(CrmMessageSourceFailure.InvalidResponse, "CRM redirected the request; redirects are not followed.");
             default:
-                logger.LogWarning("CRM {Operation} returned unexpected status {StatusCode}.", operation, (int)status);
+                logger.LogWarning("CRM GetCustomerMessages returned unexpected status {StatusCode}.", (int)status);
                 return new CrmMessageSourceException(CrmMessageSourceFailure.Unavailable, $"CRM returned status {(int)status}.");
         }
     }

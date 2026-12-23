@@ -1,63 +1,61 @@
 # Customer Details · Messages History tab
 
-The messages Tiger CRM has sent a customer (CRM keeps them in `tblBroadcastRecipients` joined to `tblBroadcast`), newest first, with
-filters, server-side paging and the content of an email on demand. **Nothing is stored in TigerCS** — no table, no snapshot, no
-background job. Every view asks CRM live through the existing authenticated CRM integration (`Crm:BaseUrl` + `X-SECRET-KEY`).
+The messages Tiger CRM has sent a customer (CRM keeps them in `tblBroadcastRecipients` joined to `tblBroadcast`), paged, read live through the existing
+authenticated CRM integration (`Crm:BaseUrl` + `X-SECRET-KEY`). **Nothing is stored in TigerCS** — no table, no snapshot, no background job.
 
-## CRM contract (assumed — CRM-side code was not available to this change; confirm against the real endpoints)
+## CRM contract — verified against the real CRM
 
-`POST {Crm}/TicketingSystem/GetCustomerMessages`
+Checked by hand with Postman: HTTP 200, ~180 ms, `TotalCount` **4025** for CRM customer **296050**.
 
-```json
-{ "CustomerID": 9001, "MessageType": "Email", "Status": "Failed", "DateFrom": "2026-10-01", "DateTo": "2026-10-31",
-  "Page": 1, "PageSize": 25, "SortOrder": "Desc" }
 ```
-`MessageType`, `Status`, `DateFrom`, `DateTo` are `null` when not filtering; dates are `yyyy-MM-dd`, both **inclusive**. CRM must filter, sort (newest
-first) and page — TigerCS never loads a whole history.
-
-```json
-{ "customerId": 9001, "totalCount": 30, "page": 1, "pageSize": 25,
-  "messageTypes": ["Email", "SMS", "WhatsApp"], "statuses": ["Sent", "Failed"],
-  "messages": [ { "messageId": 7001, "sentDate": "2026-11-02T08:00:00", "type": "Email", "toAddress": "a@b.c", "subject": "…",
-                  "message": "…", "status": "Sent", "errorMessage": null, "hasContent": true } ] }
+GET {Crm}/TicketingSystem/GetCustomerMessages?customerID=296050&page=1&pageSize=5
+X-SECRET-KEY: <existing Crm:SecretKey>          (no request body)
 ```
-`messageTypes` / `statuses` are optional (the filters then offer what the page shows). `type` and `status` are opaque text, so **every type CRM returns**
-is shown. `404` = nothing on record (an empty history).
+```json
+{ "StatusCode": 200, "StatusMessage": "Success", "TotalCount": 4025, "Page": 1, "PageSize": 5,
+  "Data": [ { "ID": 1304991559, "ToAddress": "customer@example.com", "Type": "Email", "Subject": "Example subject",
+              "Message": "Open it to see the email content", "Status": "Sent", "SentDate": "2026-10-10 12:09:50", "ErrorMessage": "" } ] }
+```
 
-`POST {Crm}/TicketingSystem/GetCustomerMessageContent` with `{ "CustomerID", "MessageID" }`
-→ `{ "customerId", "messageId", "type", "subject", "contentType": "html" | "text", "content" }`. CRM must re-check that the message belongs to that
-customer and answer `404` otherwise.
+| CRM field | TigerCS |
+|---|---|
+| `Data` | `Messages` / `items` |
+| `ID` | `MessageId` (text) |
+| `SentDate` | parsed **exactly** as `yyyy-MM-dd HH:mm:ss`, kept as CRM's clock (no time-zone conversion); another shape is a contract error |
+| `Type`, `ToAddress`, `Subject`, `Message`, `Status`, `ErrorMessage` | same names; CRM's empty text (`""`) is "none" |
+| `TotalCount`, `Page`, `PageSize` | paging (pages = ⌈TotalCount ÷ PageSize⌉) |
 
-TigerCS refuses (502 `CRM_INVALID_RESPONSE`) any 200 whose `customerId` (and `messageId`, for content) is not the one asked about.
+A body is accepted only if `StatusCode` is 200, `TotalCount` is a non-negative number and `Data` is an array.
+
+### What the contract does **not** give (limitations, deliberately not papered over)
+
+* **No `CustomerId` in the response.** TigerCS cannot cross-check that CRM answered for the customer asked about (the earlier design refused an answer naming another customer). Ownership therefore rests on (1) TigerCS's visibility check and (2) the id sent being taken from that visible profile — never from the browser — plus CRM filtering by the id it was sent.
+* **No `HasContent`.** There is no way to know which messages have content, so no per-row content action is shown.
+* **No type / status / date filter.** CRM has not been shown to support them, so the tab has **no filters** (page-only filtering of a 4,000-message history would be misleading). Rows appear in **CRM's order** — TigerCS does not re-sort a single page. (Newest-first is CRM's to guarantee; confirm it against the real data.)
+* **`GetCustomerMessageContent` is still unverified.** It is not called, there is no content route in the Api and no View action in the UI. Re-introduce them only against a verified contract.
 
 ## Routes (TigerCS.Api, `AuthenticatedStaff` + `Customers.View`)
 
 | Route | Purpose |
 |---|---|
-| `GET /api/customers/{customerKey}/messages?type&status&from&to&page&pageSize` | One page, newest first. `pageSize` default 25, max 100. |
-| `GET /api/customers/{customerKey}/messages/{messageId}/content` | One message's content (numeric id from the list). |
+| `GET /api/customers/{customerKey}/messages?page&pageSize` | One page in CRM's order. `pageSize` default 25, max 100. |
 
-Web (`/Customers/{key}`): `?handler=MessagesPanel` (lazy tab fragment), `?handler=MessageContent&message={id}` (sandboxed content page), `?tab=messages`
-(no-JavaScript path; also what Retry and the pager links use). Filter fields: `mtype`, `mstatus`, `mfrom`, `mto`, `mpage`.
+Web (`/Customers/{key}`): `?handler=MessagesPanel&mpage=` (lazy tab fragment) and `?tab=messages&mpage=` (no-JavaScript path; what Retry and the pager links use).
 
 ## Access (every call)
 
-1. The customer must be **visible to the signed-in agent** — the same department-scoped check as the Customer Profile (`CustomerDirectoryAppService.GetProfileAsync`). Not visible = not found (CRM is not asked).
-2. Messages exist only for a **CRM customer** (`crm:{id}`); the CRM customer id comes from that visible profile, never from the browser. A CRM customer with no tickets is covered the same way. Any other customer gets "available only for customers identified in CRM".
-3. The content route asks CRM for that customer's message only; the gateway refuses an answer for any other message.
+1. The customer must be **visible to the signed-in agent** — the same department-scoped check as the Customer Profile. Not visible = not found; CRM is not asked.
+2. Messages exist only for a **CRM customer** (`crm:{id}`); the CRM customer id comes from that visible profile. A CRM customer with no tickets is covered the same way.
 
 ## Loading and states
 
-* The tab is a placeholder when the page loads — **CRM is not called until the tab is opened** (or `?tab=messages`).
-* **Loaded, empty** ("CRM has not sent this customer any messages" / "No messages match these filters") is a different state from **CRM unavailable / rejected** (an alert with Retry and no table, "This is not an empty history"). Codes: 503 `MESSAGE_SOURCE_UNAVAILABLE` (CRM unreachable/5xx); 502 `CRM_AUTHENTICATION_FAILED` (401), `CRM_ACCESS_DENIED` (403), `CRM_REQUEST_REJECTED` (400), `CRM_INVALID_RESPONSE`.
-* The message column is a plain-text preview (markup, scripts and styles removed, 160 characters). Dates are shown as CRM reports them (no time-zone conversion).
+* The tab is a placeholder when the page loads — **CRM is not called until the tab is opened** (or `?tab=messages`). Paging asks CRM for exactly one page.
+* **An empty history is shown only after a valid, successful CRM answer** (HTTP 200, `StatusCode` 200, well-formed) **with zero messages.**
+* Everything else is an integration error with its own code and a Retry alert — never an empty list: **404 → 502 `CRM_ENDPOINT_NOT_FOUND`** (route missing/not deployed), 401 → 502 `CRM_AUTHENTICATION_FAILED`, 403 → 502 `CRM_ACCESS_DENIED`, 400 → 502 `CRM_REQUEST_REJECTED`, a malformed / non-success body → 502 `CRM_INVALID_RESPONSE`, unreachable / 5xx / timeout → 503 `MESSAGE_SOURCE_UNAVAILABLE`.
+* The Message column is a plain-text preview (markup removed, 160 characters). For an email CRM's text is a placeholder ("Open it to see the email content").
+* Logging: path, status code, content type and field-level failures only — no message text, no credential, no customer id.
 
-## Opening an email body
+## Verification status
 
-CRM content is untrusted markup. It is served as its **own document** with `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; …`
-(no scripts, forms, remote images or framing; the sandbox gives it an opaque origin so the Ticketing session is out of reach), `nosniff`, `no-store`, `no-referrer`.
-The app-wide CSP middleware leaves that one response's policy alone (`CustomerMessageContentPage.CspOverrideKey`). Plain-text content is HTML-encoded into a `<pre>`.
-
-## Not verified here
-
-CRM was not reachable from the build environment, so the two CRM routes above have only been exercised against an in-process stub that follows this contract.
+* Verified: the list route, its query parameters, its response shape and the 296050 total (by hand, on the real CRM).
+* Automated tests run against an in-process stub that follows that verified shape (including 296050 → 4025). They have not been run against the live CRM.

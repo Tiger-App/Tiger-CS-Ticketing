@@ -24,8 +24,8 @@ namespace TigerCS.Tests.CrmMessages;
 /// actually asked of CRM (customer id, filters, page, credential) and with what CRM answered.
 ///
 /// <para>
-/// CRM here holds 30 messages for customer 9001 (ids 1..30, one per day, alternating Email / SMS, every fifth one failed) and
-/// one for customer 5999, which must never be reachable through customer 9001.
+/// CRM here answers the verified contract (<c>GET GetCustomerMessages?customerID&amp;page&amp;pageSize</c> → <c>StatusCode / TotalCount / Data</c>);
+/// customer 296050 has 4025 messages, as observed on the real CRM.
 /// </para>
 /// </summary>
 public sealed class CustomerMessagesEndpointTests : IDisposable
@@ -33,40 +33,40 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
     private const string CrmBase = "https://crm.uat.example.test:8014/";
     private const string SecretKey = "uat-like-secret";
     private const string Phone = "+971501234567";
-    private const string Key = "crm:9001";
+    private const string Key = "crm:296050";
 
     private sealed class StubCrm
     {
-        public List<(string Url, string? Secret, string Body)> Requests { get; } = [];
+        public List<(HttpMethod Method, string Url, string? Secret, string? Body)> Requests { get; } = [];
         public HttpStatusCode ListStatus { get; set; } = HttpStatusCode.OK;
-        public HttpStatusCode ContentStatus { get; set; } = HttpStatusCode.OK;
-        public int? EchoCustomerAs { get; set; }
-        public long? EchoMessageAs { get; set; }
 
-        public IEnumerable<(string Url, string? Secret, string Body)> ListCalls => Requests.Where(r => r.Url.EndsWith("GetCustomerMessages", StringComparison.Ordinal));
-        public IEnumerable<(string Url, string? Secret, string Body)> ContentCalls => Requests.Where(r => r.Url.EndsWith("GetCustomerMessageContent", StringComparison.Ordinal));
+        /// <summary>When set, the body CRM answers a 200 with (to simulate a broken envelope).</summary>
+        public string? RawBody { get; set; }
 
-        private static readonly DateTime Start = new(2026, 10, 1, 10, 0, 0, DateTimeKind.Utc);
+        public int TotalFor296050 { get; set; } = 4025;
 
-        private static IEnumerable<object> Messages(int customerId) => customerId == 5999
-            ? [new { messageId = 9999, sentDate = Start, type = "Email", toAddress = "other@example.test", subject = "Other", message = "x", status = "Sent", errorMessage = (string?)null, hasContent = true }]
-            : Enumerable.Range(1, 30).Select(i => (object)new
-            {
-                messageId = i,
-                sentDate = Start.AddDays(i),
-                type = i % 2 == 0 ? "SMS" : "Email",
-                toAddress = i % 2 == 0 ? Phone : "ahmed.ali@example.test",
-                subject = i % 2 == 0 ? null : $"Subject {i}",
-                message = i % 2 == 0 ? $"<b>Hello</b> {i}" : $"<html><style>p{{color:red}}</style><body><p>Body &amp; {i}</p><script>alert(1)</script></body></html>",
-                status = i % 5 == 0 ? "Failed" : "Sent",
-                errorMessage = i % 5 == 0 ? "Mailbox full" : null,
-                hasContent = i % 2 == 1
-            });
+        public IEnumerable<(HttpMethod Method, string Url, string? Secret, string? Body)> ListCalls =>
+            Requests.Where(r => r.Url.Contains("GetCustomerMessages", StringComparison.Ordinal));
+
+        private static readonly DateTime Start = new(2026, 10, 1, 10, 0, 0);
+
+        /// <summary>CRM's order: newest first. Message ids count down from <paramref name="total"/>.</summary>
+        private static object Row(int id, int total) => new
+        {
+            ID = 1304990000L + id,
+            ToAddress = id % 2 == 0 ? Phone : "ahmed.ali@example.test",
+            Type = id % 2 == 0 ? "SMS" : "Email",
+            Subject = id % 2 == 0 ? "" : $"Subject {id}",
+            Message = id % 2 == 0 ? $"<b>Hello</b> {id}" : "Open it to see the email content",
+            Status = id % 5 == 0 ? "Failed" : "Sent",
+            SentDate = Start.AddMinutes(total - id).ToString("yyyy-MM-dd HH:mm:ss"),
+            ErrorMessage = id % 5 == 0 ? "Mailbox full" : ""
+        };
 
         public HttpMessageHandler Handler => new StubHttpMessageHandler(async (request, _) =>
         {
-            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync();
-            Requests.Add((request.RequestUri!.ToString(), request.Headers.TryGetValues("X-SECRET-KEY", out var v) ? v.Single() : null, body));
+            var body = request.Content is null ? null : await request.Content.ReadAsStringAsync();
+            Requests.Add((request.Method, request.RequestUri!.ToString(), request.Headers.TryGetValues("X-SECRET-KEY", out var v) ? v.Single() : null, body));
             var path = request.RequestUri!.AbsolutePath;
 
             if (path.EndsWith("/TicketingSystem/GetBuyerByPhone", StringComparison.Ordinal))
@@ -74,58 +74,24 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
                 return Json(HttpStatusCode.OK, Buyer());
             }
 
-            using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-            var customerId = root.GetProperty("CustomerID").GetInt32();
-
-            if (path.EndsWith("/TicketingSystem/GetCustomerMessages", StringComparison.Ordinal))
+            if (ListStatus != HttpStatusCode.OK)
             {
-                if (ListStatus != HttpStatusCode.OK)
-                {
-                    return new HttpResponseMessage(ListStatus);
-                }
-
-                var all = Messages(customerId).Select(m => JsonSerializer.SerializeToElement(m)).ToList();
-                string? Filter(string name) => root.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
-                var type = Filter("MessageType");
-                var status = Filter("Status");
-                var from = Filter("DateFrom");
-                var to = Filter("DateTo");
-                var filtered = all
-                    .Where(m => type is null || m.GetProperty("type").GetString() == type)
-                    .Where(m => status is null || m.GetProperty("status").GetString() == status)
-                    .Where(m => from is null || string.CompareOrdinal(m.GetProperty("sentDate").GetString()![..10], from) >= 0)
-                    .Where(m => to is null || string.CompareOrdinal(m.GetProperty("sentDate").GetString()![..10], to) <= 0)
-                    .OrderByDescending(m => m.GetProperty("sentDate").GetString(), StringComparer.Ordinal)
-                    .ToList();
-                var page = root.GetProperty("Page").GetInt32();
-                var size = root.GetProperty("PageSize").GetInt32();
-                return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
-                {
-                    customerId = EchoCustomerAs ?? customerId, totalCount = filtered.Count, page, pageSize = size,
-                    messageTypes = new[] { "Email", "SMS", "WhatsApp" },
-                    messages = filtered.Skip((page - 1) * size).Take(size).ToArray()
-                }));
+                return new HttpResponseMessage(ListStatus);
             }
 
-            // GetCustomerMessageContent: CRM re-checks the message is this customer's; otherwise 404.
-            if (ContentStatus != HttpStatusCode.OK)
+            if (RawBody is not null)
             {
-                return new HttpResponseMessage(ContentStatus);
+                return Json(HttpStatusCode.OK, RawBody);
             }
 
-            var id = root.GetProperty("MessageID").GetInt64();
-            var message = Messages(customerId).Select(m => JsonSerializer.SerializeToElement(m)).FirstOrDefault(m => m.GetProperty("messageId").GetInt64() == id);
-            if (message.ValueKind == JsonValueKind.Undefined || !message.GetProperty("hasContent").GetBoolean())
-            {
-                return new HttpResponseMessage(HttpStatusCode.NotFound);
-            }
-
-            return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
-            {
-                customerId, messageId = EchoMessageAs ?? id, type = "Email", subject = message.GetProperty("subject").GetString(),
-                contentType = "html", content = $"<p>Full body of {id}</p>"
-            }));
+            var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query);
+            var customerId = int.Parse(query["customerID"]!);
+            var page = int.Parse(query["page"]!);
+            var size = int.Parse(query["pageSize"]!);
+            var total = customerId == 296050 ? TotalFor296050 : 1;
+            var data = Enumerable.Range((page - 1) * size, Math.Max(0, Math.Min(size, total - (page - 1) * size)))
+                .Select(i => Row(total - i, total)).ToArray();
+            return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new { StatusCode = 200, StatusMessage = "Success", TotalCount = total, Page = page, PageSize = size, Data = data }));
         });
     }
 
@@ -139,7 +105,7 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
         {
             new
             {
-                customer = new { customerId = 9001, fullNameEnglish = "Ahmed Ali", fullNameArabic = (string?)null, mobileNumber = Phone, email = "ahmed.ali@example.test" },
+                customer = new { customerId = 296050, fullNameEnglish = "Ahmed Ali", fullNameArabic = (string?)null, mobileNumber = Phone, email = "ahmed.ali@example.test" },
                 units = new[]
                 {
                     new { leadId = 12345, leadStatus = 8, leadStatusName = "Sold", unitId = 1101, unitNumber = "1205", unitStatus = 3, unitType = 2, floorNumber = 12, projectId = 79, projectName = "Tiger Sky Tower", projectArabicName = (string?)null, customerType = 1, customerTypeName = "Buyer" }
@@ -226,100 +192,76 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
     // ---------------------------------------------------------------- the list
 
     [Fact]
-    public async Task List_AsksCrmForTheCustomersMessages_WithTheServerSideCredential_AndReturnsThemNewestFirst()
+    public async Task List_IsAGetWithQueryParametersAndTheServerSideCredential_NoBody()
     {
         var client = await ReadyClientAsync();
 
         var response = await client.GetAsync($"/api/customers/{Key}/messages");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var list = await JsonAsync(response);
-        Assert.Equal("Ready", list.GetProperty("status").GetString());
-        Assert.Equal(30, list.GetProperty("totalCount").GetInt32());
-        Assert.Equal(25, list.GetProperty("pageSize").GetInt32());
-        Assert.Equal(2, list.GetProperty("totalPages").GetInt32());
-        Assert.Equal(Enumerable.Range(6, 25).Reverse().Select(i => (long)i), Ids(list));
-
         var call = Assert.Single(_crm.ListCalls);
+        Assert.Equal(HttpMethod.Get, call.Method);
+        Assert.Equal("/TicketingSystem/GetCustomerMessages", new Uri(call.Url).AbsolutePath);
+        Assert.Equal("?customerID=296050&page=1&pageSize=25", new Uri(call.Url).Query);
         Assert.Equal(SecretKey, call.Secret);
-        using var sent = JsonDocument.Parse(call.Body);
-        Assert.Equal(9001, sent.RootElement.GetProperty("CustomerID").GetInt32());
-        Assert.Equal(1, sent.RootElement.GetProperty("Page").GetInt32());
-        Assert.Equal("Desc", sent.RootElement.GetProperty("SortOrder").GetString());
-        // The page asked of CRM is the page returned: paging happens in CRM, not by loading everything here.
-        Assert.Equal(25, sent.RootElement.GetProperty("PageSize").GetInt32());
+        Assert.True(string.IsNullOrEmpty(call.Body));
     }
 
     [Fact]
-    public async Task List_CarriesEveryFieldTheTabShows_AndTurnsAnEmailBodyIntoAPlainTextPreview()
+    public async Task Customer296050_ReportsTheTotalCountTheRealCrmReturned()
     {
         var client = await ReadyClientAsync();
 
-        var list = await JsonAsync(await client.GetAsync($"/api/customers/{Key}/messages?pageSize=100"));
+        var list = await JsonAsync(await client.GetAsync($"/api/customers/{Key}/messages?pageSize=5"));
 
-        var email = list.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("messageId").GetString() == "25");
+        Assert.Equal("Ready", list.GetProperty("status").GetString());
+        Assert.Equal(4025, list.GetProperty("totalCount").GetInt32());
+        Assert.Equal(805, list.GetProperty("totalPages").GetInt32());
+        Assert.Equal(5, list.GetProperty("items").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task List_MapsEveryCrmFieldToWhatTheTabShows_AndKeepsCrmsOrder()
+    {
+        var client = await ReadyClientAsync();
+
+        var list = await JsonAsync(await client.GetAsync($"/api/customers/{Key}/messages?pageSize=6"));
+
+        var items = list.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(new long[] { 1304994025, 1304994024, 1304994023, 1304994022, 1304994021, 1304994020 },
+            items.Select(i => long.Parse(i.GetProperty("messageId").GetString()!)));
+        var email = items[0]; // id 4025 → odd → Email; a multiple of 5 → Failed
         Assert.Equal("Email", email.GetProperty("type").GetString());
         Assert.Equal("ahmed.ali@example.test", email.GetProperty("toAddress").GetString());
-        Assert.Equal("Subject 25", email.GetProperty("subject").GetString());
+        Assert.Equal("Subject 4025", email.GetProperty("subject").GetString());
+        Assert.Equal("Open it to see the email content", email.GetProperty("message").GetString());
         Assert.Equal("Failed", email.GetProperty("status").GetString());
         Assert.Equal("Mailbox full", email.GetProperty("errorMessage").GetString());
-        Assert.True(email.GetProperty("hasContent").GetBoolean());
-        Assert.Equal("Body & 25", email.GetProperty("message").GetString());
-        Assert.Contains("2026-10-26", email.GetProperty("sentDate").GetString(), StringComparison.Ordinal);
-        var sms = list.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("messageId").GetString() == "24");
-        Assert.Equal("Hello 24", sms.GetProperty("message").GetString());
-        Assert.False(sms.GetProperty("hasContent").GetBoolean());
-        Assert.DoesNotContain("<", list.GetRawText().Replace("\\u003C", "<").Split("\"message\":").Skip(1).Select(p => p.Split('"')[1]).Aggregate("", (a, b) => a + b), StringComparison.Ordinal);
+        var sms = items[1]; // id 4024 → SMS, sent, no subject, no error
+        Assert.Equal("Sent", sms.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, sms.GetProperty("errorMessage").ValueKind); // CRM's "" is no error
+        Assert.Equal(JsonValueKind.Null, sms.GetProperty("subject").ValueKind);
+        Assert.StartsWith("2026-10-01T10:00:00", email.GetProperty("sentDate").GetString(), StringComparison.Ordinal);
+        var failed = items[5]; // id 4020 → even, multiple of 5 → failed SMS
+        Assert.Equal("SMS", failed.GetProperty("type").GetString());
+        Assert.Equal("Failed", failed.GetProperty("status").GetString());
+        Assert.Equal("Mailbox full", failed.GetProperty("errorMessage").GetString());
+        Assert.Equal(JsonValueKind.Null, failed.GetProperty("subject").ValueKind);
+        Assert.Equal("Hello 4020", failed.GetProperty("message").GetString()); // markup removed from the preview
+        Assert.False(failed.TryGetProperty("hasContent", out _)); // no content action exists
     }
 
     [Fact]
-    public async Task List_ForwardsTheFiltersToCrm_AndPagesServerSide()
+    public async Task List_PagesServerSide_AskingCrmForExactlyThatPage()
     {
         var client = await ReadyClientAsync();
 
-        // SMS (even ids) and Failed (every fifth) → ids 10, 20, 30, sent 11, 21 and 31 October; the inclusive window 12–31 October drops id 10.
-        var filtered = await JsonAsync(await client.GetAsync($"/api/customers/{Key}/messages?type=SMS&status=Failed&from=2026-10-12&to=2026-10-31"));
+        var second = await JsonAsync(await client.GetAsync($"/api/customers/{Key}/messages?page=3&pageSize=10"));
 
-        Assert.Equal(new long[] { 30, 20 }, Ids(filtered));
-        Assert.Equal(2, filtered.GetProperty("totalCount").GetInt32());
-        using (var sent = JsonDocument.Parse(_crm.ListCalls.Single().Body))
-        {
-            Assert.Equal("SMS", sent.RootElement.GetProperty("MessageType").GetString());
-            Assert.Equal("Failed", sent.RootElement.GetProperty("Status").GetString());
-            Assert.Equal("2026-10-12", sent.RootElement.GetProperty("DateFrom").GetString());
-            Assert.Equal("2026-10-31", sent.RootElement.GetProperty("DateTo").GetString());
-        }
-
-        _crm.Requests.Clear();
-        var second = await JsonAsync(await client.GetAsync($"/api/customers/{Key}/messages?page=2&pageSize=10"));
-        Assert.Equal(Enumerable.Range(11, 10).Reverse().Select(i => (long)i), Ids(second));
-        Assert.Equal(2, second.GetProperty("page").GetInt32());
-        using var sentPage = JsonDocument.Parse(_crm.ListCalls.Single().Body);
-        Assert.Equal(2, sentPage.RootElement.GetProperty("Page").GetInt32());
-        Assert.Equal(10, sentPage.RootElement.GetProperty("PageSize").GetInt32());
-    }
-
-    [Fact]
-    public async Task List_OffersEveryTypeCrmReturns_NotJustEmailAndSms()
-    {
-        var client = await ReadyClientAsync();
-
-        var list = await JsonAsync(await client.GetAsync($"/api/customers/{Key}/messages"));
-
-        Assert.Equal(new[] { "Email", "SMS", "WhatsApp" }, list.GetProperty("types").EnumerateArray().Select(t => t.GetString()).ToArray());
-    }
-
-    [Theory]
-    [InlineData("from=2026-11-01&to=2026-10-01")]
-    [InlineData("type=%00bad")]
-    public async Task List_WithInvalidFilters_Is400_AndCrmIsNotAsked(string query)
-    {
-        var client = await ReadyClientAsync();
-
-        var response = await client.GetAsync($"/api/customers/{Key}/messages?{query}");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Empty(_crm.ListCalls);
+        Assert.Equal(3, second.GetProperty("page").GetInt32());
+        Assert.Equal(10, second.GetProperty("items").GetArrayLength());
+        Assert.Equal(1304994005L, long.Parse(second.GetProperty("items")[0].GetProperty("messageId").GetString()!));
+        Assert.Equal("?customerID=296050&page=3&pageSize=10", new Uri(Assert.Single(_crm.ListCalls).Url).Query);
     }
 
     [Fact]
@@ -329,15 +271,29 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
 
         await client.GetAsync($"/api/customers/{Key}/messages?pageSize=100000");
 
-        using var sent = JsonDocument.Parse(_crm.ListCalls.Single().Body);
-        Assert.Equal(100, sent.RootElement.GetProperty("PageSize").GetInt32());
+        Assert.EndsWith("&pageSize=100", new Uri(Assert.Single(_crm.ListCalls).Url).Query, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task List_WhenCrmHasNothingOnRecord_IsAnEmptyHistory_NotAnError()
+    public async Task List_DoesNotForwardFiltersCrmDoesNotSupport()
     {
         var client = await ReadyClientAsync();
-        _crm.ListStatus = HttpStatusCode.NotFound;
+
+        await client.GetAsync($"/api/customers/{Key}/messages?type=SMS&status=Failed&from=2026-10-01&to=2026-10-31");
+
+        var query = new Uri(Assert.Single(_crm.ListCalls).Url).Query;
+        Assert.DoesNotContain("type", query, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("status", query, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("from", query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ---- empty versus error: an empty history needs a valid successful answer with zero records
+
+    [Fact]
+    public async Task List_AValidSuccessfulAnswerWithZeroMessages_IsAnEmptyHistory()
+    {
+        var client = await ReadyClientAsync();
+        _crm.TotalFor296050 = 0;
 
         var response = await client.GetAsync($"/api/customers/{Key}/messages");
 
@@ -348,12 +304,25 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
         Assert.Empty(list.GetProperty("items").EnumerateArray());
     }
 
+    [Fact]
+    public async Task List_AMissingCrmRoute_404_IsAnIntegrationError_NeverAnEmptyHistory()
+    {
+        var client = await ReadyClientAsync();
+        _crm.ListStatus = HttpStatusCode.NotFound;
+
+        var response = await client.GetAsync($"/api/customers/{Key}/messages");
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal("CRM_ENDPOINT_NOT_FOUND", (await JsonAsync(response)).GetProperty("code").GetString());
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable, "MESSAGE_SOURCE_UNAVAILABLE")]
     [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable, "MESSAGE_SOURCE_UNAVAILABLE")]
     [InlineData(HttpStatusCode.Unauthorized, HttpStatusCode.BadGateway, "CRM_AUTHENTICATION_FAILED")]
     [InlineData(HttpStatusCode.Forbidden, HttpStatusCode.BadGateway, "CRM_ACCESS_DENIED")]
     [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.BadGateway, "CRM_REQUEST_REJECTED")]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.BadGateway, "CRM_ENDPOINT_NOT_FOUND")]
     public async Task List_WhenCrmFails_IsAnErrorWithItsOwnCode_NeverAnEmptyList(HttpStatusCode crm, HttpStatusCode expected, string code)
     {
         var client = await ReadyClientAsync();
@@ -365,11 +334,18 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
         Assert.Equal(code, (await JsonAsync(response)).GetProperty("code").GetString());
     }
 
-    [Fact]
-    public async Task List_RefusesACrmAnswerThatIsForAnotherCustomer()
+    [Theory]
+    [InlineData("""{"StatusCode":404,"StatusMessage":"Not found","TotalCount":0,"Page":1,"PageSize":25,"Data":[]}""")]
+    [InlineData("""{"StatusCode":200,"StatusMessage":"Success","Page":1,"PageSize":25,"Data":[]}""")]
+    [InlineData("""{"StatusCode":200,"StatusMessage":"Success","TotalCount":0,"Page":1,"PageSize":25}""")]
+    [InlineData("""{"TotalCount":0,"Page":1,"PageSize":25,"Data":[]}""")]
+    [InlineData("""[]""")]
+    [InlineData("""{"StatusCode":200,"TotalCount":1,"Page":1,"PageSize":25,"Data":[{"ID":1,"Type":"Email","SentDate":"10/10/2026"}]}""")]
+    [InlineData("""{"StatusCode":200,"TotalCount":1,"Page":1,"PageSize":25,"Data":[{"Type":"Email"}]}""")]
+    public async Task List_ABodyThatIsNotTheContract_IsAnInvalidResponse_NeverAnEmptyHistory(string body)
     {
         var client = await ReadyClientAsync();
-        _crm.EchoCustomerAs = 5999;
+        _crm.RawBody = body;
 
         var response = await client.GetAsync($"/api/customers/{Key}/messages");
 
@@ -389,12 +365,9 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
         _crm.Requests.Clear();
 
         var list = await agent.GetAsync($"/api/customers/{Key}/messages");
-        var content = await agent.GetAsync($"/api/customers/{Key}/messages/1/content");
 
         Assert.Equal(HttpStatusCode.NotFound, list.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, content.StatusCode);
         Assert.Empty(_crm.ListCalls);
-        Assert.Empty(_crm.ContentCalls);
     }
 
     [Fact]
@@ -408,7 +381,7 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task ACustomerKeyThatIsNotAKey_Is400_AndOneThatDoesNotExist_Is404()
+    public async Task ACustomerThatDoesNotExist_Is404_AndCrmIsNotAsked()
     {
         var client = await ReadyClientAsync();
 
@@ -419,86 +392,25 @@ public sealed class CustomerMessagesEndpointTests : IDisposable
     [Fact]
     public async Task Unauthenticated_IsRefused()
     {
-        var anonymous = _factory.CreateClient();
-
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/customers/{Key}/messages")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/customers/{Key}/messages/1/content")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().GetAsync($"/api/customers/{Key}/messages")).StatusCode);
     }
 
     [Fact]
-    public async Task SystemAdministrator_IsAuthorizedOnEveryMessagesRoute_ThroughTheOverride()
+    public async Task SystemAdministrator_IsAuthorizedOnTheMessagesRoute_ThroughTheOverride()
     {
         var admin = await ReadyClientAsync();
 
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/api/customers/{Key}/messages")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/api/customers/{Key}/messages/1/content")).StatusCode);
-    }
-
-    // ---------------------------------------------------------------- content
-
-    [Fact]
-    public async Task Content_IsFetchedFromCrmByCustomerAndMessageId()
-    {
-        var client = await ReadyClientAsync();
-
-        var response = await client.GetAsync($"/api/customers/{Key}/messages/7/content");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var content = await JsonAsync(response);
-        Assert.Equal("7", content.GetProperty("messageId").GetString());
-        Assert.True(content.GetProperty("isHtml").GetBoolean());
-        Assert.Equal("<p>Full body of 7</p>", content.GetProperty("content").GetString());
-        var call = Assert.Single(_crm.ContentCalls);
-        Assert.Equal(SecretKey, call.Secret);
-        using var sent = JsonDocument.Parse(call.Body);
-        Assert.Equal(9001, sent.RootElement.GetProperty("CustomerID").GetInt32());
-        Assert.Equal(7, sent.RootElement.GetProperty("MessageID").GetInt64());
     }
 
     [Fact]
-    public async Task Content_OfAMessageCrmDoesNotHoldForThisCustomer_Is404()
+    public async Task ThereIsNoMessageContentRoute_UntilCrmsContentEndpointIsVerified()
     {
         var client = await ReadyClientAsync();
 
-        // 9999 is customer 5999's message: CRM answers 404 for it under customer 9001.
-        var response = await client.GetAsync($"/api/customers/{Key}/messages/9999/content");
+        var response = await client.GetAsync($"/api/customers/{Key}/messages/1304994025/content");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal("MESSAGE_NOT_FOUND", (await JsonAsync(response)).GetProperty("code").GetString());
-    }
-
-    [Theory]
-    [InlineData("abc")]
-    [InlineData("-5")]
-    [InlineData("0")]
-    [InlineData("1.5")]
-    public async Task Content_WithANonNumericId_Is400_AndCrmIsNotAsked(string id)
-    {
-        var client = await ReadyClientAsync();
-
-        var response = await client.GetAsync($"/api/customers/{Key}/messages/{id}/content");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Empty(_crm.ContentCalls);
-    }
-
-    [Fact]
-    public async Task Content_RefusesACrmAnswerForAnotherMessage()
-    {
-        var client = await ReadyClientAsync();
-        _crm.EchoMessageAs = 9999;
-
-        var response = await client.GetAsync($"/api/customers/{Key}/messages/7/content");
-
-        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Content_WhenCrmIsDown_Is503()
-    {
-        var client = await ReadyClientAsync();
-        _crm.ContentStatus = HttpStatusCode.ServiceUnavailable;
-
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync($"/api/customers/{Key}/messages/7/content")).StatusCode);
+        Assert.DoesNotContain(_crm.Requests, r => r.Url.Contains("Content", StringComparison.Ordinal));
     }
 }

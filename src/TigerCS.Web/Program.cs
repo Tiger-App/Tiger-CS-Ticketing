@@ -231,12 +231,7 @@ app.Use(async (context, next) =>
     context.Response.OnStarting(() =>
     {
         context.Response.Headers.Remove("X-Frame-Options");
-        // One response sets its own, stricter policy: a customer's message body (untrusted HTML from CRM) is served sandboxed.
-        if (!context.Items.ContainsKey(TigerCS.Web.Services.CustomerMessageContentPage.CspOverrideKey))
-        {
-            context.Response.Headers["Content-Security-Policy"] = ticketingCsp;
-        }
-
+        context.Response.Headers["Content-Security-Policy"] = ticketingCsp;
         return Task.CompletedTask;
     });
 

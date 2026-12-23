@@ -156,7 +156,6 @@ public class SwaggerDocumentTests(SwaggerDocumentFixture fixture) : IClassFixtur
         "GET /api/customers/{customerKey}/documents/{crmLeadId}/{documentType}/{recordId}/file",
         "POST /api/customers/{customerKey}/documents/send",
         "GET /api/customers/{customerKey}/messages",
-        "GET /api/customers/{customerKey}/messages/{messageId}/content",
 
         "GET /api/dashboard",
         "GET /api/dashboard/overview",

@@ -461,9 +461,8 @@
     if (radio.checked && deferred()) load(currentUnit());
   });
 
-  // Customer Profile · Messages History tab: nothing is asked of CRM until the tab is opened. Every filter change, page
-  // change and Retry re-fetches the fragment; the previous request is aborted and only the answer to the LATEST request is
-  // applied. Without JS the filter form and every link load the page with the tab rendered server-side (?tab=messages...).
+  // Customer Profile · Messages History tab: nothing is asked of CRM until the tab is opened. Every page change and Retry re-fetches the fragment; the previous request is aborted and only the answer to the LATEST request is
+  // applied. Without JS every link load the page with the tab rendered server-side (?tab=messages...).
   document.querySelectorAll("[data-messages-src]").forEach(function (panel) {
     var radio = document.getElementById("tab-messages");
     if (!radio) return;
@@ -480,30 +479,14 @@
       return wrap;
     };
 
-    // The filter form's current values, as the fragment's query string.
-    var queryOf = function (page) {
-      var form = panel.querySelector("[data-messages-filter]");
-      var parts = [];
-      if (form) {
-        ["mtype", "mstatus", "mfrom", "mto"].forEach(function (name) {
-          var field = form.elements[name];
-          if (field && field.value) parts.push(name + "=" + encodeURIComponent(field.value));
-        });
-      }
-      if (page > 1) parts.push("mpage=" + page);
-      return parts.length ? "&" + parts.join("&") : "";
-    };
-
     var load = function (query) {
       var request = ++latest;
       if (controller) controller.abort();
       controller = typeof AbortController === "function" ? new AbortController() : null;
       var tab = panel.querySelector(".messages-tab");
       if (tab) {
-        // Rows of the previous filter/page are removed before the request, so stale rows can never sit under new filters.
-        Array.prototype.slice.call(tab.children).forEach(function (child) {
-          if (!child.hasAttribute("data-messages-filter")) tab.removeChild(child);
-        });
+        // Rows of the previous page are removed before the request, so stale rows can never sit under another page.
+        Array.prototype.slice.call(tab.children).forEach(function (child) { tab.removeChild(child); });
         tab.setAttribute("aria-busy", "true");
         tab.setAttribute("data-messages-state", "Deferred");
         tab.appendChild(loadingNode());
@@ -538,35 +521,23 @@
       var tab = panel.querySelector(".messages-tab");
       return tab ? parseInt(tab.getAttribute("data-messages-page") || "1", 10) || 1 : 1;
     };
+    var queryFor = function (page) { return page > 1 ? "&mpage=" + page : ""; };
 
-    panel.addEventListener("submit", function (event) {
-      if (!event.target || !event.target.hasAttribute || !event.target.hasAttribute("data-messages-filter")) return;
-      event.preventDefault();
-      load(queryOf(1));
-    });
     panel.addEventListener("click", function (event) {
-      var target = event.target.closest && event.target.closest("[data-messages-retry], [data-messages-fallback], [data-messages-page-link], [data-messages-clear]");
+      var target = event.target.closest && event.target.closest("[data-messages-retry], [data-messages-fallback], [data-messages-page-link]");
       if (!target || !panel.contains(target)) return;
       event.preventDefault();
-      if (target.hasAttribute("data-messages-clear")) {
-        var form = panel.querySelector("[data-messages-filter]");
-        if (form) form.reset();
-        ["mtype", "mstatus", "mfrom", "mto"].forEach(function (name) { var f = form && form.elements[name]; if (f) f.value = ""; });
-        load("");
-      } else if (target.hasAttribute("data-messages-page-link")) {
-        // The link carries the filters the shown page was loaded with (not whatever is typed in the form since).
-        var href = target.getAttribute("href") || "";
-        var qs = href.indexOf("?") >= 0 ? href.substring(href.indexOf("?") + 1).split("#")[0] : "";
-        var kept = qs.split("&").filter(function (part) { return /^m(type|status|from|to|page)=/.test(part); });
-        load(kept.length ? "&" + kept.join("&") : "");
+      if (target.hasAttribute("data-messages-page-link")) {
+        var match = /[?&]mpage=(\d+)/.exec(target.getAttribute("href") || "");
+        load(queryFor(match ? parseInt(match[1], 10) : 1));
       } else {
-        load(queryOf(currentPage()));
+        load(queryFor(currentPage()));
       }
     });
 
     var deferred = function () { return panel.querySelector('[data-messages-state="Deferred"]'); };
-    radio.addEventListener("change", function () { if (radio.checked && deferred()) load(queryOf(1)); });
-    if (radio.checked && deferred()) load(queryOf(1));
+    radio.addEventListener("change", function () { if (radio.checked && deferred()) load(queryFor(currentPage())); });
+    if (radio.checked && deferred()) load(queryFor(currentPage()));
   });
 
   // Prevent duplicate submission: the FIRST submit of a form wins, and every
