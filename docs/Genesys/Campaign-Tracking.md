@@ -6,8 +6,8 @@ ticketing or the existing Genesys integrations.
 
 ![Campaign Tracking](campaign-tracking/campaign-tracking.png)
 
-Screenshots come from a local run against a stand-in Genesys serving the November 2026 test figures. Campaign names, the sixth voice campaign and the
-voice "Connected" numbers are fixtures, not organization data. See also
+Screenshots come from a local run against a stand-in Genesys serving test figures. Campaign names, the sixth voice campaign and
+every outcome count are made up, not organization data. See also
 [the mapping page](campaign-tracking/campaign-mapping.png).
 
 ## Genesys calls
@@ -17,7 +17,8 @@ voice "Connected" numbers are fixtures, not organization data. See also
 | Token | `POST {login}/oauth/token` (`client_credentials`) | – |
 | Voice campaigns | `GET /api/v2/outbound/campaigns?pageSize=100&pageNumber=n` | `outbound:campaign:view` |
 | E-mail / WhatsApp campaigns | `GET /api/v2/outbound/messagingcampaigns?pageSize=100&pageNumber=n` | any of `outbound:messagingCampaign:view`, `outbound:emailCampaign:view`, `outbound:whatsAppCampaign:view` |
-| Figures | `POST /api/v2/analytics/conversations/aggregates/query` (a read), grouped by `outboundCampaignId`, `mediaType` | `analytics:conversationAggregate:view` |
+| Genesys campaign metrics | `POST /api/v2/analytics/conversations/aggregates/query` (a read), grouped by `outboundCampaignId`, `mediaType` | `analytics:conversationAggregate:view` |
+| Outcomes | `POST /api/v2/analytics/conversations/details/query` (a read), conversations with an `outboundCampaignId`, 7-day windows, 100 per page | `analytics:conversationDetail:view` |
 
 Nothing else is called. Use a client whose role has view permissions only. A WhatsApp campaign is recognised by `whatsAppConfig` on the messaging campaign,
 so WhatsApp campaigns appear without code changes once they exist and the client holds `outbound:whatsAppCampaign:view`. SMS campaigns are not reported.
@@ -29,19 +30,37 @@ so WhatsApp campaigns appear without code changes once they exist and the client
 
 ## What the columns mean
 
-| Column | Voice | E-mail | WhatsApp |
-|---|---|---|---|
-| Attempted | `nOutboundAttempted` | only if Genesys returns it, else "Not reported" | only if returned |
-| Connected | `nOutboundConnected` | `nOutboundConnected` | only if returned |
-| Sent / Failed / Delivered | N/A | **Not verified** until configured | **Not verified** until configured |
+One conversation is one attempt. The dialer's own skips (`…-SKIPPED` wrap-up codes, externally throttled) are not attempts.
 
-Status is the `campaignStatus` of the last campaign listing (On, Off, Complete, Forced off, ...).
+| Column | Voice | E-mail and WhatsApp |
+|---|---|---|
+| Total Attempts | conversations of the campaign that started in the period | same |
+| Success | a person answered | the message was **sent** (not necessarily delivered) |
+| Failed | answering machine + busy + no answer + technical failure | sending failed |
+| Success Rate | Success / Total Attempts | same |
 
-A figure with no value shows why: *Not verified, Not reported, Not Activated, No permission, Unavailable, N/A*. It is never shown as zero. A zero means
-Genesys answered and there was no activity. A total with any unknown part is unknown. Channels are totalled separately and never added together.
+Clicking a campaign opens the breakdown, including delivery confirmed / delivery failed and the raw values Genesys recorded.
 
-Summary cards: E-mail Outbound Connected (`nOutboundConnected`), Voice Call Attempts (`nOutboundAttempted`), WhatsApp Sent, Total Campaigns (rows matching the
-filters). A card for a channel excluded by the filter shows "Filtered out".
+How a conversation is classified, in order:
+
+1. **Voice wrap-up code**: `ININ-OUTBOUND-LIVE-VOICE` success; `-MACHINE`; `-BUSY`; `-NO-ANSWER`, `-DECLINED` no answer; `-SIT-*`, `-FAX`, `-NETWORK-BLOCKED`,
+   `-NUMBER_COULD_NOT_BE_DIALED`, `-NO-ACTIVE-EDGES`, `-INVALID-PHONE-NUMBER` technical. Otherwise the last part of the call analysis `dispositionName`
+   (`person`, `machine`, `busy`, `noanswer`, `fax`, `sit`).
+2. **Message wrap-up code**: `OUTBOUND-MESSAGE-SENT` success; `-FAILED`, invalid address or number, blank or too long failed. Otherwise `deliveryStatus`.
+3. Anything else is **pending** (not ended) or **no recognised outcome**. It counts in Total Attempts but never as Success or Failed; the rate is marked `*`.
+
+If a campaign has attempts and none is recognised, Success and Failed show *Not determined*; so do all its outcomes if Genesys's totals report
+activity and no conversation comes back. If any page of the conversations cannot be read, every outcome
+shows *No permission* or *Unavailable*: partial counts are never shown. A zero means Genesys answered and there was nothing. Channels are totalled separately.
+
+*Genesys attempted / connected* in the breakdown are `nOutboundAttempted` / `nOutboundConnected`, kept for comparison. `nOutboundConnected` is not used as
+success: an answered machine also connects.
+
+## Checking the figures with Postman
+
+Import `TigerCS-Campaign-Outcomes.postman_collection.json`, set `clientId` and `clientSecret` (keep them in Postman; do not commit them), then run 0, 1, 2.
+It is filtered to the first 11 campaign ids and UAE November 2026. Request 2 prints, per campaign, how many conversations carried each wrap-up code, call
+analysis result and delivery status; compare with the page's breakdown.
 
 ## Access and company isolation
 
@@ -83,7 +102,7 @@ All under `/api/campaign-tracking`, staff JWT required.
 | `GET`, `POST {employeeId, companyId}`, `DELETE /{employeeId}/{companyId}` on `/company-access` | System Administrator | 200 / 204 |
 
 Dates are `yyyy-MM-dd` (default: current month to today, at most 186 days). `channel` is `All`, `Email`, `Voice` or `WhatsApp`. `companyId=0` is Unassigned.
-Each figure is `{ "value": 1993, "state": "Reported" }` or `{ "value": null, "state": "NotVerified" }`. `sources[]` says which Genesys reads worked. Export
+Each figure is `{ "value": 1993, "state": "Reported" }` or `{ "value": null, "state": "NotDetermined" }`. `sources[]` says which Genesys reads worked. Export
 Excel is a web-page download that reuses the report's `snapshotId`, so the file holds the figures on screen.
 
 ## Configuration (TigerCS.Api)
@@ -99,20 +118,9 @@ Set secrets through environment variables or the host's secret store, never in `
 | `MaxRetries`, `MaxRetryAfterSeconds` | 2, 20 | |
 | `CacheSeconds`, `MinRefreshSeconds`, `MaxRangeDays` | 300, 30, 186 | |
 | `WhatsAppActivation` | `NotActivated` in appsettings | Set to `Unknown` or `Activated` when that changes; an existing WhatsApp campaign overrides it |
-| `MessageStatus` | `{}` | See below |
+| `DetailTimeoutSeconds` | 140 | For reading all conversations of the period (10–150) |
 
 TigerCS.Web needs no new setting.
-
-### Turning on Sent / Delivered / Failed
-
-Only after the definition has been checked against a known send in Genesys. Each figure is a metric plus the delivery statuses to count, per channel. The
-names below show the shape and are **not** a verified definition:
-
-```json
-"MessageStatus": { "WhatsApp": { "Sent": { "Metric": "oMessageCount", "DeliveryStatuses": [ "Sent" ] } } }
-```
-
-Delivery statuses overlap (a delivered message was also sent), so choose them deliberately.
 
 ## Running it locally
 
@@ -150,7 +158,7 @@ dotnet run --project TigerCS.Web --launch-profile https
 ```
 
 4. On **Campaign Mapping**, tick campaigns (the header box ticks all unassigned ones), choose the company and press **Assign to ticked**.
-   Emirate and department are left as they are. For the first 11 campaigns there is also `Map_GenesysCampaigns_TigerProperties.sql`, a dry run by default.
+   Emirate and department are left as they are. For the first 11 campaigns there is also `Map_GenesysCampaigns_TigerProperties.sql` with their ids, a dry run by default.
 
 | The page says | Cause |
 |---|---|
@@ -174,11 +182,13 @@ Migration `20261222085439_AddCampaignTracking` adds `CampaignCompanies` (6 rows)
 
 ## Remaining limitations and unverified items
 
-- **Not tested against the real Genesys organization.** All tests use a stand-in built from the official API definitions and your November figures. Before
-  enabling, compare one real month with Genesys (expected: e-mail connected 3,777; voice attempts 3,306 for November 2026).
-- **Unverified:** Sent, Delivered and Failed for e-mail and WhatsApp; WhatsApp figures of any kind; e-mail Attempted.
-- WhatsApp Sent stays "Not verified" after activation until `MessageStatus` is configured.
+- **Outcome counting has not been run against the real Genesys organization.** Tests use a stand-in built from the official API definitions. Check with the
+  Postman collection: which wrap-up codes and `dispositionName` values actually occur, and attempts against 3,306 voice / 3,777 e-mail for November 2026.
+  Attempts counted from conversations need not equal those aggregate metrics.
+- Only the `machine` form of `dispositionName` is in the official API definitions; the other endings above are assumed until seen.
+- No WhatsApp conversation has been seen: it follows the message rules.
+- Reading conversations takes one request per 100 per week of range. A very long or very busy range can show *Unavailable*; choose a shorter one.
 - Snapshots are held in memory per API instance. With several instances and no sticky routing, an export can answer "figures expired"; reload and export again.
 - Discovery happens on demand; there is no scheduled job.
-- Figures are conversation aggregates by campaign. They are not the dialer's contact-list progress counts.
+- Figures are per conversation. They are not the dialer's contact-list progress counts.
 - If Genesys is very slow on every call, a report can take a few minutes before it shows "Unavailable".

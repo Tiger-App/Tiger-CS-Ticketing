@@ -148,21 +148,71 @@
         }
 
         <div class="ct-cards">
-            @foreach (var (label, cell, hint) in new[]
+            @foreach (var (label, outcome, hint) in new[]
             {
-                ("Email Outbound Connected", report.Summary.EmailOutboundConnected, "nOutboundConnected"),
-                ("Voice Call Attempts", report.Summary.VoiceCallAttempts, "nOutboundAttempted"),
-                ("WhatsApp Sent", report.Summary.WhatsAppSent, "message status"),
-                ("Total Campaigns", MetricCellDto.Of(report.Summary.TotalCampaigns), "matching the filters")
+                ("Voice: answered by a person", report.Summary.Voice, "of voice attempts"),
+                ("Email: sent", report.Summary.Email, "of email attempts"),
+                ("WhatsApp: sent", report.Summary.WhatsApp, "of WhatsApp attempts")
             })
             {
                 <div class="panel ct-card">
                     <div class="ct-card__label">@label</div>
-                    <div class="ct-card__value @(cell.Value is null ? "ct-unknown" : "")">@TigerCS.Web.Pages.CampaignTracking.IndexModel.Text(cell)</div>
-                    <div class="ct-card__hint">@hint</div>
+                    <div class="ct-card__value @(outcome.Success.Value is null ? "ct-unknown" : "")">@IndexModel.Text(outcome.Success)</div>
+                    @if (outcome.Total.Value is not null)
+                    {
+                        <div class="ct-card__hint">@IndexModel.Text(outcome.Total) @hint · @IndexModel.Rate(outcome)</div>
+                    }
                 </div>
             }
+            <div class="panel ct-card">
+                <div class="ct-card__label">Total Campaigns</div>
+                <div class="ct-card__value">@report.Summary.TotalCampaigns</div>
+                <div class="ct-card__hint">matching the filters</div>
+            </div>
         </div>
+
+        @if (Model.Selected is { } selected)
+        {
+            <div class="panel ct-detail" id="campaign-detail">
+                <div class="panel__header">
+                    <span class="panel__title">@selected.CampaignName</span>
+                    <a class="btn btn-ghost btn-sm" href="@Model.ShowHref(null)">Close</a>
+                </div>
+                <div class="ct-detail__body">
+                    <p>@selected.Company · @selected.Channel · Emirate: @(selected.Emirate ?? "not set") · Department: @(selected.Department ?? "not set")</p>
+                    @if (selected.Breakdown is { } b)
+                    {
+                        <div class="table-scroll">
+                            <table class="data-table ct-breakdown">
+                                <thead><tr><th scope="col">Outcome</th><th scope="col" class="cell-num">Conversations</th></tr></thead>
+                                <tbody>
+                                    @foreach (var (name, value) in IndexModel.Breakdown(selected.Channel, b))
+                                    {
+                                        <tr><td>@name</td><td class="cell-num">@value.ToString("N0", CultureInfo.InvariantCulture)</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="table-scroll">
+                            <table class="data-table ct-breakdown">
+                                <thead><tr><th scope="col">Recorded by Genesys</th><th scope="col">Value</th><th scope="col" class="cell-num">Conversations</th></tr></thead>
+                                <tbody>
+                                    @foreach (var code in b.Codes)
+                                    {
+                                        <tr><td>@code.Kind</td><td>@code.Code</td><td class="cell-num">@code.Count.ToString("N0", CultureInfo.InvariantCulture)</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <p>Outcomes: @MetricStates.Label(selected.Outcome.Total.State).</p>
+                    }
+                    <p class="ct-note">Genesys campaign metrics for comparison: attempted @IndexModel.Text(selected.Attempted), connected @IndexModel.Text(selected.Connected).</p>
+                </div>
+            </div>
+        }
 
         <div class="panel">
             @if (report.Rows.Count == 0)
@@ -179,15 +229,13 @@
                         <thead>
                             <tr>
                                 <th scope="col">Company</th>
-                                <th scope="col">Emirate</th>
                                 <th scope="col">Campaign Name</th>
                                 <th scope="col">Channel</th>
                                 <th scope="col">Status</th>
-                                <th scope="col" class="cell-num">Attempted</th>
-                                <th scope="col" class="cell-num">Connected</th>
-                                <th scope="col" class="cell-num">Sent</th>
+                                <th scope="col" class="cell-num">Total Attempts</th>
+                                <th scope="col" class="cell-num">Success</th>
                                 <th scope="col" class="cell-num">Failed</th>
-                                <th scope="col" class="cell-num">Delivered</th>
+                                <th scope="col" class="cell-num">Success Rate</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -195,20 +243,20 @@
                             {
                                 <tr>
                                     <td class="@(row.CompanyId is null ? "ct-unknown" : "")">@row.Company</td>
-                                    <td>@(row.Emirate ?? "—")</td>
                                     <td class="cell-primary">
-                                        @row.CampaignName
+                                        <a href="@Model.ShowHref(row.CampaignId)">@row.CampaignName</a>
                                         @if (row.MissingFromGenesys)
                                         {
                                             <span class="badge badge-sla-na">No longer in Genesys</span>
                                         }
                                     </td>
                                     <td>@row.Channel</td>
-                                    <td>@TigerCS.Web.Pages.CampaignTracking.IndexModel.StatusText(row.Status)</td>
-                                    @foreach (var cell in new[] { row.Attempted, row.Connected, row.Sent, row.Failed, row.Delivered })
+                                    <td>@IndexModel.StatusText(row.Status)</td>
+                                    @foreach (var cell in new[] { row.Outcome.Total, row.Outcome.Success, row.Outcome.Failed })
                                     {
-                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@TigerCS.Web.Pages.CampaignTracking.IndexModel.Text(cell)</td>
+                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@IndexModel.Text(cell)</td>
                                     }
+                                    <td class="cell-num">@IndexModel.Rate(row.Outcome)</td>
                                 </tr>
                             }
                         </tbody>
@@ -216,13 +264,14 @@
                             @foreach (var total in report.Totals)
                             {
                                 <tr class="ct-total">
-                                    <td colspan="3">Total @total.Channel · @total.Campaigns campaign(s)</td>
+                                    <td colspan="2">Total @total.Channel · @total.Campaigns campaign(s)</td>
                                     <td>@total.Channel</td>
                                     <td></td>
-                                    @foreach (var cell in new[] { total.Attempted, total.Connected, total.Sent, total.Failed, total.Delivered })
+                                    @foreach (var cell in new[] { total.Outcome.Total, total.Outcome.Success, total.Outcome.Failed })
                                     {
-                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@TigerCS.Web.Pages.CampaignTracking.IndexModel.Text(cell)</td>
+                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@IndexModel.Text(cell)</td>
                                     }
+                                    <td class="cell-num">@IndexModel.Rate(total.Outcome)</td>
                                 </tr>
                             }
                         </tfoot>
@@ -230,6 +279,11 @@
                 </div>
             }
         </div>
-        <p class="ct-note">Attempted, Connected, Sent and Delivered are different measures and are never added together across channels. "Not verified" means no confirmed Genesys definition exists for that figure yet.</p>
+        <p class="ct-note">Success means a person answered (voice) or the message was sent (email, WhatsApp); sent is not the same as delivered. Click a campaign for the breakdown.
+            @if (report.Rows.Any(r => r.Outcome.Unclassified > 0))
+            {
+                <text>* Some attempts are still pending or have no recognised outcome: they count in Total Attempts but not as Success or Failed.</text>
+            }
+        </p>
     }
 </div>

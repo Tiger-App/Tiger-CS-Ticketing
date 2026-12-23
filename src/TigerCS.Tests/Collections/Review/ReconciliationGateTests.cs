@@ -11,6 +11,7 @@ namespace TigerCS.Tests.Collections.Review;
 /// refused at approval, again right before the upload, and by the Auto dispatcher. It is never stamped on a customer's record, so a customer with sound data (a known positive remainder,
 /// a callable number) is Ready on the page and only the gate keeps the send closed. The harness clock is 14 Oct 2026, a scheduled day for the Current Month reminder.
 /// </summary>
+[Collection(TigerCS.Tests.Collections.Review.AutoDispatchRunLockCollection.Name)]
 public sealed class ReconciliationGateTests
 {
     /// <summary>The reported customer: one sales invoice (voucher SIN-6856) with two instalments on different dates, remaining amounts only (the deployed report returns no original or paid amount).</summary>

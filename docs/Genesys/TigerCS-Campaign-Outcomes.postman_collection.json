@@ -1,0 +1,185 @@
+{
+ "info": {
+  "name": "TigerCS campaign outcomes - read only",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "variable": [
+  {
+   "key": "loginUrl",
+   "value": "https://login.mypurecloud.de"
+  },
+  {
+   "key": "apiUrl",
+   "value": "https://api.mypurecloud.de"
+  },
+  {
+   "key": "clientId",
+   "value": ""
+  },
+  {
+   "key": "clientSecret",
+   "value": ""
+  },
+  {
+   "key": "token",
+   "value": ""
+  },
+  {
+   "key": "queryFrom",
+   "value": "2026-10-31T00:00:00.000Z"
+  },
+  {
+   "key": "from",
+   "value": "2026-10-31T20:00:00.000Z"
+  },
+  {
+   "key": "to",
+   "value": "2026-11-30T20:00:00.000Z"
+  }
+ ],
+ "item": [
+  {
+   "name": "0. Get token",
+   "request": {
+    "method": "POST",
+    "url": "{{loginUrl}}/oauth/token",
+    "header": [],
+    "description": "",
+    "auth": {
+     "type": "basic",
+     "basic": [
+      {
+       "key": "username",
+       "value": "{{clientId}}"
+      },
+      {
+       "key": "password",
+       "value": "{{clientSecret}}"
+      }
+     ]
+    },
+    "body": {
+     "mode": "urlencoded",
+     "urlencoded": [
+      {
+       "key": "grant_type",
+       "value": "client_credentials"
+      }
+     ]
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.collectionVariables.set('token', pm.response.json().access_token);"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "1. Totals: Genesys attempted and connected",
+   "request": {
+    "method": "POST",
+    "url": "{{apiUrl}}/api/v2/analytics/conversations/aggregates/query",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "description": "analytics:conversationAggregate:view",
+    "body": {
+     "mode": "raw",
+     "raw": "{\n  \"interval\": \"{{from}}/{{to}}\",\n  \"groupBy\": [\n    \"outboundCampaignId\",\n    \"mediaType\"\n  ],\n  \"filter\": {\n    \"type\": \"or\",\n    \"predicates\": [\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"5855c331-de3d-4cf5-9d38-21d820e2ac3a\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"f09dc261-3fd7-43c0-8e52-50b6ba4477b1\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"34763576-2a34-45e5-a9e3-9f8d0c65d79f\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"b17175b4-b59b-482e-a91b-d235c608442c\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"41a25df9-8eec-457e-a3f5-b3316c2858ac\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"45c9260e-c863-4885-b06b-c56dbd890810\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"41679991-f02b-4b58-88ed-eae94c2d001a\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"fe05eb91-7e22-4acd-a06d-b0ffb868f872\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"b9a46dd7-42b6-45fd-89f3-6cef01bb9de7\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"3811f43c-72d4-411f-bdb7-35a357d1d802\"\n      },\n      {\n        \"type\": \"dimension\",\n        \"dimension\": \"outboundCampaignId\",\n        \"operator\": \"matches\",\n        \"value\": \"24017e91-5f4e-42e5-8762-67671dd548e9\"\n      }\n    ]\n  },\n  \"metrics\": [\n    \"nOutbound\",\n    \"nOutboundAttempted\",\n    \"nOutboundConnected\"\n  ]\n}"
+    },
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token}}"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "2. Outcomes per campaign (details, all pages)",
+   "request": {
+    "method": "POST",
+    "url": "{{apiUrl}}/api/v2/analytics/conversations/details/query",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "description": "analytics:conversationDetail:view. Open View > Show Postman Console and wait for the TALLY (complete) line.",
+    "body": {
+     "mode": "raw",
+     "raw": "{\n  \"interval\": \"{{queryFrom}}/{{to}}\",\n  \"order\": \"asc\",\n  \"orderBy\": \"conversationStart\",\n  \"segmentFilters\": [\n    {\n      \"type\": \"or\",\n      \"predicates\": [\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"5855c331-de3d-4cf5-9d38-21d820e2ac3a\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"f09dc261-3fd7-43c0-8e52-50b6ba4477b1\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"34763576-2a34-45e5-a9e3-9f8d0c65d79f\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"b17175b4-b59b-482e-a91b-d235c608442c\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"41a25df9-8eec-457e-a3f5-b3316c2858ac\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"45c9260e-c863-4885-b06b-c56dbd890810\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"41679991-f02b-4b58-88ed-eae94c2d001a\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"fe05eb91-7e22-4acd-a06d-b0ffb868f872\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"b9a46dd7-42b6-45fd-89f3-6cef01bb9de7\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"3811f43c-72d4-411f-bdb7-35a357d1d802\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"24017e91-5f4e-42e5-8762-67671dd548e9\"\n        }\n      ]\n    }\n  ],\n  \"paging\": {\n    \"pageSize\": 100,\n    \"pageNumber\": 1\n  }\n}"
+    },
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token}}"
+      }
+     ]
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "// Prints COUNTS ONLY per campaign: no phone numbers, e-mail addresses or names.",
+       "const from = Date.parse(pm.collectionVariables.get('from')), to = Date.parse(pm.collectionVariables.get('to'));",
+       "const base = JSON.parse(pm.request.body.raw.replace(/{{queryFrom}}/, pm.collectionVariables.get('queryFrom')).replace(/{{to}}/, pm.collectionVariables.get('to')));",
+       "const wanted = base.segmentFilters[0].predicates.map(p => p.value);",
+       "const out = {}, seen = new Set();",
+       "const add = (o, k) => { o[k || '(none)'] = (o[k || '(none)'] || 0) + 1; };",
+       "",
+       "function count(c) {",
+       "    const start = Date.parse(c.conversationStart);",
+       "    if (start < from || start >= to || seen.has(c.conversationId)) return;",
+       "    seen.add(c.conversationId);",
+       "    const sessions = (c.participants || []).flatMap(p => p.sessions || []);",
+       "    const mine = sessions.find(s => wanted.includes(s.outboundCampaignId));",
+       "    if (!mine) return;",
+       "    const t = out[mine.outboundCampaignId] = out[mine.outboundCampaignId] || { media: mine.mediaType, conversations: 0, notEnded: 0, wrapUpCode: {}, dispositionName: {}, deliveryStatus: {} };",
+       "    t.conversations++;",
+       "    if (!c.conversationEnd) t.notEnded++;",
+       "    const codes = sessions.flatMap(s => s.segments || []).filter(s => s.wrapUpCode).sort((a, b) => Date.parse(a.segmentStart) - Date.parse(b.segmentStart));",
+       "    add(t.wrapUpCode, codes.length ? codes[codes.length - 1].wrapUpCode : null);",
+       "    add(t.dispositionName, sessions.filter(s => s.outboundCampaignId).map(s => s.dispositionName).filter(Boolean).pop());",
+       "    add(t.deliveryStatus, sessions.map(s => s.deliveryStatus).filter(Boolean).pop());",
+       "}",
+       "",
+       "function handle(body, page) {",
+       "    (body.conversations || []).forEach(count);",
+       "    if (page * 100 < (body.totalHits || 0)) {",
+       "        base.paging.pageNumber = page + 1;",
+       "        setTimeout(() => pm.sendRequest({ url: pm.variables.replaceIn(pm.request.url.toString()), method: 'POST',",
+       "            header: { Authorization: 'Bearer ' + pm.collectionVariables.get('token'), 'Content-Type': 'application/json' },",
+       "            body: { mode: 'raw', raw: JSON.stringify(base) } },",
+       "            (err, res) => { if (err || res.code !== 200) { console.log('INCOMPLETE - stopped at page ' + (page + 1), err || res.code); return; } handle(res.json(), page + 1); }), 250);",
+       "    } else {",
+       "        console.log('TALLY (complete) ' + JSON.stringify(out, null, 2));",
+       "    }",
+       "}",
+       "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+       "if (pm.response.code === 200) handle(pm.response.json(), 1);"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

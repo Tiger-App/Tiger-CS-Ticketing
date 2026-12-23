@@ -15,6 +15,7 @@ namespace TigerCS.Tests.Collections.Review;
 /// permanent special cases (never), GULF_CUSTOMERS (Manual on the 14th Dubai, or manually included in one Manual campaign; Auto never), overlap (special wins), the date and the inclusion read again
 /// right before the upload, and the audit. The harness clock is noon in Dubai on the stated day; the units are TP140-n (Customer n, tenant T000n).
 /// </summary>
+[Collection(TigerCS.Tests.Collections.Review.AutoDispatchRunLockCollection.Name)]
 public sealed class ExceptionPoliciesTests
 {
     private const string Special = "TP140-1", Gulf = "TP140-2", OtherGulf = "TP140-4";

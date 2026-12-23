@@ -29,25 +29,6 @@ public sealed class CampaignTrackingOptions
     /// <summary><c>Unknown</c>, <c>NotActivated</c> or <c>Activated</c>. "Not Activated" is shown only when this says so and no WhatsApp campaign or activity exists.</summary>
     public string WhatsAppActivation { get; set; } = "Unknown";
 
-    /// <summary>
-    /// Message-level figures (Sent / Delivered / Failed) per channel ("Email", "WhatsApp"). Empty by default: which Genesys metric and delivery statuses mean
-    /// "sent", "delivered" or "failed" has not been verified against this organization, so the report says "Not verified" rather than guessing.
-    /// </summary>
-    public Dictionary<string, MessageStatusDefinitions> MessageStatus { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-}
-
-public sealed class MessageStatusDefinitions
-{
-    public MessageStatusDefinition? Sent { get; set; }
-    public MessageStatusDefinition? Delivered { get; set; }
-    public MessageStatusDefinition? Failed { get; set; }
-}
-
-/// <summary>One verified figure: the sum of <see cref="Metric"/> over the analytics rows whose deliveryStatus is one of <see cref="DeliveryStatuses"/>.</summary>
-public sealed class MessageStatusDefinition
-{
-    public string? Metric { get; set; }
-    public List<string> DeliveryStatuses { get; set; } = [];
-
-    public bool IsUsable => !string.IsNullOrWhiteSpace(Metric) && DeliveryStatuses.Count > 0;
+    /// <summary>The budget for reading every campaign conversation of a date range (the outcome counts).</summary>
+    public int DetailTimeoutSeconds { get; set; } = 140;
 }

@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace TigerCS.Tests.CampaignTracking;
 
 /// <summary>
-/// An in-process stand-in for Genesys Cloud (login, the two campaign listings and the aggregate query), serving the verified November 2026
+/// An in-process stand-in for Genesys Cloud (login, the two campaign listings, the aggregate query and the details query), serving the verified November 2026
 /// figures as regression fixtures. Nothing here is production data or a real campaign id.
 /// </summary>
 internal sealed class FakeGenesys : HttpMessageHandler
@@ -33,6 +33,28 @@ internal sealed class FakeGenesys : HttpMessageHandler
 
     private int _tokens;
 
+    public sealed record Conversation(string Id, string CampaignId, string Media, DateTime StartUtc, string? WrapUp, string? Disposition = null,
+        string? Delivery = null, bool Ended = true);
+
+    /// <summary>A few November conversations with every kind of ending; made up, to exercise the counting rules.</summary>
+    public List<Conversation> Conversations { get; } =
+    [
+        .. Make("v", Voice[0].Id, "voice", ["ININ-OUTBOUND-LIVE-VOICE", "ININ-OUTBOUND-LIVE-VOICE", "ININ-OUTBOUND-MACHINE", "ININ-OUTBOUND-BUSY",
+            "ININ-OUTBOUND-NO-ANSWER", "ININ-OUTBOUND-SIT-UNCALLABLE", null, "ININ-OUTBOUND-RULE-SKIPPED"]),
+        new("v-flow", Voice[0].Id, "voice", At, "ININ-OUTBOUND-TRANSFERRED-TO-FLOW", "disposition.classification.callable.person"),
+        // One conversation for every other campaign the aggregates report activity for.
+        .. Voice.Skip(1).Where(c => c.Value > 0).SelectMany(c => Make(c.Id, c.Id, "voice", ["ININ-OUTBOUND-LIVE-VOICE"])),
+        .. Email.Skip(1).SelectMany(c => Make(c.Id, c.Id, "email", ["OUTBOUND-MESSAGE-SENT"])),
+        .. Make("e", Email[0].Id, "email", ["OUTBOUND-MESSAGE-SENT", "OUTBOUND-MESSAGE-SENT", "OUTBOUND-MESSAGE-SENT", "OUTBOUND-MESSAGE-FAILED"]),
+    ];
+
+    private static DateTime At => new(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc);
+
+    private static IEnumerable<Conversation> Make(string prefix, string campaign, string media, string?[] codes) =>
+        codes.Select((code, i) => new Conversation($"{prefix}{i}", campaign, media, At, code, Delivery: media == "email" && i == 0 ? "DeliverySuccess" : null));
+
+    public int DetailPageSize { get; set; } = 100;
+
     public List<(string Method, string PathAndQuery, string Body, string? Authorization)> Requests { get; } = [];
 
     /// <summary>Returns a response to use instead of the normal one, or null.</summary>
@@ -57,7 +79,43 @@ internal sealed class FakeGenesys : HttpMessageHandler
         if (path == "/api/v2/outbound/messagingcampaigns") return Page(Email, 100, request.RequestUri, (c, _) => new
             { id = c.Id, name = c.Name, campaignStatus = "on", division = new { name = "Tiger_Properties" }, emailConfig = new { } });
         if (path == "/api/v2/analytics/conversations/aggregates/query") return Aggregates(body);
+        if (path == "/api/v2/analytics/conversations/details/query") return Details(body);
         return new HttpResponseMessage(HttpStatusCode.NotFound);
+    }
+
+    // Like Genesys, answers by day: the interval is widened to whole days, so a window also returns its neighbours' conversations.
+    private HttpResponseMessage Details(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var interval = doc.RootElement.GetProperty("interval").GetString()!.Split('/');
+        var from = DateTimeOffset.Parse(interval[0], System.Globalization.CultureInfo.InvariantCulture).UtcDateTime.Date;
+        var to = DateTimeOffset.Parse(interval[1], System.Globalization.CultureInfo.InvariantCulture).UtcDateTime.Date.AddDays(1);
+        var page = doc.RootElement.GetProperty("paging").GetProperty("pageNumber").GetInt32();
+        var hits = Conversations.Where(c => c.StartUtc >= from && c.StartUtc < to).ToList();
+        return Json(new
+        {
+            totalHits = hits.Count,
+            conversations = hits.Skip((page - 1) * DetailPageSize).Take(DetailPageSize).Select(c => new
+            {
+                conversationId = c.Id,
+                conversationStart = c.StartUtc.ToString("O"),
+                conversationEnd = c.Ended ? c.StartUtc.AddMinutes(1).ToString("O") : null,
+                participants = new[]
+                {
+                    new
+                    {
+                        sessions = new[]
+                        {
+                            new
+                            {
+                                outboundCampaignId = c.CampaignId, mediaType = c.Media, dispositionName = c.Disposition, deliveryStatus = c.Delivery,
+                                segments = new[] { new { segmentStart = c.StartUtc.ToString("O"), wrapUpCode = c.WrapUp } }
+                            }
+                        }
+                    }
+                }
+            })
+        });
     }
 
     // Figures exist only for intervals that overlap UAE November 2026.

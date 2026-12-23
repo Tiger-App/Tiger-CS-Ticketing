@@ -90,17 +90,15 @@ public sealed class CampaignTrackingAppService(
 
             var voice = await genesys.ListVoiceCampaignsAsync(cancellationToken);
             var messaging = await genesys.ListMessagingCampaignsAsync(cancellationToken);
-            var activity = await genesys.QueryAggregatesAsync(fromUtc, toUtc, ActivityMetrics, byDeliveryStatus: false, cancellationToken);
-            var statusMetrics = StatusDefinitions().Select(d => d.Metric!).Distinct(StringComparer.Ordinal).ToList();
-            var messageStatus = statusMetrics.Count == 0
-                ? null
-                : await genesys.QueryAggregatesAsync(fromUtc, toUtc, statusMetrics, byDeliveryStatus: true, cancellationToken);
+            var activity = await genesys.QueryAggregatesAsync(fromUtc, toUtc, ActivityMetrics, cancellationToken);
+            var conversations = await genesys.ListCampaignConversationsAsync(fromUtc, toUtc, cancellationToken);
 
             await discovery.SyncAsync(voice, messaging, activity.Items, now, cancellationToken);
 
             var snapshot = new CampaignSnapshot(Guid.NewGuid(), fromUtc, toUtc, now,
                 Source("Voice campaigns", voice.Status, voice.Detail), Source("Messaging campaigns", messaging.Status, messaging.Detail),
-                activity, messageStatus);
+                activity, Source("Campaign outcomes", conversations.Status, conversations.Detail),
+                conversations.IsOk ? CampaignOutcomeClassifier.Count(conversations.Items) : null);
             cache.Store(snapshot);
             return snapshot;
         }
@@ -111,9 +109,6 @@ public sealed class CampaignTrackingAppService(
     }
 
     internal static CampaignSourceStatusDto Source(string name, GenesysReadStatus status, string? detail) => new(name, status.ToString(), detail);
-
-    private IEnumerable<MessageStatusDefinition> StatusDefinitions() =>
-        options.MessageStatus.Values.SelectMany(d => new[] { d.Sent, d.Delivered, d.Failed }).Where(d => d is { IsUsable: true })!;
 
     private async Task<CampaignTrackingReportDto> BuildAsync(
         CampaignSnapshot snapshot, DateOnly from, DateOnly to, CampaignChannel? channel, CampaignTrackingRequestDto request, CampaignViewer viewer,
@@ -132,7 +127,6 @@ public sealed class CampaignTrackingAppService(
         var companyNames = companies.ToDictionary(c => c.CampaignCompanyId, c => c.Name);
         var departmentNames = departments.ToDictionary(d => d.DepartmentId, d => d.Name);
         var activity = snapshot.Activity.Items.ToLookup(r => r.CampaignId, StringComparer.OrdinalIgnoreCase);
-        var statuses = (snapshot.MessageStatus?.Items ?? []).ToLookup(r => r.CampaignId, StringComparer.OrdinalIgnoreCase);
 
         var rows = visible
             .Where(c => channel is null || c.Channel == channel)
@@ -141,8 +135,9 @@ public sealed class CampaignTrackingAppService(
             .Where(c => request.DepartmentId is null || c.DepartmentId == request.DepartmentId)
             .Where(c => request.CampaignId is null || c.GenesysCampaignRecordId == request.CampaignId)
             // A campaign Genesys no longer lists stays only for periods in which it did something.
-            .Where(c => !c.IsMissingFromGenesys || activity[c.GenesysCampaignId].Any(r => r.Value > 0 && r.MediaType == MediaOf(c.Channel)))
-            .Select(c => Row(c, snapshot, activity[c.GenesysCampaignId], statuses[c.GenesysCampaignId],
+            .Where(c => !c.IsMissingFromGenesys || snapshot.Outcomes?.ContainsKey(c.GenesysCampaignId) == true
+                || activity[c.GenesysCampaignId].Any(r => r.Value > 0 && r.MediaType == MediaOf(c.Channel)))
+            .Select(c => Row(c, snapshot, activity[c.GenesysCampaignId],
                 c.CampaignCompanyId is { } company ? companyNames.GetValueOrDefault(company, UnassignedLabel) : UnassignedLabel,
                 c.DepartmentId is { } department ? departmentNames.GetValueOrDefault(department) : null))
             .OrderBy(r => r.CompanyId is null).ThenBy(r => r.Company, StringComparer.OrdinalIgnoreCase)
@@ -150,13 +145,12 @@ public sealed class CampaignTrackingAppService(
             .ToList();
 
         var totals = rows.GroupBy(r => r.Channel).OrderBy(g => g.Key, StringComparer.Ordinal)
-            .Select(g => new ChannelTotalDto(g.Key, g.Count(), Sum(g.Select(r => r.Attempted)), Sum(g.Select(r => r.Connected)),
-                Sum(g.Select(r => r.Sent)), Sum(g.Select(r => r.Failed)), Sum(g.Select(r => r.Delivered))))
+            .Select(g => new ChannelTotalDto(g.Key, g.Count(), Total(snapshot, g.ToList())))
             .ToList();
 
         var summary = new CampaignSummaryDto(
-            Card(CampaignChannel.Email, channel, snapshot, rows, r => r.Connected),
-            Card(CampaignChannel.Voice, channel, snapshot, rows, r => r.Attempted),
+            Card(CampaignChannel.Voice, channel, snapshot, rows),
+            Card(CampaignChannel.Email, channel, snapshot, rows),
             WhatsAppCard(channel, snapshot, rows, all),
             rows.Count);
 
@@ -173,7 +167,7 @@ public sealed class CampaignTrackingAppService(
         {
             snapshot.VoiceCatalog, snapshot.MessagingCatalog, Source("Campaign analytics", snapshot.Activity.Status, snapshot.Activity.Detail)
         };
-        if (snapshot.MessageStatus is { } status) sources.Add(Source("Message status", status.Status, status.Detail));
+        sources.Add(snapshot.OutcomeSource);
 
         return new(from, to, snapshot.FromUtc, snapshot.ToUtc, snapshot.Id, snapshot.FetchedAtUtc, options.Enabled, sources, summary, rows, totals,
             filterOptions, NoCompanyAccess: !viewer.SeesAllCompanies && granted.Count == 0);
@@ -194,79 +188,72 @@ public sealed class CampaignTrackingAppService(
     private static string StateOf(GenesysReadStatus status) =>
         status == GenesysReadStatus.PermissionDenied ? MetricStates.PermissionDenied : MetricStates.Unavailable;
 
-    private CampaignRowDto Row(GenesysCampaign c, CampaignSnapshot snapshot, IEnumerable<GenesysMetricRow> activity,
-        IEnumerable<GenesysMetricRow> statuses, string company, string? department)
+    private static CampaignRowDto Row(GenesysCampaign c, CampaignSnapshot snapshot, IEnumerable<GenesysMetricRow> activity, string company, string? department)
     {
         var media = MediaOf(c.Channel);
         var mine = activity.Where(r => r.MediaType == media).ToList();
 
-        MetricCellDto Activity(string metric, bool absentIsZero)
+        // Genesys's own metrics: what it did not return is "Not reported", never zero.
+        MetricCellDto Activity(string metric)
         {
             if (!snapshot.Activity.IsOk) return MetricCellDto.Missing(StateOf(snapshot.Activity.Status));
             var values = mine.Where(r => r.Metric == metric).ToList();
-            return values.Count > 0 || absentIsZero ? MetricCellDto.Of(values.Sum(r => r.Value)) : MetricCellDto.Missing(MetricStates.NotReported);
+            return values.Count > 0 ? MetricCellDto.Of(values.Sum(r => r.Value)) : MetricCellDto.Missing(MetricStates.NotReported);
         }
 
-        MetricCellDto Status(Func<MessageStatusDefinitions, MessageStatusDefinition?> pick)
-        {
-            if (c.Channel == CampaignChannel.Voice) return MetricCellDto.Missing(MetricStates.NotApplicable);
-            if (!options.MessageStatus.TryGetValue(c.Channel.ToString(), out var definitions) || pick(definitions) is not { IsUsable: true } definition
-                || snapshot.MessageStatus is not { } read)
-            {
-                return MetricCellDto.Missing(MetricStates.NotVerified);
-            }
-
-            if (!read.IsOk) return MetricCellDto.Missing(StateOf(read.Status));
-            return MetricCellDto.Of(statuses
-                .Where(r => r.MediaType == media && r.Metric == definition.Metric
-                    && definition.DeliveryStatuses.Contains(r.DeliveryStatus ?? "", StringComparer.OrdinalIgnoreCase))
-                .Sum(r => r.Value));
-        }
-
+        var counts = snapshot.Outcomes is null ? null : snapshot.Outcomes.GetValueOrDefault(c.GenesysCampaignId, CampaignOutcomeCounts.None);
+        // Genesys's totals report activity but no conversation came back: the outcomes are not known, which is not the same as none.
+        var unmatched = counts is { Total: 0, Skipped: 0 } && snapshot.Activity.IsOk && mine.Any(r => r.Value > 0);
+        if (unmatched) counts = null;
         return new(c.GenesysCampaignRecordId, c.GenesysCampaignId, c.CampaignCompanyId, company, c.Emirate, department, NameOf(c), ChannelLabel(c.Channel),
             // The last status Genesys reported; a campaign it no longer lists has no current one.
             c.IsMissingFromGenesys ? null : c.Status, c.IsMissingFromGenesys,
-            // A voice dialer campaign with no analytics group did nothing: zero. E-mail is measured by "connected"; attempts only if Genesys sends them.
-            Activity(Attempted, absentIsZero: c.Channel == CampaignChannel.Voice),
-            Activity(Connected, absentIsZero: c.Channel is CampaignChannel.Voice or CampaignChannel.Email),
-            Status(d => d.Sent), Status(d => d.Failed), Status(d => d.Delivered));
+            unmatched ? Missing(MetricStates.NotDetermined) : counts is null ? Unread(snapshot) : Summarise(counts.Total, counts.Success, counts.Failed, counts.Pending + counts.Unknown),
+            counts, Activity(Attempted), Activity(Connected));
     }
 
-    private static MetricCellDto Sum(IEnumerable<MetricCellDto> cells)
+    private static OutcomeSummaryDto Missing(string state) =>
+        new(MetricCellDto.Missing(state), MetricCellDto.Missing(state), MetricCellDto.Missing(state), null, 0);
+
+    private static OutcomeSummaryDto Unread(CampaignSnapshot snapshot) =>
+        Missing(Enum.TryParse<GenesysReadStatus>(snapshot.OutcomeSource.Status, out var status) ? StateOf(status) : MetricStates.Unavailable);
+
+    private static OutcomeSummaryDto Summarise(long total, long success, long failed, long unclassified)
     {
-        var list = cells.ToList();
-        if (list.All(c => c.Value is not null)) return MetricCellDto.Of(list.Sum(c => c.Value!.Value));
-        // A total with an unknown part is unknown: a partial sum would read as the whole figure.
-        return MetricCellDto.Missing(list.First(c => c.Value is null).State);
+        // With attempts and not one recognised outcome, "0 succeeded, 0 failed" would be a claim nothing supports.
+        if (total > 0 && success + failed == 0)
+        {
+            var unknown = MetricCellDto.Missing(MetricStates.NotDetermined);
+            return new(MetricCellDto.Of(total), unknown, unknown, null, (int)unclassified);
+        }
+
+        return new(MetricCellDto.Of(total), MetricCellDto.Of(success), MetricCellDto.Of(failed),
+            total == 0 ? null : Math.Round(success * 100m / total, 1), (int)unclassified);
     }
 
-    private static MetricCellDto Card(CampaignChannel card, CampaignChannel? filter, CampaignSnapshot snapshot, List<CampaignRowDto> rows,
-        Func<CampaignRowDto, MetricCellDto> column)
-    {
-        if (filter is { } only && only != card) return MetricCellDto.Missing(MetricStates.FilteredOut);
-        if (!snapshot.Activity.IsOk) return MetricCellDto.Missing(StateOf(snapshot.Activity.Status));
-        return Sum(rows.Where(r => r.Channel == card.ToString()).Select(column));
-    }
+    private static OutcomeSummaryDto Total(CampaignSnapshot snapshot, List<CampaignRowDto> rows) =>
+        snapshot.Outcomes is null ? Unread(snapshot)
+            // A total with an unknown part is unknown.
+            : rows.Any(r => r.Breakdown is null) ? Missing(MetricStates.NotDetermined)
+            : Summarise(rows.Sum(r => (long)r.Breakdown!.Total), rows.Sum(r => (long)r.Breakdown!.Success), rows.Sum(r => (long)r.Breakdown!.Failed),
+                rows.Sum(r => (long)(r.Breakdown!.Pending + r.Breakdown.Unknown)));
 
-    private MetricCellDto WhatsAppCard(CampaignChannel? filter, CampaignSnapshot snapshot, List<CampaignRowDto> rows, List<GenesysCampaign> all)
+    private static OutcomeSummaryDto Card(CampaignChannel card, CampaignChannel? filter, CampaignSnapshot snapshot, List<CampaignRowDto> rows) =>
+        filter is { } only && only != card ? Missing(MetricStates.FilteredOut) : Total(snapshot, rows.Where(r => r.Channel == card.ToString()).ToList());
+
+    private OutcomeSummaryDto WhatsAppCard(CampaignChannel? filter, CampaignSnapshot snapshot, List<CampaignRowDto> rows, List<GenesysCampaign> all)
     {
-        if (filter is { } only && only != CampaignChannel.WhatsApp) return MetricCellDto.Missing(MetricStates.FilteredOut);
         var exists = all.Any(c => c.Channel == CampaignChannel.WhatsApp);
-        if (!exists && string.Equals(options.WhatsAppActivation, "NotActivated", StringComparison.OrdinalIgnoreCase))
-            return MetricCellDto.Missing(MetricStates.NotActivated);
-        if (!options.MessageStatus.TryGetValue(nameof(CampaignChannel.WhatsApp), out var definitions) || definitions.Sent is not { IsUsable: true }
-            || snapshot.MessageStatus is not { } read)
+        if ((filter is null or CampaignChannel.WhatsApp) && !exists)
         {
-            return MetricCellDto.Missing(MetricStates.NotVerified);
+            if (string.Equals(options.WhatsAppActivation, "NotActivated", StringComparison.OrdinalIgnoreCase)) return Missing(MetricStates.NotActivated);
+            if (snapshot.MessagingCatalog.Status != nameof(GenesysReadStatus.Ok))
+            {
+                return Missing(snapshot.MessagingCatalog.Status == nameof(GenesysReadStatus.PermissionDenied)
+                    ? MetricStates.PermissionDenied : MetricStates.Unavailable);
+            }
         }
 
-        if (!read.IsOk) return MetricCellDto.Missing(StateOf(read.Status));
-        if (!exists && snapshot.MessagingCatalog.Status != nameof(GenesysReadStatus.Ok))
-        {
-            return MetricCellDto.Missing(snapshot.MessagingCatalog.Status == nameof(GenesysReadStatus.PermissionDenied)
-                ? MetricStates.PermissionDenied : MetricStates.Unavailable);
-        }
-
-        return Sum(rows.Where(r => r.Channel == nameof(CampaignChannel.WhatsApp)).Select(r => r.Sent));
+        return Card(CampaignChannel.WhatsApp, filter, snapshot, rows);
     }
 }

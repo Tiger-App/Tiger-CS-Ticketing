@@ -24,8 +24,12 @@ public sealed record GenesysReadResult<T>(GenesysReadStatus Status, IReadOnlyLis
 
 public sealed record GenesysCampaignInfo(string Id, string Name, CampaignChannel Channel, string? DivisionName, string? Status);
 
-/// <summary>One analytics figure: a metric of one campaign and media type (and delivery status, when grouped by it).</summary>
-public sealed record GenesysMetricRow(string CampaignId, string MediaType, string? DeliveryStatus, string Metric, long Value);
+/// <summary>One analytics figure: a metric of one campaign and media type.</summary>
+public sealed record GenesysMetricRow(string CampaignId, string MediaType, string Metric, long Value);
+
+/// <summary>One campaign conversation, reduced to what says how it ended. No contact details are read into it.</summary>
+public sealed record GenesysConversation(string Id, string CampaignId, string MediaType, bool Ended, IReadOnlyList<string> WrapUpCodes,
+    string? Disposition, string? DeliveryStatus);
 
 /// <summary>Read-only access to Genesys Cloud outbound campaigns and conversation aggregates. No member of this interface changes anything in Genesys.</summary>
 public interface IGenesysCampaignReader
@@ -34,9 +38,12 @@ public interface IGenesysCampaignReader
 
     Task<GenesysReadResult<GenesysCampaignInfo>> ListMessagingCampaignsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Totals over [<paramref name="fromUtc"/>, <paramref name="toUtc"/>) grouped by campaign and media type, and by delivery status when asked.</summary>
-    Task<GenesysReadResult<GenesysMetricRow>> QueryAggregatesAsync(DateTime fromUtc, DateTime toUtc, IReadOnlyList<string> metrics, bool byDeliveryStatus,
+    /// <summary>Totals over [<paramref name="fromUtc"/>, <paramref name="toUtc"/>) grouped by campaign and media type.</summary>
+    Task<GenesysReadResult<GenesysMetricRow>> QueryAggregatesAsync(DateTime fromUtc, DateTime toUtc, IReadOnlyList<string> metrics,
         CancellationToken cancellationToken);
+
+    /// <summary>Every campaign conversation that started in [<paramref name="fromUtc"/>, <paramref name="toUtc"/>): all of them, or a failure.</summary>
+    Task<GenesysReadResult<GenesysConversation>> ListCampaignConversationsAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken);
 }
 
 public interface ICampaignTrackingRepository

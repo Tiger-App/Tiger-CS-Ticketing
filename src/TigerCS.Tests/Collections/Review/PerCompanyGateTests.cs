@@ -12,6 +12,7 @@ namespace TigerCS.Tests.Collections.Review;
 /// company from the automated evidence, a unit whose snapshot differs persistently from PACT is held back on its own, and a snapshot republished after the evidence was taken is not
 /// sent on until it is checked again. The harness clock is 14 Oct 2026, a scheduled day for the Current Month reminder; every customer below qualifies for it.
 /// </summary>
+[Collection(TigerCS.Tests.Collections.Review.AutoDispatchRunLockCollection.Name)]
 public sealed class PerCompanyGateTests
 {
     private static ReviewFilter Current(int? company = null) => new(ReminderType: "CurrentMonth", SendingMode: "Manual", MinRemaining: 0m, CompanyId: company);

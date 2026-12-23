@@ -11,6 +11,7 @@ namespace TigerCS.Tests.Collections.Review;
 /// a shipped environment is the Genesys outbound configuration (Enabled, LiveCustomerDispatchEnabled, SuppressionEnabled, the OAuth client, background jobs), named by the readiness
 /// endpoint, never the Auto switch. The harness clock is 14 Oct 2026; the fake Genesys client records uploads and makes no call.
 /// </summary>
+[Collection(TigerCS.Tests.Collections.Review.AutoDispatchRunLockCollection.Name)]
 public sealed class ManualSendIndependentOfAutoSwitchTests
 {
     private static ReviewFilter Manual() => new(ReminderType: "CurrentMonth", SendingMode: "Manual", MinRemaining: 0m);

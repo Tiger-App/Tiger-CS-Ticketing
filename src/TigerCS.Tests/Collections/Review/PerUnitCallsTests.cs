@@ -15,6 +15,7 @@ namespace TigerCS.Tests.Collections.Review;
 /// never an identifier of a customer or a unit. Every other send protection (reconciliation, phone validity, contact conflicts, unit-level duplicate prevention, idempotency) stays exactly
 /// as it is, and Manual and Auto decide the same way. The harness clock is 14 Oct 2026, a scheduled day for the Current Month reminder.
 /// </summary>
+[Collection(TigerCS.Tests.Collections.Review.AutoDispatchRunLockCollection.Name)]
 public sealed class PerUnitCallsTests
 {
     private const string Phone = "971500007777";
