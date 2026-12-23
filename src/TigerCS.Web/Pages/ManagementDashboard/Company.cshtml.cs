@@ -17,6 +17,7 @@ public sealed class CompanyModel(ManagementDashboardApiClient client) : PageMode
     public string CompanyName { get; private set; } = string.Empty;
     public DateOnly? DateFrom { get; private set; }
     public DateOnly? DateTo { get; private set; }
+    public int? DepartmentId { get; private set; }
     public DashboardOverviewDto? Overview { get; private set; }
     public ApiOutcome Outcome { get; private set; }
     public IReadOnlyList<KpiCard> Cards { get; private set; } = [];
@@ -30,8 +31,9 @@ public sealed class CompanyModel(ManagementDashboardApiClient client) : PageMode
 
     public string PeriodLabel => Overview is null ? string.Empty : $"{Overview.Filters.DateFrom:MMM d} – {Overview.Filters.DateTo:MMM d, yyyy}";
 
-    public async Task OnGetAsync(string company, DateOnly? dateFrom, DateOnly? dateTo, CancellationToken cancellationToken)
+    public async Task OnGetAsync(string company, DateOnly? dateFrom, DateOnly? dateTo, int? departmentId, CancellationToken cancellationToken)
     {
+        DepartmentId = departmentId;
         DateFrom = dateFrom;
         DateTo = dateTo;
 
@@ -44,7 +46,7 @@ public sealed class CompanyModel(ManagementDashboardApiClient client) : PageMode
         CompanyKey = ManagementCompanyKeys.Of(parsed);
         CompanyName = parsed is { } known ? ManagementGroupRules.DisplayName(known) : TicketCompanyRules.UnclassifiedLabel;
 
-        var result = await client.GetCompanyAsync(CompanyKey, dateFrom, dateTo, cancellationToken);
+        var result = await client.GetCompanyAsync(CompanyKey, dateFrom, dateTo, cancellationToken, departmentId);
         Outcome = result.Outcome;
         if (!result.IsSuccess || result.Value is not { } overview)
         {
@@ -54,7 +56,8 @@ public sealed class CompanyModel(ManagementDashboardApiClient client) : PageMode
         Overview = overview;
         string Href(ManagementMetric metric) =>
             $"/ManagementDashboard/Tickets?company={Uri.EscapeDataString(CompanyKey)}&metric={metric}"
-            + $"&dateFrom={overview.Filters.DateFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}&dateTo={overview.Filters.DateTo.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+            + $"&dateFrom={overview.Filters.DateFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}&dateTo={overview.Filters.DateTo.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"
+            + (departmentId is { } d ? $"&departmentId={d.ToString(CultureInfo.InvariantCulture)}" : "");
 
         var k = overview.Kpis;
         Cards =
@@ -102,6 +105,7 @@ public sealed class CompanyModel(ManagementDashboardApiClient client) : PageMode
         var parts = new List<string>();
         if (DateFrom is { } from) parts.Add("dateFrom=" + from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (DateTo is { } to) parts.Add("dateTo=" + to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        if (DepartmentId is { } department) parts.Add("departmentId=" + department.ToString(CultureInfo.InvariantCulture));
         return parts.Count == 0 ? string.Empty : lead + string.Join('&', parts);
     }
 }

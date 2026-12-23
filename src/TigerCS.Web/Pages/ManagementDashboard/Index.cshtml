@@ -1,6 +1,8 @@
 @page "/ManagementDashboard"
 @using System.Globalization
 @using TigerCS.Application.Modules.ManagementDashboard
+@using TigerCS.Application.Modules.Ticketing.Services
+@using TigerCS.Domain.Modules.Ticketing
 @using TigerCS.Web.Pages.ManagementDashboard
 @model TigerCS.Web.Pages.ManagementDashboard.IndexModel
 @{
@@ -32,6 +34,37 @@
                     <label class="field-label" for="dateTo">To</label>
                     <input class="field-input" type="date" id="dateTo" name="dateTo" value="@DateValue(Model.DateTo ?? data.DateTo)" />
                 </div>
+                <div class="mgmt-filters__field">
+                    <label class="field-label" for="company">Company</label>
+                    <select class="field-input" id="company" name="company">
+                        <option value="">All</option>
+                        @foreach (var group in ManagementGroupRules.All)
+                        {
+                            <option value="@group" selected="@(Model.Company == group.ToString())">@ManagementGroupRules.DisplayName(group)</option>
+                        }
+                        <option value="@ManagementCompanyKeys.Unclassified" selected="@(Model.Company == ManagementCompanyKeys.Unclassified)">Unclassified</option>
+                    </select>
+                </div>
+                <div class="mgmt-filters__field">
+                    <label class="field-label" for="emirate">Emirate</label>
+                    <select class="field-input" id="emirate" name="emirate" title="Applies to campaigns only: tickets have no recorded emirate">
+                        <option value="">All</option>
+                        @foreach (var emirate in CustomerProfileEditAppService.Emirates)
+                        {
+                            <option value="@emirate" selected="@(Model.Emirate == emirate)">@emirate</option>
+                        }
+                    </select>
+                </div>
+                <div class="mgmt-filters__field">
+                    <label class="field-label" for="departmentId">Department</label>
+                    <select class="field-input" id="departmentId" name="departmentId">
+                        <option value="">All</option>
+                        @foreach (var department in data.Departments ?? [])
+                        {
+                            <option value="@department.DepartmentId" selected="@(Model.DepartmentId == department.DepartmentId)">@department.Name</option>
+                        }
+                    </select>
+                </div>
                 <button type="submit" class="btn btn-gold btn-sm">Apply</button>
                 @if (Model.HasFilters)
                 {
@@ -56,9 +89,14 @@
     }
     else
     {
-        @* ---- Overall: every company together. ---- *@
+        @if (Model.Emirate is not null)
+        {
+            <p class="mgmt-legend" data-mgmt="emirate-note" role="status"><span><strong>Emirate (@Model.Emirate) applies to campaigns only.</strong> Tickets have no recorded emirate, so the ticket figures are not narrowed by it.</span></p>
+        }
+
+        @* ---- Overall: every company together (or the filtered company). ---- *@
         <section class="mgmt-kpis" aria-label="Overall summary" data-mgmt="overall">
-            @await Html.PartialAsync("_ManagementKpiStrip", new ManagementStatsView(data.Overall, "all", null, Model.TicketsHref))
+            @await Html.PartialAsync("_ManagementKpiStrip", new ManagementStatsView(data.Overall, "all", Model.Company, Model.TicketsHref))
         </section>
 
         @* ---- The three groups: Tiger Properties, Tasleeh, Leasing (Sabeel & Hirmas). ---- *@
@@ -71,6 +109,8 @@
 
         @* ---- Reconciliation: the three groups + Unclassified = All Companies. Unclassified never holds a Leasing (LCS) ticket; a compact, actionable warning while any ticket has no group. ---- *@
         var unclassified = data.Unclassified.TotalTickets;
+        if (Model.Company is null || Model.Company == ManagementCompanyKeys.Unclassified)
+        {
         <section class="mgmt-unclassified @(unclassified > 0 ? "mgmt-unclassified--warn tone-warning" : "mgmt-unclassified--clear tone-success")" aria-label="Unclassified tickets" data-mgmt="unclassified">
             <span class="mgmt-unclassified__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(unclassified > 0 ? ManagementIcons.Breached : ManagementIcons.Closed)</svg></span>
             @if (unclassified > 0)
@@ -87,6 +127,15 @@
                 <p class="mgmt-unclassified__text"><strong data-stat="unclassified">0 Unclassified</strong><span>Every ticket received in the period belongs to Tiger Properties, Tasleeh or Leasing.</span></p>
             }
         </section>
+        }
+
+        @await Html.PartialAsync("_ManagementBreakdowns", Model)
+
+        <section class="panel mgmt-campaigns" aria-label="Latest campaign summary" data-mgmt="campaigns" data-campaigns-src="@Model.CampaignsHref">
+            <h2 class="mgmt-panel__title">Latest Campaign Summary</h2>
+            <p class="text-secondary">Loading campaign results…</p>
+            <noscript><a href="/CampaignTracking">Open Campaign Tracking</a></noscript>
+        </section>
 
         <p class="mgmt-legend">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Info)</svg>
@@ -94,3 +143,7 @@
         </p>
     }
 </div>
+@if (data is not null)
+{
+    <script src="~/js/management-campaigns.js" asp-append-version="true" defer></script>
+}

@@ -343,6 +343,14 @@ public sealed class DashboardSqliteFixture : IDisposable
         return employeeId;
     }
 
+    public Guid AddNamedEmployee(TigerCsDbContext context, string displayName)
+    {
+        var employeeId = Guid.NewGuid();
+        AddEmployee(context, employeeId, displayName);
+        context.SaveChanges();
+        return employeeId;
+    }
+
     private static void AddEmployee(TigerCsDbContext context, Guid employeeId, string displayName)
     {
         context.Users.Add(new ApplicationUser

@@ -72,3 +72,52 @@ Total = created in the UAE date range; Open and SLA Breached = the current activ
 ## Deploying
 
 `Deploy_TigerCS_PROD_AddTicketCompany.sql` (dry run by default) adds the column/index and the backfill; run it before the new API/Web build. EF script: `AddTicketCompany.sql`.
+
+## Filters, closure statistics and campaign summary
+
+### Filters
+
+From, To, Company, Emirate and Department. Company and Department narrow every ticket figure, drill-down and the Excel export (Department is the ticket's current department). **Emirate applies to Campaign Tracking only**: tickets record no emirate (the Leasing Location is not an emirate field and is not used as one). The page says so when an emirate is selected.
+
+Only Management Dashboard roles can use the page. They read every department's tickets, as before. The campaign section additionally needs `CampaignTracking.View` and applies Campaign Tracking's own company isolation.
+
+### Created versus closed
+
+| Figure | Tickets counted |
+|---|---|
+| Received (Total), Tickets by Source | created in the period |
+| Closed, Closed By, Employee Closures | currently Closed, latest closure in the period |
+| Closure Rate | created in the period and closed now / created in the period |
+| Open | current backlog, any age |
+
+A reopened ticket that is still open is not counted as closed. A ticket closed again is counted once, against its latest closure.
+
+### Source
+
+The channel of the ticket's originating interaction, listed from the `Channels` table. Tickets without one show as "Not recorded". The seeded channels include no "Email" or "Manual" entry. A manually created ticket carries whatever channel the agent picked.
+
+### Closed by
+
+Decided from the latest closing audit entry, never from the assignee (`ClosureAttribution`).
+
+| Result | Evidence |
+|---|---|
+| Human Agent / Employee | `Close`, or a Queueing System closure that names the employee |
+| AI | `AutoCloseByAi` |
+| System | inactivity, document delivery and AI-only time limit closures; service or integration accounts |
+| Customer | shown as "Not recorded": no workflow lets a customer close a ticket |
+| Unknown | no closing audit entry (for the current closure), no actor, or a Queueing System closure that names no employee |
+
+Queueing System closures with no employee may include genuine automatic cancellations; the data cannot tell them apart.
+
+### Latest Campaign Summary
+
+The latest UAE day with recorded conversations per company and channel, read from the Campaign Tracking report. Campaign creation and modification dates are never used. The report's 186-day range limit applies. It loads after the page.
+
+### Not included, and not verified
+
+* The Excel export does not contain Sources, Closed By, Employee Closures or the campaign summary.
+* No statistic has been checked against Production data.
+* The new queries are tested on SQLite only. The SQL Server tests were skipped.
+* Campaign figures in tests come from stubbed Genesys data.
+* Query performance on Production volumes is unmeasured. Closure attribution reads `AuditEntries` by entity; see `Optional_TigerCS_PROD_AuditEntries_EntityIndex.sql`.

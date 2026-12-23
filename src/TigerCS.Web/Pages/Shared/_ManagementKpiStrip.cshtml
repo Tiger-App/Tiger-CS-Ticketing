@@ -5,15 +5,16 @@
 @{
     var s = Model.Stats;
     var key = Model.CompanyKey ?? ManagementCompanyKeys.All;
+    var scope = Model.CompanyKey is null ? "All companies" : TicketsModel.GroupLabel(Model.CompanyKey);
     var breachTone = IndexModel.BreachTone(s.SlaBreachedTickets);
     var slaText = s.SlaCompliancePercent is null
         ? "No SLA was evaluated in this period."
         : $"Met {IndexModel.Count(s.SlaMet)} of {IndexModel.Count(s.SlaEvaluated)} evaluated SLA clock cycles. " + IndexModel.SlaHint;
 }
 @* The all-companies KPI strip: selected-period figures on the left, the current backlog on the right. *@
-<div class="mgmt-kpis__group mgmt-kpis__group--period" role="group" aria-label="All companies, selected period">
+<div class="mgmt-kpis__group mgmt-kpis__group--period" role="group" aria-label="@scope, selected period">
     <div class="mgmt-kpis__head">
-        <p class="mgmt-kpis__label">All companies · Selected period</p>
+        <p class="mgmt-kpis__label">@scope · Selected period</p>
     </div>
     <div class="mgmt-kpis__cards mgmt-kpis__cards--four">
         <div class="kpi-card kpi-card--icon kpi-card--link tone-info">
@@ -52,9 +53,21 @@
         </div>
     </div>
 @await Html.PartialAsync("_ManagementClosureRow", Model)
+    <p class="mgmt-rate">
+        <span>Closure Rate</span>
+        @if (s.ClosureRatePercent is null)
+        {
+            <strong class="mgmt-na" data-stat="closure-rate">@IndexModel.NotAvailable</strong>
+        }
+        else
+        {
+            <a data-stat="closure-rate" href="@Model.TicketsHref(key, ManagementMetric.CreatedThenClosed)">@IndexModel.Percent(s.ClosureRatePercent)</a>
+        }
+        <span class="text-secondary">@IndexModel.Count(s.CreatedThenClosedTickets) of @IndexModel.Count(s.TotalTickets) received are now closed</span>
+    </p>
 </div>
-<div class="mgmt-kpis__group mgmt-kpis__group--backlog" role="group" aria-label="All companies, current backlog">
-    <p class="mgmt-kpis__label">All companies · Current backlog <span class="mgmt-kpis__label-note">not limited to the period</span></p>
+<div class="mgmt-kpis__group mgmt-kpis__group--backlog" role="group" aria-label="@scope, current backlog">
+    <p class="mgmt-kpis__label">@scope · Current backlog <span class="mgmt-kpis__label-note">not limited to the period</span></p>
     <div class="mgmt-kpis__cards mgmt-kpis__cards--two">
         <div class="kpi-card kpi-card--icon kpi-card--link tone-progress">
             <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(ManagementIcons.Open)</svg></span>

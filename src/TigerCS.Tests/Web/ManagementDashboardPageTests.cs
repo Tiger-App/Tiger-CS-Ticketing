@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using TigerCS.Application.Modules.CampaignTracking;
 using TigerCS.Application.Modules.IdentityAndAccess.Dto;
 using TigerCS.Application.Modules.ManagementDashboard;
 using TigerCS.Application.Modules.Ticketing.Dto;
@@ -26,12 +27,15 @@ namespace TigerCS.Tests.Web;
 public sealed class ManagementDashboardPageTests : IDisposable
 {
     private static readonly Guid ViewerId = Guid.NewGuid();
+    private static readonly Guid Closer = Guid.NewGuid();
     private static string[] _granted = [];
+    private static bool _campaignsForbidden;
     private readonly WebApplicationFactory<TigerCsWeb::Program> _factory;
 
     public ManagementDashboardPageTests()
     {
         _granted = [];
+        _campaignsForbidden = false;
         _factory = new WebApplicationFactory<TigerCsWeb::Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
@@ -299,6 +303,46 @@ public sealed class ManagementDashboardPageTests : IDisposable
         Assert.Contains("aria-label=\"Open ticket", html, StringComparison.Ordinal);
     }
 
+    private async Task<string> HtmlAsync(string path) =>
+        System.Net.WebUtility.HtmlDecode(await (await GetAsync(path, Roles.CsManager)).Content.ReadAsStringAsync());
+
+    [Fact]
+    public async Task TheBreakdowns_LinkEveryCount_AndCarryThePageFilters()
+    {
+        var html = await HtmlAsync("/ManagementDashboard?company=Tasleeh&departmentId=5&emirate=Dubai");
+
+        Assert.Contains("metric=Total&dateFrom=2026-09-01&dateTo=2026-09-10&departmentId=5&source=1", html, StringComparison.Ordinal);
+        Assert.Contains("closedBy=Unknown", html, StringComparison.Ordinal);
+        Assert.Contains($"employeeId={Closer}", html, StringComparison.Ordinal);
+        Assert.Contains("Sara Closer", html, StringComparison.Ordinal);
+        Assert.Contains("Not recorded", html, StringComparison.Ordinal);
+        Assert.Contains("data-mgmt=\"emirate-note\"", html, StringComparison.Ordinal);
+        Assert.Contains("handler=Campaigns", html, StringComparison.Ordinal);
+        Assert.Contains("Closure Rate", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LatestCampaigns_ShowTheActualSendingDay_WithLinksToTheRecords_AndTheFullReport()
+    {
+        var html = await HtmlAsync("/ManagementDashboard?handler=Campaigns&company=TigerProperties");
+
+        Assert.Contains("08 Sep 2026", html, StringComparison.Ordinal);
+        Assert.Contains("75.0%", html, StringComparison.Ordinal);
+        Assert.Contains("/CampaignTracking/Details?campaignId=11&outcome=failed&from=2026-09-08&to=2026-09-08", html, StringComparison.Ordinal);
+        Assert.Contains("/CampaignTracking?from=2026-09-01&to=2026-09-10&companyId=1", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Reminder 12", html, StringComparison.Ordinal);
+        Assert.Contains("WhatsApp: no sending recorded", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LatestCampaigns_RespectTheCampaignTrackingPermission_AndTheDashboardRoles()
+    {
+        _campaignsForbidden = true;
+
+        Assert.Contains("do not have permission to view Campaign Tracking", await HtmlAsync("/ManagementDashboard?handler=Campaigns"), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync("/ManagementDashboard?handler=Campaigns", Roles.CsAgent)).StatusCode);
+    }
+
     private sealed class AuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
@@ -325,7 +369,26 @@ public sealed class ManagementDashboardPageTests : IDisposable
                 new(c, total, total - 1, 1, 1, 3, 1, 1, 0, ratingSum, ratingCount);
             return ManagementDashboardAppService.Assemble(
                 [Row(ManagementGroup.TigerProperties, 30, 0, 0), Row(ManagementGroup.Tasleeh, 20, 0, 0), Row(ManagementGroup.Leasing, 15, 9, 2), Row(null, 4, 0, 0)],
-                new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), new DateTime(2026, 9, 10, 8, 0, 0, DateTimeKind.Utc), reviewsAreTest: false);
+                new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), new DateTime(2026, 9, 10, 8, 0, 0, DateTimeKind.Utc), reviewsAreTest: false)
+                with
+                {
+                    Sources = [new(1, "Phone", 7), new(6, "WhatsApp", 0), new(null, "Not recorded", 2)],
+                    ClosedBy = [new("Human", 3), new("Ai", 1), new("Customer", 0), new("System", 0), new("Unknown", 2)],
+                    Employees = [new(Closer, "Sara Closer", 3)],
+                    Departments = [new(5, "Collections")]
+                };
+        }
+
+        private static CampaignTrackingReportDto Campaigns()
+        {
+            var at = new DateTime(2026, 9, 8, 8, 0, 0, DateTimeKind.Utc);
+            var zero = new OutcomeSummaryDto(MetricCellDto.Of(0), MetricCellDto.Of(0), MetricCellDto.Of(0), null, 0);
+            CampaignRowDto Row(int id, int company, string name, string channel) => new(id, $"g{id}", company, name, null, null, $"Reminder {id}", channel,
+                "on", false, zero, CampaignOutcomeCounts.None, MetricCellDto.Of(0), MetricCellDto.Of(0), null,
+                [new CampaignExecutionDto(new DateOnly(2026, 9, 8), at, at, 40, 30, 10, 0)]);
+            return new(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), at, at, Guid.NewGuid(), at, true, [],
+                new(zero, zero, zero, 2), [Row(11, 1, "Tiger Properties", "Voice"), Row(12, 2, "Tasleeh", "Email")], [],
+                new([], true, [], [], []), false);
         }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -336,6 +399,11 @@ public sealed class ManagementDashboardPageTests : IDisposable
             if (path == "api/users/me")
             {
                 return Task.FromResult(Ok(new CurrentUserResponseDto(ViewerId, "Test Viewer", [Roles.CsAgent], [], true, null, _granted, [])));
+            }
+
+            if (path == "api/campaign-tracking")
+            {
+                return Task.FromResult(_campaignsForbidden ? new HttpResponseMessage(HttpStatusCode.Forbidden) : Ok(Campaigns()));
             }
 
             if (path == "api/management-dashboard")

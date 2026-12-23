@@ -1,4 +1,6 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using TigerCS.Application.Authorization;
 using TigerCS.Application.Modules.ManagementDashboard;
 using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Domain.Modules.Ticketing;
@@ -13,14 +15,15 @@ namespace TigerCS.Infrastructure.Modules.ManagementDashboard;
 /// review-of-the-current-cycle rule, so the two dashboards cannot define a figure differently. It reads every ticket: the callers it serves hold cross-department
 /// view, and the application service refuses everyone else before this runs.
 /// </summary>
-public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContext) : IManagementDashboardQueryRepository
+public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContext, IServiceIdentityRegistry? serviceIdentities = null)
+    : IManagementDashboardQueryRepository
 {
     private static int Key(ManagementGroup? group) => ManagementGrouping.KeyOf(group);
 
-        public async Task<IReadOnlyList<ManagementCompanyRow>> GetCompanyRowsAsync(
+    public async Task<IReadOnlyList<ManagementCompanyRow>> GetCompanyRowsAsync(
         ManagementDashboardQuery query, CancellationToken cancellationToken = default)
     {
-        var tickets = dbContext.Tickets.AsNoTracking();
+        var tickets = Scoped(query.Scope);
         var created = tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc);
         var backlog = tickets.Active();
         var closedInRange = tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc);
@@ -32,8 +35,14 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         var open = await Count(backlog);
         var closed = await Count(closedInRange);
         var slaBreached = await Count(backlog.Where(t => t.SlaState == SlaState.Breached));
-        var byHuman = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.ClosedByAgent, test));
-        var byAi = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.ClosedByAi, test));
+        var closures = await ClosuresAsync(closedInRange, cancellationToken);
+        Dictionary<int, int> CountActor(ClosureActor actor) => closures
+            .Where(c => c.Actor == actor)
+            .GroupBy(c => Key(ManagementGrouping.GroupOf(c.DepartmentId, leasing)))
+            .ToDictionary(g => g.Key, g => g.Count());
+        var byHuman = CountActor(ClosureActor.Human);
+        var byAi = CountActor(ClosureActor.Ai);
+        var createdThenClosed = await Count(created.Where(t => t.TicketStatus == TicketStatus.Closed));
         // Ticket Reviews: Reviewed + Not Reviewed = every closed ticket of the range, by the operational Dashboard's own predicates.
         var reviewed = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.Reviewed, test));
         var notReviewed = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.NotReviewed, test));
@@ -63,19 +72,21 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             var rating = ratingByCompany.GetValueOrDefault(key);
             return new ManagementCompanyRow(
                 company, Get(total, key), Get(open, key), Get(closed, key), Get(slaBreached, key), 0,
-                0, Get(byHuman, key), Get(byAi, key), rating.Sum, rating.Count, Get(reviewed, key), Get(notReviewed, key));
+                0, Get(byHuman, key), Get(byAi, key), rating.Sum, rating.Count, Get(reviewed, key), Get(notReviewed, key),
+                Get(createdThenClosed, key));
         }).ToList();
     }
 
     public async Task<IReadOnlyDictionary<long, ManagementGroup?>> GetTicketGroupsAsync(
-        IReadOnlyCollection<long> ticketIds, CancellationToken cancellationToken = default)
+        IReadOnlyCollection<long> ticketIds, CancellationToken cancellationToken = default, int? departmentId = null)
     {
         var result = new Dictionary<long, ManagementGroup?>();
         var leasing = await ManagementGrouping.DepartmentGroupsAsync(dbContext, cancellationToken);
         foreach (var chunk in ticketIds.Distinct().Chunk(1000))
         {
             var ids = chunk;
-            var rows = await dbContext.Tickets.AsNoTracking().Where(t => ids.Contains(t.TicketId))
+            var rows = await dbContext.Tickets.AsNoTracking()
+                .Where(t => ids.Contains(t.TicketId) && (departmentId == null || t.CurrentDepartmentId == departmentId))
                 .Select(t => new { t.TicketId, t.CurrentDepartmentId }).ToListAsync(cancellationToken);
             foreach (var row in rows) result[row.TicketId] = ManagementGrouping.GroupOf(row.CurrentDepartmentId, leasing);
         }
@@ -86,10 +97,13 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
     public async Task<ManagementTicketsPage> GetTicketsAsync(
         ManagementTicketsQuery query, CancellationToken cancellationToken = default)
     {
-        var tickets = dbContext.Tickets.AsNoTracking();
-        if (query.Filtered)
+        var tickets = Scoped(new ManagementTicketScope(query.Filtered, query.Company, query.DepartmentId));
+        if (query.FilterSource)
         {
-            tickets = tickets.InGroup(dbContext, query.Company);
+            var channel = query.SourceChannelId;
+            tickets = channel is { } id
+                ? tickets.WithOriginatingChannel(dbContext, id)
+                : tickets.Where(t => !dbContext.TicketInteractions.Any(i => i.TicketId == t.TicketId && i.IsOriginatingInteraction));
         }
 
         var test = query.ReviewsAreTest;
@@ -98,10 +112,10 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             ManagementMetric.Open => tickets.Active(),
             ManagementMetric.SlaBreached => tickets.Active().Where(t => t.SlaState == SlaState.Breached),
             ManagementMetric.Closed => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc),
-            ManagementMetric.ClosedByHuman => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc)
-                .InClosureCategory(dbContext, TicketClosureCategory.ClosedByAgent, test),
-            ManagementMetric.ClosedByAi => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc)
-                .InClosureCategory(dbContext, TicketClosureCategory.ClosedByAi, test),
+            // Narrowed to the verified closing actor below.
+            ManagementMetric.ClosedByHuman or ManagementMetric.ClosedByAi => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc),
+            ManagementMetric.CreatedThenClosed => tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc
+                && t.TicketStatus == TicketStatus.Closed),
             // The Ticket Reviews KPIs: the very predicates the counts above use (and the operational Dashboard's), so a list is exactly the number it was opened from.
             ManagementMetric.Reviewed or ManagementMetric.ReviewScore => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc)
                 .InClosureCategory(dbContext, TicketClosureCategory.Reviewed, test),
@@ -109,6 +123,21 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
                 .InClosureCategory(dbContext, TicketClosureCategory.NotReviewed, test),
             _ => tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc)
         };
+
+        var actor = query.Metric switch
+        {
+            ManagementMetric.ClosedByHuman => ClosureActor.Human,
+            ManagementMetric.ClosedByAi => ClosureActor.Ai,
+            _ => query.ClosedBy
+        };
+        if (actor is not null || query.ClosedByEmployeeId is not null)
+        {
+            var closures = await ClosuresAsync(filtered.Where(t => t.TicketStatus == TicketStatus.Closed), cancellationToken);
+            var ids = closures
+                .Where(c => (actor is null || c.Actor == actor) && (query.ClosedByEmployeeId is null || c.EmployeeId == query.ClosedByEmployeeId))
+                .Select(c => c.TicketId).ToList();
+            filtered = filtered.Where(t => ids.Contains(t.TicketId));
+        }
 
         var withReview = query.Metric is ManagementMetric.Reviewed or ManagementMetric.ReviewScore;
         var leasing = await ManagementGrouping.DepartmentGroupsAsync(dbContext, cancellationToken);
@@ -170,11 +199,130 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
                 .ToDictionaryAsync(e => e.EmployeeId, e => e.DisplayName, cancellationToken);
         }
 
+        // Source, closing date and closing actor for the page only.
+        var pageIds = rows.Select(r => r.TicketId).ToList();
+        var sources = (await dbContext.TicketInteractions.AsNoTracking()
+                .Where(i => pageIds.Contains(i.TicketId) && i.IsOriginatingInteraction)
+                .Join(dbContext.Channels, i => i.ChannelId, c => c.ChannelId, (i, c) => new { i.TicketId, c.Name })
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => x.TicketId).ToDictionary(g => g.Key, g => g.First().Name);
+        var pageClosures = (await ClosuresAsync(
+                dbContext.Tickets.AsNoTracking().Where(t => pageIds.Contains(t.TicketId) && t.TicketStatus == TicketStatus.Closed), cancellationToken))
+            .ToDictionary(c => c.TicketId);
+        var closers = await EmployeeNamesAsync(pageClosures.Values.Select(c => c.EmployeeId), cancellationToken);
+
         return new ManagementTicketsPage(
-            rows.Select(r => new ManagementTicketRow(
-                r.TicketId, r.TicketNumber, ManagementGrouping.GroupOf(r.CurrentDepartmentId, leasing), r.DepartmentName, r.TicketStatus, r.SlaState, r.PriorityId, r.RequestSummary, r.CreatedAtUtc,
-                reviews.GetValueOrDefault(r.TicketId),
-                withReview && r.AgentId is { } agent ? agentNames.GetValueOrDefault(agent) : null)).ToList(),
+            rows.Select(r =>
+            {
+                var closure = pageClosures.GetValueOrDefault(r.TicketId);
+                return new ManagementTicketRow(
+                    r.TicketId, r.TicketNumber, ManagementGrouping.GroupOf(r.CurrentDepartmentId, leasing), r.DepartmentName, r.TicketStatus, r.SlaState,
+                    r.PriorityId, r.RequestSummary, r.CreatedAtUtc, reviews.GetValueOrDefault(r.TicketId),
+                    withReview && r.AgentId is { } agent ? agentNames.GetValueOrDefault(agent) : null,
+                    sources.GetValueOrDefault(r.TicketId, NotRecorded),
+                    closure?.ClosedAtUtc,
+                    closure is null ? null
+                        : closure.EmployeeId is { } closer ? closers.GetValueOrDefault(closer, UnknownEmployee) : closure.Actor.ToString(),
+                    closure?.Detail);
+            }).ToList(),
             totalCount, average);
+    }
+
+    public async Task<ManagementInsights> GetInsightsAsync(ManagementDashboardQuery query, CancellationToken cancellationToken = default)
+    {
+        var tickets = Scoped(query.Scope);
+        var created = tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc);
+
+        // One row per created ticket: the channel of its originating interaction, or null.
+        var bySource = await created
+            .Select(t => dbContext.TicketInteractions.Where(i => i.TicketId == t.TicketId && i.IsOriginatingInteraction)
+                .Select(i => (byte?)i.ChannelId).FirstOrDefault())
+            .ToListAsync(cancellationToken);
+        var counts = bySource.GroupBy(id => id ?? 0).ToDictionary(g => g.Key, g => g.Count());
+        var channels = await dbContext.Channels.AsNoTracking().OrderBy(c => c.DisplayOrder).ThenBy(c => c.Name)
+            .Select(c => new { c.ChannelId, c.Name, c.IsActive }).ToListAsync(cancellationToken);
+        // The configured catalogue: an active channel shows even at zero, a retired one only when it has tickets.
+        var sources = channels.Where(c => c.IsActive || counts.ContainsKey(c.ChannelId))
+            .Select(c => new ManagementSourceCountDto(c.ChannelId, c.Name, counts.GetValueOrDefault(c.ChannelId))).ToList();
+        if (counts.TryGetValue(0, out var unrecorded))
+        {
+            sources.Add(new ManagementSourceCountDto(null, NotRecorded, unrecorded));
+        }
+
+        var closures = await ClosuresAsync(tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc), cancellationToken);
+        var closedBy = Enum.GetValues<ClosureActor>()
+            .Select(actor => new ManagementClosedByDto(actor.ToString(), closures.Count(c => c.Actor == actor))).ToList();
+        var names = await EmployeeNamesAsync(closures.Select(c => c.EmployeeId), cancellationToken);
+        var employees = closures.Where(c => c.EmployeeId is not null).GroupBy(c => c.EmployeeId!.Value)
+            .Select(g => new ManagementEmployeeClosureDto(g.Key, names.GetValueOrDefault(g.Key, UnknownEmployee), g.Count()))
+            .OrderByDescending(e => e.Tickets).ThenBy(e => e.EmployeeName, StringComparer.OrdinalIgnoreCase).ToList();
+
+        var departments = await dbContext.Departments.AsNoTracking().Where(d => d.IsActive).OrderBy(d => d.Name)
+            .Select(d => new ManagementDepartmentOptionDto(d.DepartmentId, d.Name)).ToListAsync(cancellationToken);
+
+        return new ManagementInsights(sources, closedBy, employees, departments);
+    }
+
+    public const string NotRecorded = "Not recorded";
+    public const string UnknownEmployee = "Unknown employee";
+
+    private sealed record Closure(long TicketId, int DepartmentId, DateTime? ClosedAtUtc, ClosureActor Actor, Guid? EmployeeId, string Detail);
+
+    private IQueryable<Ticket> Scoped(ManagementTicketScope? scope)
+    {
+        var tickets = dbContext.Tickets.AsNoTracking();
+        if (scope is null) return tickets;
+        if (scope.Filtered) tickets = tickets.InGroup(dbContext, scope.Company);
+        if (scope.DepartmentId is { } department) tickets = tickets.Where(t => t.CurrentDepartmentId == department);
+        return tickets;
+    }
+
+    private async Task<Dictionary<Guid, string>> EmployeeNamesAsync(IEnumerable<Guid?> employeeIds, CancellationToken cancellationToken)
+    {
+        var ids = employeeIds.OfType<Guid>().Distinct().ToList();
+        return ids.Count == 0
+            ? []
+            : await dbContext.Employees.AsNoTracking().Where(e => ids.Contains(e.EmployeeId))
+                .ToDictionaryAsync(e => e.EmployeeId, e => e.DisplayName, cancellationToken);
+    }
+
+    /// <summary>One entry per Closed ticket of <paramref name="closed"/>: its latest closing audit entry, judged by <see cref="ClosureAttribution"/>.</summary>
+    private async Task<List<Closure>> ClosuresAsync(IQueryable<Ticket> closed, CancellationToken cancellationToken)
+    {
+        var tickets = await closed.Select(t => new { t.TicketId, t.CurrentDepartmentId }).ToListAsync(cancellationToken);
+        var actions = TicketClosureAuditActions.AllClosures.ToList();
+        var result = new List<Closure>(tickets.Count);
+        bool NonHuman(Guid id) => serviceIdentities?.IsAssignmentExcluded(id) == true;
+
+        foreach (var chunk in tickets.Chunk(1000))
+        {
+            var ids = chunk.Select(t => t.TicketId).ToList();
+            var keys = ids.Select(id => id.ToString(CultureInfo.InvariantCulture)).ToList();
+            var audits = (await dbContext.AuditEntries.AsNoTracking()
+                    .Where(a => a.EntityType == TicketClosureAuditActions.EntityType && a.EntityId != null && keys.Contains(a.EntityId)
+                        && actions.Contains(a.Action))
+                    .Select(a => new { a.AuditEntryId, a.EntityId, a.Action, a.ActorEmployeeId, a.AfterValue, a.OccurredAtUtc })
+                    .ToListAsync(cancellationToken))
+                .GroupBy(a => a.EntityId!).ToDictionary(g => g.Key, g => g.MaxBy(a => a.AuditEntryId)!);
+            var history = (await dbContext.TicketStatusHistoryEntries.AsNoTracking()
+                    .Where(h => ids.Contains(h.TicketId) && h.Dimension == TicketStatusDimension.TicketStatus
+                        && (h.NewValue == (byte)TicketStatus.Closed || h.OldValue == (byte)TicketStatus.Closed))
+                    .Select(h => new { h.TicketId, h.NewValue, h.OccurredAtUtc })
+                    .ToListAsync(cancellationToken))
+                .ToLookup(h => h.TicketId);
+
+            foreach (var ticket in chunk)
+            {
+                var audit = audits.GetValueOrDefault(ticket.TicketId.ToString(CultureInfo.InvariantCulture));
+                var own = history[ticket.TicketId].ToList();
+                var closedAt = own.Where(h => h.NewValue == (byte)TicketStatus.Closed).Max(h => (DateTime?)h.OccurredAtUtc);
+                var reopenedAt = own.Where(h => h.NewValue != (byte)TicketStatus.Closed).Max(h => (DateTime?)h.OccurredAtUtc);
+                var verdict = ClosureAttribution.Attribute(
+                    audit?.Action, audit?.ActorEmployeeId, audit?.AfterValue, audit?.OccurredAtUtc, reopenedAt, NonHuman);
+                result.Add(new Closure(ticket.TicketId, ticket.CurrentDepartmentId, closedAt, verdict.Actor, verdict.EmployeeId, verdict.Detail));
+            }
+        }
+
+        return result;
     }
 }

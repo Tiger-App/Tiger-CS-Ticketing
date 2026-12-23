@@ -287,7 +287,7 @@ public sealed class CampaignTrackingAppService(
     private static OutcomeSummaryDto Unread(CampaignSnapshot snapshot) =>
         Missing(Enum.TryParse<GenesysReadStatus>(snapshot.OutcomeSource.Status, out var status) ? StateOf(status) : MetricStates.Unavailable);
 
-    private static OutcomeSummaryDto Summarise(long total, long success, long failed, long unclassified)
+    internal static OutcomeSummaryDto Summarise(long total, long success, long failed, long unclassified)
     {
         // With attempts and not one recognised outcome, "0 succeeded, 0 failed" would be a claim nothing supports.
         if (total > 0 && success + failed == 0)

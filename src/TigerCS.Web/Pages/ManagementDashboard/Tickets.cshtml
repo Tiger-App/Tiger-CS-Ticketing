@@ -13,7 +13,7 @@
             <h1 class="page-title">@Model.Title</h1>
             @if (Model.Result is not null)
             {
-                <p class="page-subtitle">@Model.Result.TotalCount.ToString("N0", CultureInfo.InvariantCulture) tickets · @Model.Result.DateFrom.ToString("MMM d", CultureInfo.InvariantCulture) – @Model.Result.DateTo.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) (UAE time)</p>
+                <p class="page-subtitle">@Model.Result.TotalCount.ToString("N0", CultureInfo.InvariantCulture) tickets · @Model.Result.DateFrom.ToString("MMM d", CultureInfo.InvariantCulture) – @Model.Result.DateTo.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) (UAE time)@(Model.NarrowingLabel is { } narrowed ? " · " + narrowed : "")</p>
             }
         </div>
         <div class="page-header__actions"><a class="btn" href="@Model.BackHref">Management Dashboard</a></div>
@@ -53,7 +53,7 @@
                     }
                 </p>
             }
-            <div class="table-wrap">
+            <div class="table-scroll">
                 <table class="data-table mgmt-drill" id="mgmt-tickets">
                     <thead>
                         @if (Model.ShowsReviews)
@@ -62,7 +62,7 @@
                         }
                         else
                         {
-                            <tr><th>Ticket</th><th>Company</th><th>Department</th><th>Status</th><th>SLA</th><th>Priority</th><th>Request</th><th>Created (UAE)</th><th><span class="visually-hidden">Open</span></th></tr>
+                            <tr><th>Ticket</th><th>Company</th><th>Department</th><th>Source</th><th>Status</th><th>SLA</th><th>Priority</th><th>Request</th><th>Created (UAE)</th><th>Closed (UAE)</th><th>Closed by</th><th><span class="visually-hidden">Open</span></th></tr>
                         }
                     </thead>
                     <tbody>
@@ -109,11 +109,14 @@
                                 }
                                 else
                                 {
+                                    <td>@(t.Source ?? "—")</td>
                                     <td>@TicketDisplay.TicketStatusLabel(t.TicketStatus)</td>
                                     <td>@t.SlaState</td>
                                     <td>@TicketDisplay.PriorityLabel(t.PriorityId)</td>
                                     <td>@t.RequestSummary</td>
                                     <td>@TicketsModel.UaeStamp(t.CreatedAtUtc)</td>
+                                    <td>@(t.ClosedAtUtc is { } closedAt ? TicketsModel.UaeStamp(closedAt) : "—")</td>
+                                    <td title="@t.ClosedByDetail">@(t.ClosedBy ?? "—")@if (t.ClosedByDetail is not null) { <span class="mgmt-drill__meta">@t.ClosedByDetail</span> }</td>
                                 }
                                 <td class="mgmt-drill__open"><a class="btn btn-sm" href="/Tickets/@t.TicketId" aria-label="Open ticket @t.TicketNumber">Open</a></td>
                             </tr>

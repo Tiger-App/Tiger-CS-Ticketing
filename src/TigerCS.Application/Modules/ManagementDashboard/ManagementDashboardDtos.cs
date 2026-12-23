@@ -77,12 +77,17 @@ public enum ManagementMetric
     NotReviewed,
 
     /// <summary>The Reviewed tickets with each one's score and review details - the set the Average Review Score is the mean of.</summary>
-    ReviewScore
+    ReviewScore,
+
+    /// <summary>Tickets created in the date range that are Closed now - the numerator of the Closure Rate.</summary>
+    CreatedThenClosed
 }
 
 /// <param name="DateFrom">First UAE calendar day (inclusive). Defaults to the last 30 UAE days with <paramref name="DateTo"/>.</param>
 /// <param name="DateTo">Last UAE calendar day (inclusive).</param>
-public sealed record ManagementDashboardRequestDto(DateOnly? DateFrom = null, DateOnly? DateTo = null);
+/// <param name="Company">A company key or "Unclassified" to narrow every ticket figure, or null / "All".</param>
+/// <param name="DepartmentId">Narrows every ticket figure to tickets currently in this department.</param>
+public sealed record ManagementDashboardRequestDto(DateOnly? DateFrom = null, DateOnly? DateTo = null, string? Company = null, int? DepartmentId = null);
 
 /// <summary>One company's (or the overall) figures. Every figure is a count of distinct tickets; <see cref="SlaCompliancePercent"/> and <see cref="AverageReviewScore"/> are null when there is nothing to measure.</summary>
 public sealed record ManagementCompanyStatsDto(
@@ -99,7 +104,24 @@ public sealed record ManagementCompanyStatsDto(
     int SlaMet = 0,
     int SlaEvaluated = 0,
     int ReviewedTickets = 0,
-    int NotReviewedTickets = 0);
+    int NotReviewedTickets = 0,
+    int CreatedThenClosedTickets = 0)
+{
+    /// <summary>Of the tickets created in the period, the share that is Closed now; null when none was created.</summary>
+    public double? ClosureRatePercent => TotalTickets > 0
+        ? Math.Round(CreatedThenClosedTickets * 100d / TotalTickets, 1, MidpointRounding.AwayFromZero) : null;
+}
+
+/// <summary>Tickets created in the period by the channel they originally entered on. A null <c>ChannelId</c> means none was recorded.</summary>
+public sealed record ManagementSourceCountDto(byte? ChannelId, string Name, int Tickets);
+
+/// <summary>Tickets closed in the period by one kind of closing actor.</summary>
+public sealed record ManagementClosedByDto(string ClosedBy, int Tickets);
+
+/// <summary>Tickets closed in the period that this employee actually closed.</summary>
+public sealed record ManagementEmployeeClosureDto(Guid EmployeeId, string EmployeeName, int Tickets);
+
+public sealed record ManagementDepartmentOptionDto(int DepartmentId, string Name);
 
 /// <summary>
 /// The Management Dashboard. <see cref="Overall"/> is exactly the sum of the three <see cref="Companies"/> (Tiger Properties, Tasleeh, Leasing) and <see cref="Unclassified"/>
@@ -112,7 +134,11 @@ public sealed record ManagementDashboardDto(
     bool ReviewsAreTestMode,
     ManagementCompanyStatsDto Overall,
     IReadOnlyList<ManagementCompanyStatsDto> Companies,
-    ManagementCompanyStatsDto Unclassified);
+    ManagementCompanyStatsDto Unclassified,
+    IReadOnlyList<ManagementSourceCountDto>? Sources = null,
+    IReadOnlyList<ManagementClosedByDto>? ClosedBy = null,
+    IReadOnlyList<ManagementEmployeeClosureDto>? Employees = null,
+    IReadOnlyList<ManagementDepartmentOptionDto>? Departments = null);
 
 /// <param name="Company">A company key, "Unclassified", or null/"All" for every company.</param>
 /// <param name="Metric">One of <see cref="ManagementMetric"/>.</param>
@@ -120,13 +146,21 @@ public sealed record ManagementDashboardDto(
 /// <param name="DateTo">Last UAE calendar day (inclusive).</param>
 /// <param name="Page">1-based page.</param>
 /// <param name="PageSize">Rows per page (1-200, default 50).</param>
+/// <param name="DepartmentId">Only tickets currently in this department.</param>
+/// <param name="Source">Only tickets that originally entered on this channel id, or "none" for no recorded channel.</param>
+/// <param name="ClosedBy">Only Closed tickets whose closing actor is this <see cref="ClosureActor"/>.</param>
+/// <param name="EmployeeId">Only Closed tickets this employee actually closed.</param>
 public sealed record ManagementTicketsRequestDto(
     string? Company = null,
     string? Metric = null,
     DateOnly? DateFrom = null,
     DateOnly? DateTo = null,
     int Page = 1,
-    int PageSize = 50);
+    int PageSize = 50,
+    int? DepartmentId = null,
+    string? Source = null,
+    string? ClosedBy = null,
+    Guid? EmployeeId = null);
 
 public sealed record ManagementTicketRowDto(
     long TicketId,
@@ -139,7 +173,11 @@ public sealed record ManagementTicketRowDto(
     string RequestSummary,
     DateTime CreatedAtUtc,
     ManagementTicketReviewDto? Review = null,
-    string? AssignedAgentName = null);
+    string? AssignedAgentName = null,
+    string? Source = null,
+    DateTime? ClosedAtUtc = null,
+    string? ClosedBy = null,
+    string? ClosedByDetail = null);
 
 /// <summary>A ticket's current-cycle customer review, shown by the Reviewed and Average Review Score drill-downs.</summary>
 public sealed record ManagementTicketReviewDto(

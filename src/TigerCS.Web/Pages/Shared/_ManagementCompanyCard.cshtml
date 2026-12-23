@@ -69,4 +69,17 @@
     </div>
 
     @await Html.PartialAsync("_ManagementClosureRow", Model)
+
+    <p class="mgmt-rate">
+        <span>Closure Rate</span>
+        @if (s.ClosureRatePercent is null)
+        {
+            <strong class="mgmt-na" data-stat="closure-rate">@IndexModel.NotAvailable</strong>
+        }
+        else
+        {
+            <a data-stat="closure-rate" href="@Model.TicketsHref(key, ManagementMetric.CreatedThenClosed)">@IndexModel.Percent(s.ClosureRatePercent)</a>
+        }
+        <span class="text-secondary">@IndexModel.Count(s.CreatedThenClosedTickets) of @IndexModel.Count(s.TotalTickets) received are now closed</span>
+    </p>
 </article>
