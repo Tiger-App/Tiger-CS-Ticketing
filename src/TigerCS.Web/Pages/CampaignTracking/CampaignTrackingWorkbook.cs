@@ -14,7 +14,7 @@ namespace TigerCS.Web.Pages.CampaignTracking;
 public static class CampaignTrackingWorkbook
 {
     public static readonly IReadOnlyList<string> Headers =
-        ["Company", "Campaign Name", "Channel", "Status", "Total Attempts", "Success", "Failed", "Success Rate"];
+        ["Company", "Campaign Name", "Channel", "Status", "Sending Date", "Total Attempts", "Success", "Failed", "Pending / Unknown", "Success Rate"];
 
     public static readonly IReadOnlyList<string> DetailHeaders =
         ["Company", "Campaign Name", "Channel", "Emirate", "Department", "Genesys Campaign ID", "Answering machine", "Busy", "No answer",
@@ -26,11 +26,11 @@ public static class CampaignTrackingWorkbook
 
     public static byte[] Write(CampaignTrackingReportDto report)
     {
-        static object[] Outcome(OutcomeSummaryDto o) => [Cell(o.Total), Cell(o.Success), Cell(o.Failed), IndexModel.Rate(o)];
+        static object[] Outcome(OutcomeSummaryDto o) => [Cell(o.Total), Cell(o.Success), Cell(o.Failed), Cell(IndexModel.Open(o)), IndexModel.Rate(o)];
 
         var rows = new List<object[]> { Headers.Cast<object>().ToArray() };
-        rows.AddRange(report.Rows.Select(r => (object[])[r.Company, r.CampaignName, r.Channel, IndexModel.StatusText(r.Status), .. Outcome(r.Outcome)]));
-        rows.AddRange(report.Totals.Select(t => (object[])[$"Total {t.Channel}", $"{t.Campaigns} campaign(s)", t.Channel, "", .. Outcome(t.Outcome)]));
+        rows.AddRange(report.Rows.Select(r => (object[])[r.Company, r.CampaignName, r.Channel, IndexModel.StatusText(r.Status), IndexModel.SentAt(r.LastSentUtc), .. Outcome(r.Outcome)]));
+        rows.AddRange(report.Totals.Select(t => (object[])[$"Total {t.Channel}", $"{t.Campaigns} campaign(s)", t.Channel, "", "", .. Outcome(t.Outcome)]));
 
         var details = new List<object[]> { DetailHeaders.Cast<object>().ToArray() };
         details.AddRange(report.Rows.Select(r =>
@@ -71,7 +71,7 @@ public static class CampaignTrackingWorkbook
                 """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/></Relationships>""");
             ReceivablesWorkbook.Add(zip, "xl/styles.xml",
                 """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>""");
-            ReceivablesWorkbook.Add(zip, "xl/worksheets/sheet1.xml", Sheet(rows, [22, 44, 14, 16, 16, 13, 13, 14]));
+            ReceivablesWorkbook.Add(zip, "xl/worksheets/sheet1.xml", Sheet(rows, [22, 44, 14, 16, 20, 16, 13, 13, 18, 14]));
             ReceivablesWorkbook.Add(zip, "xl/worksheets/sheet2.xml", Sheet(summary, [34, 60]));
             ReceivablesWorkbook.Add(zip, "xl/worksheets/sheet3.xml", Sheet(details, [22, 44, 12, 14, 20, 40, 18, 10, 12, 18, 16, 18, 16, 10, 22, 10, 18, 18]));
         }

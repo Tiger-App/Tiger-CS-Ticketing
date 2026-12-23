@@ -35,6 +35,14 @@
   {
    "key": "to",
    "value": "2026-11-30T20:00:00.000Z"
+  },
+  {
+   "key": "voiceCampaignId",
+   "value": "5855c331-de3d-4cf5-9d38-21d820e2ac3a"
+  },
+  {
+   "key": "responseSetId",
+   "value": ""
   }
  ],
  "item": [
@@ -153,12 +161,17 @@
        "    const sessions = (c.participants || []).flatMap(p => p.sessions || []);",
        "    const mine = sessions.find(s => wanted.includes(s.outboundCampaignId));",
        "    if (!mine) return;",
-       "    const t = out[mine.outboundCampaignId] = out[mine.outboundCampaignId] || { media: mine.mediaType, conversations: 0, notEnded: 0, wrapUpCode: {}, dispositionName: {}, deliveryStatus: {} };",
+       "    const t = out[mine.outboundCampaignId] = out[mine.outboundCampaignId] || { media: mine.mediaType, conversations: 0, notEnded: 0, wrapUpCode: {}, dispositionName: {}, dispositionAnalyzer: {}, deliveryStatus: {}, combined: {} };",
        "    t.conversations++;",
        "    if (!c.conversationEnd) t.notEnded++;",
        "    const codes = sessions.flatMap(s => s.segments || []).filter(s => s.wrapUpCode).sort((a, b) => Date.parse(a.segmentStart) - Date.parse(b.segmentStart));",
-       "    add(t.wrapUpCode, codes.length ? codes[codes.length - 1].wrapUpCode : null);",
-       "    add(t.dispositionName, sessions.filter(s => s.outboundCampaignId).map(s => s.dispositionName).filter(Boolean).pop());",
+       "    const code = codes.length ? codes[codes.length - 1].wrapUpCode : null;",
+       "    const name = sessions.map(s => s.dispositionName).filter(Boolean).pop();",
+       "    const analyzer = sessions.map(s => s.dispositionAnalyzer).filter(Boolean).pop();",
+       "    add(t.wrapUpCode, code);",
+       "    add(t.dispositionAnalyzer, analyzer);",
+       "    add(t.combined, [code || '(none)', name || '(none)', analyzer || '(none)'].join(' | '));",
+       "    add(t.dispositionName, name);",
        "    add(t.deliveryStatus, sessions.map(s => s.deliveryStatus).filter(Boolean).pop());",
        "}",
        "",
@@ -180,6 +193,53 @@
      }
     }
    ]
+  },
+  {
+   "name": "3. Voice campaign: which call analysis set it uses",
+   "request": {
+    "method": "GET",
+    "header": [],
+    "url": "{{apiUrl}}/api/v2/outbound/campaigns/{{voiceCampaignId}}",
+    "description": "outbound:campaign:view",
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token}}"
+      }
+     ]
+    }
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "const set = pm.response.json().callAnalysisResponseSet; if (set) { pm.collectionVariables.set('responseSetId', set.id); console.log('Response set: ' + set.name); }"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "4. That set: what happens for a person and for a machine",
+   "request": {
+    "method": "GET",
+    "header": [],
+    "url": "{{apiUrl}}/api/v2/outbound/callanalysisresponsesets/{{responseSetId}}",
+    "description": "outbound:responseSet:view. Read responses: the reactionType for callable.person and callable.machine.",
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token}}"
+      }
+     ]
+    }
+   }
   }
  ]
 }

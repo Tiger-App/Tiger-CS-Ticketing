@@ -16,9 +16,11 @@ public sealed record CampaignViewer(Guid EmployeeId, IReadOnlyCollection<string>
     public bool SeesAllCompanies => Roles.Any(r => CrossCompanyRoles.Contains(r, StringComparer.Ordinal));
 }
 
-public enum CampaignReportOutcome { Success, InvalidRequest, SnapshotExpired }
+public enum CampaignReportOutcome { Success, InvalidRequest, SnapshotExpired, NotFound }
 
 public sealed record CampaignReportResult(CampaignReportOutcome Outcome, CampaignTrackingReportDto? Report = null, string? Error = null);
+
+public sealed record CampaignConversationsResult(CampaignReportOutcome Outcome, CampaignConversationsDto? Page = null, string? Error = null);
 
 /// <summary>The read-only Campaign Tracking report: Genesys figures for a UAE date range, joined to the company mapping and limited to the viewer's companies.</summary>
 public sealed class CampaignTrackingAppService(
@@ -31,6 +33,69 @@ public sealed class CampaignTrackingAppService(
     /// <summary>The metrics verified against this organization.</summary>
     public static readonly IReadOnlyList<string> ActivityMetrics = ["nOutbound", "nOutboundAttempted", "nOutboundConnected"];
     private const string Attempted = "nOutboundAttempted", Connected = "nOutboundConnected";
+    public const int ConversationPageSize = 50;
+
+    /// <summary>
+    /// The records behind a campaign's numbers, under the same company isolation and date range as the report. It reuses the report's read
+    /// (<paramref name="snapshotId"/>) so the count matches the number clicked; if that read is gone, Genesys is read again.
+    /// </summary>
+    public async Task<CampaignConversationsResult> GetConversationsAsync(int campaignId, DateOnly? from, DateOnly? to, string? outcome, int page,
+        Guid? snapshotId, CampaignViewer viewer, CancellationToken cancellationToken)
+    {
+        var filter = string.IsNullOrWhiteSpace(outcome) ? "all" : outcome.Trim().ToLowerInvariant();
+        if (!CampaignOutcomeClassifier.Filters.Contains(filter))
+            return new(CampaignReportOutcome.InvalidRequest, Error: $"Outcome must be one of: {string.Join(", ", CampaignOutcomeClassifier.Filters)}.");
+
+        var request = new CampaignTrackingRequestDto(from, to, CampaignId: campaignId, SnapshotId: snapshotId);
+        var result = await GetReportAsync(request, viewer, cancellationToken);
+        if (result.Outcome == CampaignReportOutcome.SnapshotExpired) result = await GetReportAsync(request with { SnapshotId = null }, viewer, cancellationToken);
+        if (result.Report is not { } report) return new(result.Outcome, Error: result.Error);
+        // Not among the viewer's rows: unknown and not-yours answer the same.
+        if (report.Rows.SingleOrDefault(r => r.CampaignId == campaignId) is not { } row || cache.Find(report.SnapshotId) is not { } snapshot)
+            return new(CampaignReportOutcome.NotFound, Error: "No such campaign.");
+
+        var matches = row.Breakdown is null ? [] : snapshot.Conversations
+            .Where(c => string.Equals(c.CampaignId, row.GenesysCampaignId, StringComparison.OrdinalIgnoreCase) && CampaignOutcomeClassifier.Matches(filter, c))
+            .OrderByDescending(c => c.StartUtc).ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
+        var number = Math.Clamp(page, 1, Math.Max(1, (matches.Count + ConversationPageSize - 1) / ConversationPageSize));
+        var shown = matches.Skip((number - 1) * ConversationPageSize).Take(ConversationPageSize).ToList();
+
+        var (contacts, note) = await ContactsAsync(shown, cancellationToken);
+        var records = shown.Select(c =>
+        {
+            var contact = c.ContactId is null ? null : contacts.GetValueOrDefault(c.ContactId);
+            var voice = c.MediaType == "voice";
+            var address = c.Address;
+            return new CampaignConversationDto(c.Id, c.StartUtc, contact?.Name,
+                contact?.Phone ?? (address?.Contains('@') == false ? address : null),
+                contact?.Email ?? (address?.Contains('@') == true ? address : null),
+                CampaignOutcomeClassifier.Label(CampaignOutcomeClassifier.Classify(c), c.MediaType), c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : null,
+                voice ? c.Disposition : null, voice ? null : c.DeliveryStatus, c.Error, voice ? c.DurationSeconds : null);
+        }).ToList();
+        var reasons = matches.GroupBy(c => (Outcome: CampaignOutcomeClassifier.Label(CampaignOutcomeClassifier.Classify(c), c.MediaType),
+                Code: c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : null, Analysis: c.MediaType == "voice" ? c.Disposition : null,
+                Delivery: c.MediaType == "voice" ? null : c.DeliveryStatus))
+            .Select(g => new CampaignReasonDto(g.Key.Outcome, g.Key.Code, g.Key.Analysis, g.Key.Delivery, g.Count()))
+            .OrderByDescending(r => r.Count).ToList();
+
+        return new(CampaignReportOutcome.Success, new(campaignId, row.CampaignName, row.Company, row.Channel, filter, report.From, report.To,
+            report.SnapshotId, report.FetchedAtUtc, row.Breakdown is not null, note, matches.Count, number, ConversationPageSize, reasons, records));
+    }
+
+    private async Task<(Dictionary<string, GenesysContact> Contacts, string? Note)> ContactsAsync(List<GenesysConversation> shown,
+        CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<string, GenesysContact>(StringComparer.OrdinalIgnoreCase);
+        string? note = null;
+        foreach (var list in shown.Where(c => c.ContactId is not null && c.ContactListId is not null).GroupBy(c => c.ContactListId!))
+        {
+            var answer = await genesys.GetContactsAsync(list.Key, list.Select(c => c.ContactId!).Distinct().ToList(), cancellationToken);
+            if (!answer.IsOk) { note = answer.Detail; continue; }
+            foreach (var contact in answer.Items) found[contact.Id] = contact;
+        }
+
+        return (found, note);
+    }
 
     public async Task<CampaignReportResult> GetReportAsync(CampaignTrackingRequestDto request, CampaignViewer viewer, CancellationToken cancellationToken)
     {
@@ -98,7 +163,7 @@ public sealed class CampaignTrackingAppService(
             var snapshot = new CampaignSnapshot(Guid.NewGuid(), fromUtc, toUtc, now,
                 Source("Voice campaigns", voice.Status, voice.Detail), Source("Messaging campaigns", messaging.Status, messaging.Detail),
                 activity, Source("Campaign outcomes", conversations.Status, conversations.Detail),
-                conversations.IsOk ? CampaignOutcomeClassifier.Count(conversations.Items) : null);
+                conversations.IsOk ? CampaignOutcomeClassifier.Count(conversations.Items) : null, conversations.Items);
             cache.Store(snapshot);
             return snapshot;
         }
@@ -127,6 +192,7 @@ public sealed class CampaignTrackingAppService(
         var companyNames = companies.ToDictionary(c => c.CampaignCompanyId, c => c.Name);
         var departmentNames = departments.ToDictionary(d => d.DepartmentId, d => d.Name);
         var activity = snapshot.Activity.Items.ToLookup(r => r.CampaignId, StringComparer.OrdinalIgnoreCase);
+        var executions = CampaignOutcomeClassifier.Executions(snapshot.Conversations);
 
         var rows = visible
             .Where(c => channel is null || c.Channel == channel)
@@ -139,7 +205,8 @@ public sealed class CampaignTrackingAppService(
                 || activity[c.GenesysCampaignId].Any(r => r.Value > 0 && r.MediaType == MediaOf(c.Channel)))
             .Select(c => Row(c, snapshot, activity[c.GenesysCampaignId],
                 c.CampaignCompanyId is { } company ? companyNames.GetValueOrDefault(company, UnassignedLabel) : UnassignedLabel,
-                c.DepartmentId is { } department ? departmentNames.GetValueOrDefault(department) : null))
+                c.DepartmentId is { } department ? departmentNames.GetValueOrDefault(department) : null,
+                executions.GetValueOrDefault(c.GenesysCampaignId)))
             .OrderBy(r => r.CompanyId is null).ThenBy(r => r.Company, StringComparer.OrdinalIgnoreCase)
             .ThenBy(r => r.Channel, StringComparer.Ordinal).ThenBy(r => r.CampaignName, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -188,7 +255,8 @@ public sealed class CampaignTrackingAppService(
     private static string StateOf(GenesysReadStatus status) =>
         status == GenesysReadStatus.PermissionDenied ? MetricStates.PermissionDenied : MetricStates.Unavailable;
 
-    private static CampaignRowDto Row(GenesysCampaign c, CampaignSnapshot snapshot, IEnumerable<GenesysMetricRow> activity, string company, string? department)
+    private static CampaignRowDto Row(GenesysCampaign c, CampaignSnapshot snapshot, IEnumerable<GenesysMetricRow> activity, string company, string? department,
+        List<CampaignExecutionDto>? executions)
     {
         var media = MediaOf(c.Channel);
         var mine = activity.Where(r => r.MediaType == media).ToList();
@@ -209,7 +277,8 @@ public sealed class CampaignTrackingAppService(
             // The last status Genesys reported; a campaign it no longer lists has no current one.
             c.IsMissingFromGenesys ? null : c.Status, c.IsMissingFromGenesys,
             unmatched ? Missing(MetricStates.NotDetermined) : counts is null ? Unread(snapshot) : Summarise(counts.Total, counts.Success, counts.Failed, counts.Pending + counts.Unknown),
-            counts, Activity(Attempted), Activity(Connected));
+            counts, Activity(Attempted), Activity(Connected),
+            counts is null ? null : executions?.Max(e => e.LastUtc), counts is null ? null : executions ?? []);
     }
 
     private static OutcomeSummaryDto Missing(string state) =>
@@ -226,6 +295,10 @@ public sealed class CampaignTrackingAppService(
             var unknown = MetricCellDto.Missing(MetricStates.NotDetermined);
             return new(MetricCellDto.Of(total), unknown, unknown, null, (int)unclassified);
         }
+
+        // No recorded success while some attempts are unclassified: any of those may have succeeded, so "0" is not known.
+        if (success == 0 && unclassified > 0)
+            return new(MetricCellDto.Of(total), MetricCellDto.Missing(MetricStates.NotDetermined), MetricCellDto.Of(failed), null, (int)unclassified);
 
         return new(MetricCellDto.Of(total), MetricCellDto.Of(success), MetricCellDto.Of(failed),
             total == 0 ? null : Math.Round(success * 100m / total, 1), (int)unclassified);

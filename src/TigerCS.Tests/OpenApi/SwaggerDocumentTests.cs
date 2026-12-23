@@ -168,6 +168,7 @@ public class SwaggerDocumentTests(SwaggerDocumentFixture fixture) : IClassFixtur
         "GET /api/dashboard/customers-by-location",
         "GET /api/customers/unknown-breakdown",
         "GET /api/campaign-tracking",
+        "GET /api/campaign-tracking/{campaignId}/conversations",
         "GET /api/campaign-tracking/company-access",
         "POST /api/campaign-tracking/company-access",
         "DELETE /api/campaign-tracking/company-access/{employeeId}/{companyId}",

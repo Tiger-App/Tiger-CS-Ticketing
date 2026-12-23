@@ -1,0 +1,120 @@
+@page
+@using System.Globalization
+@model TigerCS.Web.Pages.CampaignTracking.DetailsModel
+@{
+    ViewData["Title"] = "Campaign records";
+    ViewData["ActiveNav"] = "campaigntracking";
+    Layout = "_Layout";
+}
+
+<link rel="stylesheet" href="~/css/campaign-tracking.css" asp-append-version="true" />
+
+<div class="page">
+    @if (Model.Records is not { } r)
+    {
+        <div class="panel"><div class="empty-state"><p class="empty-state__title">These records could not be shown.</p><p>@Model.Error</p></div></div>
+        <p><a href="/CampaignTracking">Back to Campaign Tracking</a></p>
+    }
+    else
+    {
+        var voice = r.Channel == "Voice";
+        var pages = Math.Max(1, (r.Total + r.PageSize - 1) / r.PageSize);
+        <div class="page-header">
+            <div>
+                <h1>@r.CampaignName · @DetailsModel.Title(r.Filter)</h1>
+                <p class="ct-note">@r.Company · @r.Channel · @r.From.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) – @r.To.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) (UAE) · Genesys read @IndexModel.SentAt(r.FetchedAtUtc)</p>
+            </div>
+            <a class="btn btn-ghost" href="/CampaignTracking?from=@r.From.ToString("yyyy-MM-dd")&to=@r.To.ToString("yyyy-MM-dd")">Back to report</a>
+        </div>
+
+        <nav class="ct-chips" aria-label="Outcome">
+            @foreach (var (filter, label) in voice ? DetailsModel.VoiceFilters : DetailsModel.MessageFilters)
+            {
+                <a class="btn btn-sm @(filter == r.Filter ? "btn-primary" : "btn-ghost")" href="@Model.Href(filter)">@label</a>
+            }
+        </nav>
+
+        @if (!r.Available)
+        {
+            <div class="panel"><div class="empty-state"><p class="empty-state__title">Not available.</p><p>The conversations of this campaign could not be read from Genesys, so it is not known which records there are.</p></div></div>
+        }
+        else if (r.Total == 0)
+        {
+            <div class="panel"><div class="empty-state"><p class="empty-state__title">No records.</p></div></div>
+        }
+        else
+        {
+            @if (r.ContactNote is not null)
+            {
+                <p class="ct-note">Customer names could not be read: @r.ContactNote</p>
+            }
+            <div class="panel">
+                <div class="table-scroll">
+                    <table class="data-table ct-breakdown">
+                        <thead><tr><th scope="col">Outcome</th><th scope="col">Wrap-up code</th><th scope="col">@(voice ? "Call analysis" : "Delivery status")</th><th scope="col" class="cell-num">Records</th></tr></thead>
+                        <tbody>
+                            @foreach (var reason in r.Reasons)
+                            {
+                                <tr><td>@reason.Outcome</td><td>@(reason.WrapUpCode ?? "(none)")</td><td>@((voice ? reason.CallAnalysis : reason.DeliveryStatus) ?? "(none)")</td><td class="cell-num">@reason.Count</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="table-scroll">
+                    <table class="data-table ct-records">
+                        <thead>
+                            <tr>
+                                <th scope="col">Customer</th>
+                                <th scope="col">Phone / Email</th>
+                                <th scope="col">Sent (UAE)</th>
+                                <th scope="col">Outcome</th>
+                                <th scope="col">Reason / Wrap-up</th>
+                                @if (voice)
+                                {
+                                    <th scope="col" class="cell-num">Duration</th>
+                                }
+                                <th scope="col">Conversation ID</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var record in r.Records)
+                            {
+                                <tr>
+                                    <td>@(record.CustomerName ?? "Not available")</td>
+                                    <td>@((voice ? record.Phone ?? record.Email : r.Channel == "Email" ? record.Email ?? record.Phone : record.Phone ?? record.Email) ?? "Not available")</td>
+                                    <td class="ct-nowrap">@IndexModel.SentAt(record.StartUtc)</td>
+                                    <td>@record.Outcome</td>
+                                    <td>
+                                        @(record.WrapUpCode ?? "(no wrap-up code)")
+                                        @if ((record.Error ?? record.CallAnalysis ?? record.DeliveryStatus) is { } detail)
+                                        {
+                                            <span class="ct-sub">@detail</span>
+                                        }
+                                    </td>
+                                    @if (voice)
+                                    {
+                                        <td class="cell-num">@DetailsModel.Duration(record.DurationSeconds)</td>
+                                    }
+                                    <td class="ct-id">@record.ConversationId</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <p class="ct-note">
+                @r.Total.ToString("N0", CultureInfo.InvariantCulture) record(s) · page @r.Page of @pages
+                @if (r.Page > 1)
+                {
+                    <a href="@Model.Href(r.Filter, r.Page - 1)">Previous</a>
+                }
+                @if (r.Page < pages)
+                {
+                    <a href="@Model.Href(r.Filter, r.Page + 1)">Next</a>
+                }
+            </p>
+        }
+    }
+</div>

@@ -25,6 +25,18 @@ public sealed class CampaignTrackingApiClient(HttpClient httpClient, ILogger<Cam
         return GetAsync<CampaignTrackingReportDto>($"{Root}?{query}", cancellationToken);
     }
 
+    public Task<ApiResult<CampaignConversationsDto>> GetConversationsAsync(int campaignId, DateOnly? from, DateOnly? to, string? outcome, int page,
+        Guid? snapshotId, CancellationToken cancellationToken)
+    {
+        var query = HttpUtility.ParseQueryString(string.Empty);
+        if (from is { } f) query["from"] = f.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (to is { } t) query["to"] = t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (!string.IsNullOrWhiteSpace(outcome)) query["outcome"] = outcome;
+        if (page > 1) query["page"] = page.ToString(CultureInfo.InvariantCulture);
+        if (snapshotId is { } snapshot) query["snapshotId"] = snapshot.ToString();
+        return GetAsync<CampaignConversationsDto>($"{Root}/{campaignId.ToString(CultureInfo.InvariantCulture)}/conversations?{query}", cancellationToken);
+    }
+
     public Task<ApiResult<CampaignMappingPageDto>> GetMappingsAsync(bool discover, CancellationToken cancellationToken) =>
         GetAsync<CampaignMappingPageDto>($"{Root}/mappings?discover={(discover ? "true" : "false")}", cancellationToken);
 

@@ -19,6 +19,7 @@ every outcome count are made up, not organization data. See also
 | E-mail / WhatsApp campaigns | `GET /api/v2/outbound/messagingcampaigns?pageSize=100&pageNumber=n` | any of `outbound:messagingCampaign:view`, `outbound:emailCampaign:view`, `outbound:whatsAppCampaign:view` |
 | Genesys campaign metrics | `POST /api/v2/analytics/conversations/aggregates/query` (a read), grouped by `outboundCampaignId`, `mediaType` | `analytics:conversationAggregate:view` |
 | Outcomes | `POST /api/v2/analytics/conversations/details/query` (a read), conversations with an `outboundCampaignId`, 7-day windows, 100 per page | `analytics:conversationDetail:view` |
+| Customer names on the details page | `POST /api/v2/outbound/contactlists/{id}/contacts/bulk` (a read), only for the records on screen | `outbound:contact:view` |
 
 Nothing else is called. Use a client whose role has view permissions only. A WhatsApp campaign is recognised by `whatsAppConfig` on the messaging campaign,
 so WhatsApp campaigns appear without code changes once they exist and the client holds `outbound:whatsAppCampaign:view`. SMS campaigns are not reported.
@@ -47,7 +48,13 @@ How a conversation is classified, in order:
    `-NUMBER_COULD_NOT_BE_DIALED`, `-NO-ACTIVE-EDGES`, `-INVALID-PHONE-NUMBER` technical. Otherwise the last part of the call analysis `dispositionName`
    (`person`, `machine`, `busy`, `noanswer`, `fax`, `sit`).
 2. **Message wrap-up code**: `OUTBOUND-MESSAGE-SENT` success; `-FAILED`, invalid address or number, blank or too long failed. Otherwise `deliveryStatus`.
+   The analyzer `speech.person` also counts as a person when there is no readable `dispositionName`.
 3. Anything else is **pending** (not ended) or **no recognised outcome**. It counts in Total Attempts but never as Success or Failed; the rate is marked `*`.
+
+When no success is recorded but some attempts are unclassified, Success shows *Not determined*, not 0: any of them may have succeeded.
+
+**Agentless voice campaigns:** `ININ-OUTBOUND-TRANSFERRED-TO-FLOW` says the call was handed to a flow, not who answered. It is counted only with a call
+analysis result; without one it stays unknown. Postman requests 3 and 4 show what the campaign's response set transfers to a flow.
 
 If a campaign has attempts and none is recognised, Success and Failed show *Not determined*; so do all its outcomes if Genesys's totals report
 activity and no conversation comes back. If any page of the conversations cannot be read, every outcome
@@ -56,9 +63,19 @@ shows *No permission* or *Unavailable*: partial counts are never shown. A zero m
 *Genesys attempted / connected* in the breakdown are `nOutboundAttempted` / `nOutboundConnected`, kept for comparison. `nOutboundConnected` is not used as
 success: an answered machine also connects.
 
+## Sending dates and records
+
+- **Sending Date** is the start of the campaign's latest conversation in the selected period, in UAE time. A campaign with none shows `—`. It never comes
+  from the campaign's creation or modification date. The campaign's breakdown lists each day it sent, with counts.
+- Each of Total Attempts, Success, Failed and Pending / Unknown opens `/CampaignTracking/Details`: 50 records a page, filterable by reason, with a
+  summary of the recorded codes. `GET /api/campaign-tracking/{campaignId}/conversations` serves it, under the report's company isolation.
+- Name, phone and e-mail come from the dialer's contact list. If a contact was removed from the list, or `outbound:contact:view` is missing, the
+  record still appears, with the dialled number or address where the conversation has one.
+- Anyone who may view a campaign may see its customers' details. They are held in the Api's memory for up to 30 minutes, never stored or logged.
+
 ## Checking the figures with Postman
 
-Import `TigerCS-Campaign-Outcomes.postman_collection.json`, set `clientId` and `clientSecret` (keep them in Postman; do not commit them), then run 0, 1, 2.
+Import `TigerCS-Campaign-Outcomes.postman_collection.json`, set `clientId` and `clientSecret` (keep them in Postman; do not commit them), then run 0, 1, 2 (and 3, 4 for the voice response set).
 It is filtered to the first 11 campaign ids and UAE November 2026. Request 2 prints, per campaign, how many conversations carried each wrap-up code, call
 analysis result and delivery status; compare with the page's breakdown.
 

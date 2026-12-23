@@ -80,6 +80,9 @@ internal sealed class FakeGenesys : HttpMessageHandler
             { id = c.Id, name = c.Name, campaignStatus = "on", division = new { name = "Tiger_Properties" }, emailConfig = new { } });
         if (path == "/api/v2/analytics/conversations/aggregates/query") return Aggregates(body);
         if (path == "/api/v2/analytics/conversations/details/query") return Details(body);
+        if (path == "/api/v2/outbound/contactlists/list-1/contacts/bulk")
+            return Json(JsonSerializer.Deserialize<string[]>(body)!.Select(id => new
+                { id, data = new Dictionary<string, string> { ["CustomerName"] = $"Customer {id}", ["Phone"] = $"+97150{id}", ["Email Address"] = $"{id}@example.test", ["TowerName"] = "Tower" } }));
         return new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
@@ -104,12 +107,14 @@ internal sealed class FakeGenesys : HttpMessageHandler
                 {
                     new
                     {
+                        purpose = "customer",
                         sessions = new[]
                         {
                             new
                             {
                                 outboundCampaignId = c.CampaignId, mediaType = c.Media, dispositionName = c.Disposition, deliveryStatus = c.Delivery,
-                                segments = new[] { new { segmentStart = c.StartUtc.ToString("O"), wrapUpCode = c.WrapUp } }
+                                outboundContactId = c.Id, outboundContactListId = "list-1", dnis = c.Media == "voice" ? "tel:+971500000000" : null,
+                                segments = new[] { new { segmentStart = c.StartUtc.ToString("O"), segmentEnd = c.StartUtc.AddSeconds(65).ToString("O"), segmentType = "interact", wrapUpCode = c.WrapUp } }
                             }
                         }
                     }

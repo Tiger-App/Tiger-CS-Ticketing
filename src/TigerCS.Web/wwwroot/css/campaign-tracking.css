@@ -21,3 +21,7 @@
 .ct-detail { margin-bottom: 16px; }
 .ct-detail__body { padding: 12px 16px 16px; }
 .ct-breakdown { margin-bottom: 12px; }
+.ct-nowrap { white-space: nowrap; }
+.ct-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.ct-sub { display: block; font-size: 12px; opacity: .7; }
+.ct-id { font-family: monospace; font-size: 12px; }

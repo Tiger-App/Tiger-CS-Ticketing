@@ -50,7 +50,27 @@ public sealed record OutcomeSummaryDto(MetricCellDto Total, MetricCellDto Succes
 /// <summary><c>Breakdown</c> is null when the conversations could not be read. <c>Attempted</c> and <c>Connected</c> are Genesys's own campaign metrics.</summary>
 public sealed record CampaignRowDto(
     int CampaignId, string GenesysCampaignId, int? CompanyId, string Company, string? Emirate, string? Department, string CampaignName, string Channel,
-    string? Status, bool MissingFromGenesys, OutcomeSummaryDto Outcome, CampaignOutcomeCounts? Breakdown, MetricCellDto Attempted, MetricCellDto Connected);
+    string? Status, bool MissingFromGenesys, OutcomeSummaryDto Outcome, CampaignOutcomeCounts? Breakdown, MetricCellDto Attempted, MetricCellDto Connected,
+    DateTime? LastSentUtc = null, IReadOnlyList<CampaignExecutionDto>? Executions = null);
+
+/// <summary>One UAE day on which a campaign had conversations. <c>FirstUtc</c> and <c>LastUtc</c> are conversation start times Genesys recorded.</summary>
+public sealed record CampaignExecutionDto(DateOnly Date, DateTime FirstUtc, DateTime LastUtc, int Attempts, int Success, int Failed, int Unclassified);
+
+public sealed record CampaignConversationDto(
+    string ConversationId, DateTime StartUtc, string? CustomerName, string? Phone, string? Email, string Outcome, string? WrapUpCode,
+    string? CallAnalysis, string? DeliveryStatus, string? Error, int? DurationSeconds);
+
+/// <summary>How many of the listed records carry one combination of recorded values.</summary>
+public sealed record CampaignReasonDto(string Outcome, string? WrapUpCode, string? CallAnalysis, string? DeliveryStatus, int Count);
+
+/// <summary>
+/// The records behind one number of the report. <c>Available</c> is false when the conversations could not be read: the list is then empty
+/// because it is unknown, not because there are none. <c>ContactNote</c> says why names are missing, when they are.
+/// </summary>
+public sealed record CampaignConversationsDto(
+    int CampaignId, string CampaignName, string Company, string Channel, string Filter, DateOnly From, DateOnly To, Guid SnapshotId,
+    DateTime FetchedAtUtc, bool Available, string? ContactNote, int Total, int Page, int PageSize,
+    IReadOnlyList<CampaignReasonDto> Reasons, IReadOnlyList<CampaignConversationDto> Records);
 
 /// <summary>Totals are per channel: a person answering a call and a sent message are different things and are never added together.</summary>
 public sealed record ChannelTotalDto(string Channel, int Campaigns, OutcomeSummaryDto Outcome);
