@@ -4,59 +4,10 @@
 @{
     var panel = Model;
     var data = panel.Data;
-    var filter = panel.Filter;
     var warnIcon = "M12 9v4M12 17h.01M10.3 3.9 2.5 18a1.6 1.6 0 0 0 1.4 2.4h16.2a1.6 1.6 0 0 0 1.4-2.4L13.7 3.9a1.6 1.6 0 0 0-2.8 0Z";
-    var openIcon = "M14 4h6v6M20 4 10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5";
-    var showFilters = panel.State is MessagesPanelState.Loaded or MessagesPanelState.InvalidFilter;
-    IReadOnlyList<string> Offer(IReadOnlyList<string>? fromCrm, string? selected) =>
-        (fromCrm ?? []).Concat(selected is null ? [] : [selected]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    var types = Offer(data?.Types, filter.Type);
-    var statuses = Offer(data?.Statuses, filter.Status);
 }
 
-<div class="messages-tab" data-messages-state="@panel.State" data-messages-page="@filter.Page">
-    @if (showFilters)
-    {
-        <form class="messages-filters" method="get" action="/Customers/@Uri.EscapeDataString(panel.CustomerKey)" data-messages-filter>
-            <input type="hidden" name="tab" value="@CustomerProfileTabs.Messages" />
-            <div class="field-group">
-                <label class="field-label" for="messagesType">Type</label>
-                <select class="field-select" id="messagesType" name="mtype">
-                    <option value="">All types</option>
-                    @foreach (var type in types)
-                    {
-                        <option value="@type" selected="@string.Equals(type, filter.Type, StringComparison.OrdinalIgnoreCase)">@type</option>
-                    }
-                </select>
-            </div>
-            <div class="field-group">
-                <label class="field-label" for="messagesStatus">Status</label>
-                <select class="field-select" id="messagesStatus" name="mstatus">
-                    <option value="">All statuses</option>
-                    @foreach (var status in statuses)
-                    {
-                        <option value="@status" selected="@string.Equals(status, filter.Status, StringComparison.OrdinalIgnoreCase)">@status</option>
-                    }
-                </select>
-            </div>
-            <div class="field-group">
-                <label class="field-label" for="messagesFrom">From</label>
-                <input class="field-input" type="date" id="messagesFrom" name="mfrom" value="@filter.From?.ToString("yyyy-MM-dd")" />
-            </div>
-            <div class="field-group">
-                <label class="field-label" for="messagesTo">To</label>
-                <input class="field-input" type="date" id="messagesTo" name="mto" value="@filter.To?.ToString("yyyy-MM-dd")" />
-            </div>
-            <div class="messages-filters__actions">
-                <button type="submit" class="btn btn-sm btn-primary" data-messages-apply>Apply</button>
-                @if (panel.IsFiltered)
-                {
-                    <a class="btn btn-sm" href="@panel.TabHref(CustomerMessagesFilter.None)" data-messages-clear>Clear</a>
-                }
-            </div>
-        </form>
-    }
-
+<div class="messages-tab" data-messages-state="@panel.State" data-messages-page="@panel.Page">
     @switch (panel.State)
     {
         case MessagesPanelState.Deferred:
@@ -78,10 +29,6 @@
             </div>
             break;
 
-        case MessagesPanelState.InvalidFilter:
-            <div class="alert alert-error" role="alert" data-messages-invalid><span>@panel.Message</span></div>
-            break;
-
         case MessagesPanelState.Unavailable:
         case MessagesPanelState.Rejected:
         case MessagesPanelState.Error:
@@ -97,7 +44,7 @@
             if (data!.Items.Count == 0)
             {
                 <div class="empty-state" data-messages-empty>
-                    <p>@(panel.IsFiltered ? "No messages match these filters." : "CRM has not sent this customer any messages.")</p>
+                    <p>CRM has not sent this customer any messages.</p>
                 </div>
                 if (data.Page > 1)
                 {
@@ -117,8 +64,7 @@
                                 <th scope="col">Message</th>
                                 <th scope="col">Status</th>
                                 <th scope="col">Error Message</th>
-                                <th scope="col" class="messages-actions-col"><span class="visually-hidden">Open</span></th>
-                            </tr>
+                                        </tr>
                         </thead>
                         <tbody>
                             @foreach (var item in data.Items)
@@ -131,14 +77,6 @@
                                     <td class="messages-text messages-text--wide" title="@item.Message">@item.Message</td>
                                     <td><span class="messages-status @CustomerMessagesPanel.StatusClass(item.Status)">@(item.Status ?? "—")</span></td>
                                     <td class="messages-text messages-error" title="@item.ErrorMessage">@item.ErrorMessage</td>
-                                    <td class="messages-actions-col">
-                                        @if (item.HasContent)
-                                        {
-                                            <a class="icon-btn documents-icon" href="@panel.ContentHref(item)" target="_blank" rel="noopener noreferrer" data-tip="Open content" aria-label="Open the content of the @item.Type message sent @CustomerMessagesPanel.FormatDate(item.SentDate)" data-message-open>
-                                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="@openIcon" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                                            </a>
-                                        }
-                                    </td>
                                 </tr>
                             }
                         </tbody>

@@ -1,6 +1,5 @@
 using System.Globalization;
 using TigerCS.Application.Modules.CrmMessages.Dto;
-using TigerCS.Web.Services.Api;
 
 namespace TigerCS.Web.Models;
 
@@ -13,8 +12,6 @@ public enum MessagesPanelState
     Loaded,
     NotCrmCustomer,
 
-    /// <summary>The filters were refused (a bad date range, for instance); nothing was asked of CRM.</summary>
-    InvalidFilter,
     NotFound,
 
     /// <summary>CRM could not be reached or failed: retry may work. Never shown as "no messages".</summary>
@@ -32,33 +29,15 @@ public sealed class CustomerMessagesPanel
     public MessagesPanelState State { get; init; } = MessagesPanelState.Deferred;
     public CustomerMessagesDto? Data { get; init; }
     public string? Message { get; init; }
-    public CustomerMessagesFilter Filter { get; init; } = CustomerMessagesFilter.None;
+    public int Page { get; init; } = 1;
 
-    /// <summary>The tab as a normal page load (no-JavaScript path, Retry, pager) — filters kept.</summary>
-    public string TabHref(int? page = null) => TabHref(Filter with { Page = page ?? Filter.Page });
-
-    public string TabHref(CustomerMessagesFilter filter) =>
-        $"/Customers/{Uri.EscapeDataString(CustomerKey)}?tab={CustomerProfileTabs.Messages}{QueryOf(filter)}#messages";
-
-    /// <summary>The same filters for the tab fragment (<c>?handler=MessagesPanel</c>).</summary>
-    public string PanelHref(int page) =>
-        $"/Customers/{Uri.EscapeDataString(CustomerKey)}?handler=MessagesPanel{QueryOf(Filter with { Page = page })}";
-
-    public string ContentHref(CustomerMessageDto message) =>
-        $"/Customers/{Uri.EscapeDataString(CustomerKey)}?handler=MessageContent&message={Uri.EscapeDataString(message.MessageId)}";
-
-    private static string QueryOf(CustomerMessagesFilter f)
+    /// <summary>The tab as a normal page load (no-JavaScript path, Retry, pager).</summary>
+    public string TabHref(int? page = null)
     {
-        var parts = new List<string>();
-        if (f.Type is not null) parts.Add($"mtype={Uri.EscapeDataString(f.Type)}");
-        if (f.Status is not null) parts.Add($"mstatus={Uri.EscapeDataString(f.Status)}");
-        if (f.From is { } from) parts.Add($"mfrom={from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
-        if (f.To is { } to) parts.Add($"mto={to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
-        if (f.Page > 1) parts.Add($"mpage={f.Page.ToString(CultureInfo.InvariantCulture)}");
-        return parts.Count == 0 ? "" : "&" + string.Join('&', parts);
+        var target = page ?? Page;
+        var query = target > 1 ? "&mpage=" + target.ToString(CultureInfo.InvariantCulture) : "";
+        return $"/Customers/{Uri.EscapeDataString(CustomerKey)}?tab={CustomerProfileTabs.Messages}{query}#messages";
     }
-
-    public bool IsFiltered => Filter.Type is not null || Filter.Status is not null || Filter.From is not null || Filter.To is not null;
 
     public static string FormatDate(DateTime? date) => date is { } d ? d.ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture) : "—";
 

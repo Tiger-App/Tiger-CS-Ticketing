@@ -32,7 +32,6 @@ public sealed class CustomerProfileModel(
     CustomerPaymentPanelLoader paymentPanelLoader,
     CustomerDocumentsApiClient documentsApiClient,
     CustomerDocumentsPanelLoader documentsPanelLoader,
-    CustomerMessagesApiClient messagesApiClient,
     CustomerMessagesPanelLoader messagesPanelLoader,
     CustomerContactApiClient? customerContactClient = null,
     ViewerAccessService? viewerAccess = null,
@@ -101,7 +100,7 @@ public sealed class CustomerProfileModel(
     /// The Messages History tab. Deferred (fetched from CRM only when the tab is opened, via <see cref="OnGetMessagesPanelAsync"/>)
     /// unless the page was asked for with <c>?tab=messages</c> (the no-JavaScript path, filters, pager, Retry).
     /// </summary>
-    public CustomerMessagesPanel MessagesPanel { get; private set; } = CustomerMessagesPanelLoader.Deferred(string.Empty, CustomerMessagesFilter.None);
+    public CustomerMessagesPanel MessagesPanel { get; private set; } = CustomerMessagesPanelLoader.Deferred(string.Empty, 1);
 
     public bool MessagesTabActive { get; private set; }
 
@@ -181,7 +180,7 @@ public sealed class CustomerProfileModel(
     public string NewTicketHref =>
         PrimaryPhone is { } phone ? $"/NewTicket?phoneNumber={Uri.EscapeDataString(phone)}" : "/NewTicket";
 
-    public async Task<IActionResult> OnGetAsync(string customerKey, long? fromTicket, string? tab, string? account, int? unit, int? historyPage, string? mtype, string? mstatus, string? mfrom, string? mto, int? mpage, CancellationToken cancellationToken)
+    public async Task<IActionResult> OnGetAsync(string customerKey, long? fromTicket, string? tab, string? account, int? unit, int? historyPage, int? mpage, CancellationToken cancellationToken)
     {
         CustomerKey = customerKey;
         Viewer = CurrentUser.FromPrincipal(User);
@@ -241,11 +240,11 @@ public sealed class CustomerProfileModel(
             ? await documentsPanelLoader.LoadAsync(customerKey, unit, DocumentsNotice, DocumentsNoticeIsError, cancellationToken)
             : CustomerDocumentsPanelLoader.Deferred(customerKey, unit);
 
-        var messagesFilter = CustomerMessagesFilter.Parse(mtype, mstatus, mfrom, mto, mpage, out var messagesProblem);
+        var messagesPage = mpage is > 0 ? mpage.Value : 1;
         MessagesTabActive = string.Equals(tab, CustomerProfileTabs.Messages, StringComparison.OrdinalIgnoreCase);
         MessagesPanel = MessagesTabActive
-            ? await messagesPanelLoader.LoadAsync(customerKey, messagesFilter, messagesProblem, cancellationToken)
-            : CustomerMessagesPanelLoader.Deferred(customerKey, messagesFilter);
+            ? await messagesPanelLoader.LoadAsync(customerKey, messagesPage, cancellationToken)
+            : CustomerMessagesPanelLoader.Deferred(customerKey, messagesPage);
 
         return Page();
     }
@@ -433,49 +432,14 @@ public sealed class CustomerProfileModel(
     }
 
     /// <summary>
-    /// The Messages History tab's content alone, fetched by site.js when the tab is opened and again when a filter or page changes.
+    /// The Messages History tab's content alone, fetched by site.js when the tab is opened and again when the page changes.
     /// CRM is asked only from here (or <c>?tab=messages</c>) — never while the page itself loads. Nothing about the customer is
     /// trusted from the request: the Api checks visibility and takes the CRM customer id from the visible profile.
     /// </summary>
-    public async Task<IActionResult> OnGetMessagesPanelAsync(
-        string customerKey, string? mtype, string? mstatus, string? mfrom, string? mto, int? mpage, CancellationToken cancellationToken)
+    public async Task<IActionResult> OnGetMessagesPanelAsync(string customerKey, int? mpage, CancellationToken cancellationToken)
     {
-        var filter = CustomerMessagesFilter.Parse(mtype, mstatus, mfrom, mto, mpage, out var problem);
-        var panel = await messagesPanelLoader.LoadAsync(customerKey, filter, problem, cancellationToken);
+        var panel = await messagesPanelLoader.LoadAsync(customerKey, mpage is > 0 ? mpage.Value : 1, cancellationToken);
         return Partial("_CustomerMessagesTab", panel);
-    }
-
-    /// <summary>
-    /// Opens one message's content. The Api checks the customer is visible to this agent and CRM confirms the message is theirs;
-    /// the body is untrusted markup, so it is returned as a stand-alone sandboxed page (<see cref="CustomerMessageContentPage"/>).
-    /// </summary>
-    public async Task<IActionResult> OnGetMessageContentAsync(string customerKey, string? message, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(message))
-        {
-            return FileFailure(StatusCodes.Status400BadRequest, "The message link is incomplete.");
-        }
-
-        var result = await messagesApiClient.GetContentAsync(customerKey, message, cancellationToken);
-        if (!result.IsSuccess || result.Value is not { } content)
-        {
-            return result.Outcome switch
-            {
-                ApiOutcome.Forbidden => FileFailure(StatusCodes.Status403Forbidden, "You don't have access to this message."),
-                ApiOutcome.Unauthorized => FileFailure(StatusCodes.Status401Unauthorized, "Your session is no longer valid. Sign in again."),
-                ApiOutcome.NotFound => FileFailure(StatusCodes.Status404NotFound, "This message's content is not available."),
-                ApiOutcome.ValidationError => FileFailure(StatusCodes.Status400BadRequest, "The message link is not valid."),
-                ApiOutcome.BadGateway => FileFailure(StatusCodes.Status502BadGateway, "CRM refused to give the message. " + result.Detail),
-                _ => FileFailure(StatusCodes.Status503ServiceUnavailable, "The message could not be retrieved right now. CRM may be unavailable. Try again shortly.")
-            };
-        }
-
-        HttpContext.Items[CustomerMessageContentPage.CspOverrideKey] = true;
-        Response.Headers.CacheControl = "private, no-store";
-        Response.Headers.XContentTypeOptions = "nosniff";
-        Response.Headers["Referrer-Policy"] = "no-referrer";
-        Response.Headers.ContentSecurityPolicy = CustomerMessageContentPage.SandboxPolicy;
-        return new ContentResult { StatusCode = StatusCodes.Status200OK, ContentType = "text/html; charset=utf-8", Content = CustomerMessageContentPage.Render(content) };
     }
 
     private ContentResult FileFailure(int status, string message) =>
