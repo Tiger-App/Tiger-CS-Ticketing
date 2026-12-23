@@ -120,6 +120,112 @@ public sealed class CampaignTrackingEndpointsTests
         Assert.Null(row.Outcome.SuccessRate);
     }
 
+    private static async Task<CampaignConversationsDto> RecordsAsync(HttpClient client, int campaignId, string outcome, string more = "") =>
+        (await client.GetFromJsonAsync<CampaignConversationsDto>($"{Report}/{campaignId}/conversations?from=2026-11-01&to=2026-11-30&outcome={outcome}{more}"))!;
+
+    [Fact]
+    public async Task EveryNumber_OpensTheRecordsBehindIt_WithCustomerDetails()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        var report = await ReadAsync(manager);
+        var voice = report.Rows.Single(r => r.CampaignName == "Voice - Current Month");
+
+        foreach (var (outcome, expected) in new (string, long)[]
+            { ("all", voice.Outcome.Total.Value!.Value), ("success", voice.Outcome.Success.Value!.Value), ("failed", voice.Outcome.Failed.Value!.Value), ("open", voice.Outcome.Unclassified) })
+        {
+            var page = await RecordsAsync(manager, voice.CampaignId, outcome, $"&snapshotId={report.SnapshotId}");
+            Assert.Equal((expected, expected), (page.Total, page.Records.Count));
+            Assert.Equal(expected, page.Reasons.Sum(r => r.Count));
+        }
+
+        var busy = Assert.Single((await RecordsAsync(manager, voice.CampaignId, "busy")).Records);
+        Assert.Equal(("Busy", "ININ-OUTBOUND-BUSY", "Customer v3", "+97150v3", 65), (busy.Outcome, busy.WrapUpCode, busy.CustomerName, busy.Phone, busy.DurationSeconds!.Value));
+        var email = report.Rows.Single(r => r.CampaignName == "Email - Current Month");
+        var delivered = Assert.Single((await RecordsAsync(manager, email.CampaignId, "delivered")).Records);
+        Assert.Equal(("Sent", "DeliverySuccess", "e0@example.test"), (delivered.Outcome, delivered.DeliveryStatus, delivered.Email));
+        Assert.Null(delivered.DurationSeconds);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.GetAsync($"{Report}/{voice.CampaignId}/conversations?outcome=nonsense")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Records_ArePaged_AndMissingNamesDoNotHideThem()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        var start = new DateTime(2026, 11, 3, 6, 0, 0, DateTimeKind.Utc);
+        _genesys.Conversations.AddRange(Enumerable.Range(0, 60).Select(i =>
+            new FakeGenesys.Conversation($"p{i}", FakeGenesys.Voice[0].Id, "voice", start.AddMinutes(i), "ININ-OUTBOUND-BUSY")));
+        _genesys.Override = r => r.RequestUri!.AbsolutePath.EndsWith("/contacts/bulk", StringComparison.Ordinal) ? new(HttpStatusCode.Forbidden) : null;
+        var campaign = (await ReadAsync(manager)).Rows.Single(r => r.CampaignName == "Voice - Current Month").CampaignId;
+
+        var second = await RecordsAsync(manager, campaign, "busy", "&page=2");
+
+        Assert.Equal((61, 2, 11), (second.Total, second.Page, second.Records.Count));
+        Assert.All(second.Records, r => { Assert.Null(r.CustomerName); Assert.Equal("+971500000000", r.Phone); });
+        Assert.Contains("outbound:contact:view", second.ContactNote);
+    }
+
+    [Fact]
+    public async Task SendingDate_IsTheLatestConversationInTheRange_WithAHistoryPerUaeDay()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        var id = FakeGenesys.Email[1].Id;
+        _genesys.Conversations.RemoveAll(c => c.CampaignId == id);
+        // 21:00 UTC on 4 November is 5 November in the UAE; the last one is after the period.
+        foreach (var (name, at) in new[] { ("a", new DateTime(2026, 11, 2, 6, 0, 0)), ("b", new DateTime(2026, 11, 4, 21, 0, 0)),
+            ("c", new DateTime(2026, 11, 5, 9, 30, 0)), ("d", new DateTime(2026, 12, 1, 6, 0, 0)) })
+            _genesys.Conversations.Add(new(name, id, "email", DateTime.SpecifyKind(at, DateTimeKind.Utc), "OUTBOUND-MESSAGE-SENT"));
+
+        var report = await ReadAsync(manager);
+
+        var row = report.Rows.Single(r => r.CampaignName == "Email - Follow Up");
+        Assert.Equal(new DateTime(2026, 11, 5, 9, 30, 0), row.LastSentUtc);
+        Assert.Equal([new DateOnly(2026, 11, 5), new DateOnly(2026, 11, 2)], row.Executions!.Select(e => e.Date));
+        Assert.Equal(2, row.Executions![0].Attempts);
+        Assert.Null(report.Rows.Single(r => r.CampaignName == "Voice - Legal Case").LastSentUtc);
+    }
+
+    [Fact]
+    public async Task WithUnclassifiedCalls_AndNoRecordedSuccess_SuccessIsNotZero()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        _genesys.Conversations.RemoveAll(c => c.CampaignId == FakeGenesys.Voice[1].Id);
+        foreach (var (name, code) in new[] { ("t1", "ININ-OUTBOUND-TRANSFERRED-TO-FLOW"), ("t2", "ININ-OUTBOUND-BUSY") })
+            _genesys.Conversations.Add(new(name, FakeGenesys.Voice[1].Id, "voice", new DateTime(2026, 11, 3, 8, 0, 0, DateTimeKind.Utc), code));
+
+        var row = (await ReadAsync(manager)).Rows.Single(r => r.CampaignName == "Voice - Follow Up");
+
+        Assert.Equal(MetricStates.NotDetermined, row.Outcome.Success.State);
+        Assert.Equal((1L, 1, (decimal?)null), (row.Outcome.Failed.Value!.Value, row.Outcome.Unclassified, row.Outcome.SuccessRate));
+    }
+
+    [Fact]
+    public async Task Records_FollowCompanyIsolation_AndUnreadIsNotEmpty()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        var (admin, _) = await SignInAsync(factory, Roles.SystemAdministrator);
+        var campaigns = (await MappingsAsync(manager)).Campaigns;
+        var mine = campaigns.First(c => c.CampaignName == "Email - Current Month").CampaignId;
+        var other = campaigns.First(c => c.CampaignName == "Voice - Current Month").CampaignId;
+        await MapAsync(manager, mine, 1);
+        await MapAsync(manager, other, 2);
+        var (user, userId) = await SignInAsync(factory, Roles.CsAgent);
+        Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync($"{Report}/{mine}/conversations")).StatusCode);
+        await factory.SetPermissionOverrideAsync(userId, Domain.Modules.IdentityAndAccess.Permissions.Permissions.CampaignTrackingView, PermissionEffect.Grant);
+        Assert.True((await admin.PostAsJsonAsync($"{Report}/company-access", new CompanyAccessChangeDto(userId, 1))).IsSuccessStatusCode);
+
+        Assert.Equal(4, (await RecordsAsync(user, mine, "all")).Total);
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync($"{Report}/{other}/conversations?from=2026-11-01&to=2026-11-30")).StatusCode);
+
+        _genesys.Override = r => r.RequestUri!.AbsolutePath.EndsWith("/details/query", StringComparison.Ordinal) ? new(HttpStatusCode.Forbidden) : null;
+        var unread = (await user.GetFromJsonAsync<CampaignConversationsDto>($"{Report}/{mine}/conversations?from=2026-10-01&to=2026-10-31"))!;
+        Assert.False(unread.Available);
+    }
+
     [Fact]
     public async Task ActivityWithNoConversations_IsNotDetermined_NotZero()
     {

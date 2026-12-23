@@ -4,7 +4,8 @@ namespace TigerCS.Application.Modules.CampaignTracking;
 public sealed record CampaignSnapshot(
     Guid Id, DateTime FromUtc, DateTime ToUtc, DateTime FetchedAtUtc,
     CampaignSourceStatusDto VoiceCatalog, CampaignSourceStatusDto MessagingCatalog,
-    GenesysReadResult<GenesysMetricRow> Activity, CampaignSourceStatusDto OutcomeSource, IReadOnlyDictionary<string, CampaignOutcomeCounts>? Outcomes)
+    GenesysReadResult<GenesysMetricRow> Activity, CampaignSourceStatusDto OutcomeSource, IReadOnlyDictionary<string, CampaignOutcomeCounts>? Outcomes,
+    IReadOnlyList<GenesysConversation> Conversations)
 {
     public bool AllOk => VoiceCatalog.Status == nameof(GenesysReadStatus.Ok) && MessagingCatalog.Status == nameof(GenesysReadStatus.Ok)
         && Activity.IsOk && Outcomes is not null;
@@ -16,7 +17,8 @@ public sealed record CampaignSnapshot(
 /// </summary>
 public sealed class CampaignSnapshotCache
 {
-    private const int Capacity = 50;
+    /// <summary>Kept small: a snapshot holds every conversation of its period, numbers and addresses included.</summary>
+    private const int Capacity = 10;
     private static readonly TimeSpan Retention = TimeSpan.FromMinutes(30);
     private readonly List<CampaignSnapshot> _snapshots = [];
 

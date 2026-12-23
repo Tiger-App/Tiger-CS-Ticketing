@@ -40,6 +40,7 @@ builder.Services.AddRazorPages(options =>
 
     // Campaign Tracking: the report and the campaign mapping each have their own permission. The Api is the real protection.
     options.Conventions.AuthorizePage("/CampaignTracking/Index", CampaignTrackingPolicy.ViewName);
+    options.Conventions.AuthorizePage("/CampaignTracking/Details", CampaignTrackingPolicy.ViewName);
     options.Conventions.AuthorizePage("/CampaignTracking/Mapping", CampaignTrackingPolicy.ManageName);
 
     // Management Dashboard: CS Manager, General Manager, Chairman/CEO, System Administrator - role-only. The Api policy + service are the real protection.

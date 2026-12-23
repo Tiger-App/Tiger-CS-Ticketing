@@ -12,7 +12,7 @@ namespace TigerCS.Integrations.Modules.CampaignTracking;
 
 /// <summary>
 /// The Campaign Tracking report's read-only Genesys Cloud client. It can only do three things: list outbound campaigns, list messaging campaigns and
-/// query conversation aggregates and details (POSTs that read). Tokens come from the existing <see cref="GenesysTokenProvider"/> (server-side, cached, renewed
+/// query conversation aggregates and details and fetch dialer contacts (POSTs that read). Tokens come from the existing <see cref="GenesysTokenProvider"/> (server-side, cached, renewed
 /// before expiry and after a 401). Nothing logged or returned contains a credential, a token or a response body.
 /// </summary>
 public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider tokens, CampaignTrackingOptions options, TimeProvider time,
@@ -24,6 +24,7 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
 
     public const string DetailsPath = "api/v2/analytics/conversations/details/query";
     private const string DetailPermissions = "analytics:conversationDetail:view";
+    private const string ContactPermissions = "outbound:contact:view";
     /// <summary>Detail queries are read in short windows, a few pages at a time.</summary>
     private const int DetailWindowDays = 7;
     private const int MaxDetailPages = 1000;
@@ -222,21 +223,73 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
     {
         static IEnumerable<JsonElement> Array(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray() : [];
+        static DateTime? Time(string? value) =>
+            DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t.UtcDateTime : null;
 
         if (Str(c, "conversationId") is not { } id || Str(c, "conversationStart") is not { } started) return null;
-        var sessions = Array(c, "participants").SelectMany(p => Array(p, "sessions")).ToList();
+        var parties = Array(c, "participants").SelectMany(p => Array(p, "sessions").Select(s => (Purpose: Str(p, "purpose"), Session: s))).ToList();
+        var sessions = parties.Select(p => p.Session).ToList();
         var mine = sessions.Where(s => Str(s, "outboundCampaignId") is { Length: > 0 }).ToList();
         if (mine.Count == 0) return null;
+        // The campaign's own sessions first: a value they carry wins over the same value on another leg.
+        var ordered = mine.Concat(sessions.Where(s => Str(s, "outboundCampaignId") is not { Length: > 0 })).ToList();
+        string? First(string name) => ordered.Select(s => Str(s, name)).FirstOrDefault(v => v is { Length: > 0 });
 
-        var codes = sessions.SelectMany(s => Array(s, "segments"))
-            .Where(s => Str(s, "wrapUpCode") is { Length: > 0 })
-            .OrderBy(s => Str(s, "segmentStart"), StringComparer.Ordinal)
-            .Select(s => Str(s, "wrapUpCode")!).ToList();
+        var segments = sessions.SelectMany(s => Array(s, "segments")).OrderBy(s => Str(s, "segmentStart"), StringComparer.Ordinal).ToList();
+        var codes = segments.Where(s => Str(s, "wrapUpCode") is { Length: > 0 }).Select(s => Str(s, "wrapUpCode")!).ToList();
+        var media = (Str(mine[0], "mediaType") ?? "").ToLowerInvariant();
+
+        // Talk time is the customer's connected ("interact") segments; a call that never connected has none.
+        var talk = parties.Where(p => p.Purpose == "customer").SelectMany(p => Array(p.Session, "segments"))
+            .Where(s => Str(s, "segmentType") == "interact")
+            .Select(s => (From: Time(Str(s, "segmentStart")), To: Time(Str(s, "segmentEnd"))))
+            .Where(s => s.From is not null && s.To >= s.From).ToList();
+        var address = media == "voice" ? First("dnis") : First("addressTo");
+        if (address is not null && address.StartsWith("tel:", StringComparison.OrdinalIgnoreCase)) address = address[4..];
+
+        var error = First("errorCodeDescription")
+            ?? segments.Select(s => Str(s, "errorCode")).LastOrDefault(v => v is { Length: > 0 })
+            ?? segments.SelectMany(s => Array(s, "sipResponseCodes")).Where(v => v.ValueKind == JsonValueKind.Number && v.GetInt32() >= 400)
+                .Select(v => $"SIP {v.GetInt32()}").LastOrDefault();
+
         var startUtc = DateTimeOffset.Parse(started, CultureInfo.InvariantCulture).UtcDateTime;
-        return (startUtc, new GenesysConversation(id, Str(mine[0], "outboundCampaignId")!.ToLowerInvariant(), (Str(mine[0], "mediaType") ?? "").ToLowerInvariant(),
-            Str(c, "conversationEnd") is not null, codes,
-            mine.Select(s => Str(s, "dispositionName")).LastOrDefault(v => v is not null),
-            sessions.Select(s => Str(s, "deliveryStatus")).LastOrDefault(v => v is not null)));
+        return (startUtc, new GenesysConversation(id, Str(mine[0], "outboundCampaignId")!.ToLowerInvariant(), media,
+            Str(c, "conversationEnd") is not null, codes, First("dispositionName"), First("deliveryStatus"), startUtc, First("dispositionAnalyzer"),
+            First("outboundContactId"), First("outboundContactListId"), address,
+            talk.Count > 0 ? (int)Math.Round(talk.Sum(s => (s.To!.Value - s.From!.Value).TotalSeconds)) : null, error));
+    }
+
+    public async Task<GenesysReadResult<GenesysContact>> GetContactsAsync(string contactListId, IReadOnlyList<string> contactIds,
+        CancellationToken cancellationToken)
+    {
+        if (Blocked<GenesysContact>() is { } blocked) return blocked;
+        using var deadline = Deadline(cancellationToken);
+        var path = $"api/v2/outbound/contactlists/{Uri.EscapeDataString(contactListId)}/contacts/bulk";
+        var answer = await SendAsync(HttpMethod.Post, path, JsonSerializer.Serialize(contactIds), ContactPermissions, deadline.Token, cancellationToken);
+        if (answer.Status != GenesysReadStatus.Ok) return GenesysReadResult<GenesysContact>.Failed(answer.Status, answer.Detail!);
+        try
+        {
+            using var doc = JsonDocument.Parse(answer.Body!);
+            var contacts = new List<GenesysContact>();
+            foreach (var contact in doc.RootElement.EnumerateArray())
+            {
+                if (Str(contact, "id") is not { } id || !contact.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) continue;
+                // Column names are the list's own: match them without case or spaces, and only exact names (never "TowerName" as a name).
+                var columns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var column in data.EnumerateObject())
+                {
+                    if (column.Value.ValueKind == JsonValueKind.String && column.Value.GetString() is { Length: > 0 } value)
+                        columns[column.Name.Replace(" ", "").Replace("_", "")] = value;
+                }
+
+                string? Column(params string[] names) => names.Select(n => columns.GetValueOrDefault(n)).FirstOrDefault(v => v is not null);
+                contacts.Add(new(id, Column("CustomerName", "Name", "FullName", "ContactName"), Column("Phone", "PhoneNumber", "Mobile", "MobileNumber"),
+                    Column("Email", "EmailAddress")));
+            }
+
+            return GenesysReadResult<GenesysContact>.Ok(contacts);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return Unreadable<GenesysContact>(); }
     }
 
     private GenesysReadResult<T>? Blocked<T>() =>

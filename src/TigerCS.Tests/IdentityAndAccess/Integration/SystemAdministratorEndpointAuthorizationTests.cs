@@ -91,6 +91,7 @@ public class SystemAdministratorEndpointAuthorizationTests : IClassFixture<Tiger
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync($"{root}/mappings/{campaignId}", new { companyId = company })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync($"{root}/mappings/company", new { campaignIds = new[] { campaignId }, companyId = company })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"{root}/{campaignId}/conversations")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(root + "/company-access", new { employeeId, companyId = company })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{root}/company-access/{employeeId}/{company}")).StatusCode);
     }

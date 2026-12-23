@@ -33,6 +33,13 @@ public sealed class CampaignTrackingWebTests
                     new([], true, ["Dubai"], [], []), false))));
             }
 
+            if (request.RequestUri.AbsolutePath == "/api/campaign-tracking/1/conversations")
+            {
+                return Task.FromResult(FakeGenesys.Json(Camel(new CampaignConversationsDto(1, "Email - Current Month", "Tiger Properties", "Email", "success",
+                    new(2026, 11, 1), new(2026, 11, 30), Snapshot, DateTime.UtcNow, true, null, 60, 1, 50, [new("Sent", "OUTBOUND-MESSAGE-SENT", null, "Sent", 60)],
+                    [new("conv-1", new DateTime(2026, 11, 5, 9, 30, 0), "Test Customer", null, "test@example.test", "Sent", "OUTBOUND-MESSAGE-SENT", null, "Sent", null, null)]))));
+            }
+
             if (request.RequestUri.AbsolutePath == "/api/campaign-tracking/mappings")
             {
                 return Task.FromResult(FakeGenesys.Json(Camel(new CampaignMappingPageDto(
@@ -65,6 +72,13 @@ public sealed class CampaignTrackingWebTests
         var opened = await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&show=1");
         Assert.Contains("OUTBOUND-MESSAGE-SENT", opened);
         Assert.Contains("Sending failed", opened);
+        var records = Regex.Match(html, "href=\"(/CampaignTracking/Details\\?campaignId=1&outcome=success[^\"]*)\"").Groups[1].Value;
+        var details = WebUtility.HtmlDecode(await client.GetStringAsync(records));
+        foreach (var text in new[] { "Test Customer", "test@example.test", "conv-1", "05 Nov 2026 13:30", "Next", "Delivered" })
+            Assert.Contains(text, details);
+        Assert.DoesNotContain("style=\"", details);
+        Assert.Contains("site.css", details); // inside the site layout
+        Assert.Contains(api.Requests, r => r.StartsWith("/api/campaign-tracking/1/conversations", StringComparison.Ordinal) && r.Contains("outcome=success"));
         var export = Regex.Match(html, "href=\"(/CampaignTracking\\?handler=Export[^\"]*)\"").Groups[1].Value;
         Assert.Contains($"snapshotId={Api.Snapshot}", export);
         Assert.Contains("channel=Email", export);

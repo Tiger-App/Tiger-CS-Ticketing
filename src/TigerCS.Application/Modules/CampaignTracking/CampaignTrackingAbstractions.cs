@@ -27,9 +27,16 @@ public sealed record GenesysCampaignInfo(string Id, string Name, CampaignChannel
 /// <summary>One analytics figure: a metric of one campaign and media type.</summary>
 public sealed record GenesysMetricRow(string CampaignId, string MediaType, string Metric, long Value);
 
-/// <summary>One campaign conversation, reduced to what says how it ended. No contact details are read into it.</summary>
+/// <summary>
+/// One campaign conversation: how it ended, when it started and whom it went to. <c>Address</c> is the dialled number or message address;
+/// <c>ContactId</c> and <c>ContactListId</c> point at the dialer's contact. Held in memory for the report only, never stored or logged.
+/// </summary>
 public sealed record GenesysConversation(string Id, string CampaignId, string MediaType, bool Ended, IReadOnlyList<string> WrapUpCodes,
-    string? Disposition, string? DeliveryStatus);
+    string? Disposition, string? DeliveryStatus, DateTime StartUtc = default, string? Analyzer = null, string? ContactId = null,
+    string? ContactListId = null, string? Address = null, int? DurationSeconds = null, string? Error = null);
+
+/// <summary>A dialer contact's name, number and e-mail, as far as its contact list has such columns.</summary>
+public sealed record GenesysContact(string Id, string? Name, string? Phone, string? Email);
 
 /// <summary>Read-only access to Genesys Cloud outbound campaigns and conversation aggregates. No member of this interface changes anything in Genesys.</summary>
 public interface IGenesysCampaignReader
@@ -44,6 +51,9 @@ public interface IGenesysCampaignReader
 
     /// <summary>Every campaign conversation that started in [<paramref name="fromUtc"/>, <paramref name="toUtc"/>): all of them, or a failure.</summary>
     Task<GenesysReadResult<GenesysConversation>> ListCampaignConversationsAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken);
+
+    /// <summary>The named contacts of one contact list (a POST that reads). Contacts no longer in the list are simply absent.</summary>
+    Task<GenesysReadResult<GenesysContact>> GetContactsAsync(string contactListId, IReadOnlyList<string> contactIds, CancellationToken cancellationToken);
 }
 
 public interface ICampaignTrackingRepository

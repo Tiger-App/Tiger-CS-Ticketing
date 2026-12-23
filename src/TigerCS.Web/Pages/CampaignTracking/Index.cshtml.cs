@@ -78,6 +78,19 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
         return query;
     }
 
+    /// <summary>The records behind a number: same campaign, dates and read as this report.</summary>
+    public string RecordsHref(int campaignId, string outcome) =>
+        $"/CampaignTracking/Details?campaignId={campaignId}&outcome={outcome}&from={Report!.From:yyyy-MM-dd}&to={Report.To:yyyy-MM-dd}&snapshotId={Report.SnapshotId}";
+
+    public static MetricCellDto Open(OutcomeSummaryDto outcome) =>
+        outcome.Total.Value is null ? outcome.Total : MetricCellDto.Of(outcome.Unclassified);
+
+    public static string SentAt(DateTime? utc) => utc is { } value
+        ? Domain.Common.UaeCalendar.ToUae(value).ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture)
+        : "—";
+
+    public static string Clock(DateTime utc) => Domain.Common.UaeCalendar.ToUae(utc).ToString("HH:mm", CultureInfo.InvariantCulture);
+
     /// <summary>Success / Total; an asterisk when some attempts have no outcome yet.</summary>
     public static string Rate(OutcomeSummaryDto outcome) => outcome.SuccessRate is { } rate
         ? rate.ToString("0.0", CultureInfo.InvariantCulture) + "%" + (outcome.Unclassified > 0 ? " *" : "")

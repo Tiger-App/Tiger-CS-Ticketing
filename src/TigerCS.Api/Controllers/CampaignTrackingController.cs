@@ -48,6 +48,33 @@ public class CampaignTrackingController(CampaignTrackingAppService reports, Camp
         };
     }
 
+    /// <summary>The conversations behind one campaign's numbers, 50 per page, with customer details where Genesys still has them.</summary>
+    /// <remarks>
+    /// <c>outcome</c> is all, success, failed, open (pending or unknown), machine, busy, noanswer, technical, sendfailed, pending, unknown,
+    /// delivered or deliveryfailed. Dates and company isolation are those of the report. Contains personal data.
+    /// </remarks>
+    /// <response code="200">The records. <c>available=false</c> means they could not be read.</response>
+    /// <response code="400">Invalid dates or outcome.</response>
+    /// <response code="404">No such campaign among those the caller may see.</response>
+    [HttpGet("{campaignId:int}/conversations")]
+    [RequirePermission(Permissions.CampaignTrackingView)]
+    [ProducesResponseType<CampaignConversationsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Conversations(int campaignId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? outcome,
+        [FromQuery] Guid? snapshotId, CancellationToken cancellationToken, [FromQuery] int page = 1)
+    {
+        var result = await reports.GetConversationsAsync(campaignId, from, to, outcome, page, snapshotId,
+            new CampaignViewer(currentUser.EmployeeId, currentUser.Roles), cancellationToken);
+        return result.Outcome switch
+        {
+            CampaignReportOutcome.Success => Ok(result.Page),
+            CampaignReportOutcome.NotFound => Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found.", detail: result.Error),
+            _ => Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid request.", detail: result.Error)
+        };
+    }
+
     /// <summary>Every discovered campaign with its mapping. <c>discover=true</c> first reads the campaign lists from Genesys.</summary>
     [HttpGet("mappings")]
     [RequirePermission(Permissions.CampaignTrackingManage)]

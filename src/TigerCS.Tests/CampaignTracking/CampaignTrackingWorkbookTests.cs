@@ -39,9 +39,9 @@ public sealed class CampaignTrackingWorkbookTests
 
         var rows = Sheet("xl/worksheets/sheet1.xml");
         Assert.Equal(CampaignTrackingWorkbook.Headers, rows[0]);
-        Assert.Equal(["Tiger Properties", "=HYPERLINK(1)", "Email", "On", "10", "5", "5", "50.0%"], rows[1]);
-        Assert.Equal(["Unavailable", "Unavailable", "Unavailable"], rows[2][4..7]);
-        Assert.Equal("66.7% *", rows[3][7]);
+        Assert.Equal(["Tiger Properties", "=HYPERLINK(1)", "Email", "On", "—", "10", "5", "5", "0", "50.0%"], rows[1]);
+        Assert.Equal(["Unavailable", "Unavailable", "Unavailable"], rows[2][5..8]);
+        Assert.Equal("66.7% *", rows[3][9]);
         var details = Sheet("xl/worksheets/sheet3.xml");
         Assert.Equal(CampaignTrackingWorkbook.DetailHeaders, details[0]);
         Assert.Equal("5", details[1][10]);

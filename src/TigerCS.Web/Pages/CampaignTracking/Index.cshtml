@@ -184,6 +184,17 @@
                     {
                         <div class="table-scroll">
                             <table class="data-table ct-breakdown">
+                                <thead><tr><th scope="col">Sending date</th><th scope="col">First – last (UAE)</th><th scope="col" class="cell-num">Attempts</th><th scope="col" class="cell-num">Success</th><th scope="col" class="cell-num">Failed</th><th scope="col" class="cell-num">Pending / Unknown</th></tr></thead>
+                                <tbody>
+                                    @foreach (var e in selected.Executions ?? [])
+                                    {
+                                        <tr><td>@e.Date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</td><td>@IndexModel.Clock(e.FirstUtc) – @IndexModel.Clock(e.LastUtc)</td><td class="cell-num">@e.Attempts</td><td class="cell-num">@e.Success</td><td class="cell-num">@e.Failed</td><td class="cell-num">@e.Unclassified</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="table-scroll">
+                            <table class="data-table ct-breakdown">
                                 <thead><tr><th scope="col">Outcome</th><th scope="col" class="cell-num">Conversations</th></tr></thead>
                                 <tbody>
                                     @foreach (var (name, value) in IndexModel.Breakdown(selected.Channel, b))
@@ -232,9 +243,11 @@
                                 <th scope="col">Campaign Name</th>
                                 <th scope="col">Channel</th>
                                 <th scope="col">Status</th>
+                                <th scope="col">Sending Date</th>
                                 <th scope="col" class="cell-num">Total Attempts</th>
                                 <th scope="col" class="cell-num">Success</th>
                                 <th scope="col" class="cell-num">Failed</th>
+                                <th scope="col" class="cell-num">Pending / Unknown</th>
                                 <th scope="col" class="cell-num">Success Rate</th>
                             </tr>
                         </thead>
@@ -252,9 +265,20 @@
                                     </td>
                                     <td>@row.Channel</td>
                                     <td>@IndexModel.StatusText(row.Status)</td>
-                                    @foreach (var cell in new[] { row.Outcome.Total, row.Outcome.Success, row.Outcome.Failed })
+                                    <td class="ct-nowrap">@IndexModel.SentAt(row.LastSentUtc)</td>
+                                    @foreach (var (cell, filter) in new[]
+                                        { (row.Outcome.Total, "all"), (row.Outcome.Success, "success"), (row.Outcome.Failed, "failed"), (IndexModel.Open(row.Outcome), "open") })
                                     {
-                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@IndexModel.Text(cell)</td>
+                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">
+                                            @if (cell.Value > 0)
+                                            {
+                                                <a href="@Model.RecordsHref(row.CampaignId, filter)">@IndexModel.Text(cell)</a>
+                                            }
+                                            else
+                                            {
+                                                @IndexModel.Text(cell)
+                                            }
+                                        </td>
                                     }
                                     <td class="cell-num">@IndexModel.Rate(row.Outcome)</td>
                                 </tr>
@@ -267,7 +291,8 @@
                                     <td colspan="2">Total @total.Channel · @total.Campaigns campaign(s)</td>
                                     <td>@total.Channel</td>
                                     <td></td>
-                                    @foreach (var cell in new[] { total.Outcome.Total, total.Outcome.Success, total.Outcome.Failed })
+                                    <td></td>
+                                    @foreach (var cell in new[] { total.Outcome.Total, total.Outcome.Success, total.Outcome.Failed, IndexModel.Open(total.Outcome) })
                                     {
                                         <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@IndexModel.Text(cell)</td>
                                     }
@@ -279,7 +304,7 @@
                 </div>
             }
         </div>
-        <p class="ct-note">Success means a person answered (voice) or the message was sent (email, WhatsApp); sent is not the same as delivered. Click a campaign for the breakdown.
+        <p class="ct-note">Success means a person answered (voice) or the message was sent (email, WhatsApp); sent is not the same as delivered. Click a campaign for its breakdown and sending history, or a number for the records behind it. Sending Date is the latest conversation in the selected period, UAE time.
             @if (report.Rows.Any(r => r.Outcome.Unclassified > 0))
             {
                 <text>* Some attempts are still pending or have no recognised outcome: they count in Total Attempts but not as Success or Failed.</text>

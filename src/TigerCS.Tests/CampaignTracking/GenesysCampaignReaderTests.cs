@@ -62,7 +62,7 @@ public sealed class GenesysCampaignReaderTests
         Assert.Equal(3, _genesys.Requests.Count(r => r.PathAndQuery.StartsWith("/api/v2/outbound/campaigns?", StringComparison.Ordinal)));
         Assert.All(_genesys.Requests, r => Assert.True(
             r.Method == "GET" && r.PathAndQuery.StartsWith("/api/v2/outbound/", StringComparison.Ordinal)
-            || r.Method == "POST" && (r.PathAndQuery == "/oauth/token" || r.PathAndQuery == "/api/v2/analytics/conversations/aggregates/query"),
+            || r.Method == "POST" && (r.PathAndQuery == "/oauth/token" || r.PathAndQuery is "/api/v2/analytics/conversations/aggregates/query" or "/api/v2/analytics/conversations/details/query"),
             $"{r.Method} {r.PathAndQuery}"));
         Assert.Equal(1, _genesys.TokensIssued);
     }

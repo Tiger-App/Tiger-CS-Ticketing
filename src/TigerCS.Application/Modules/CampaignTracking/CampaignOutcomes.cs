@@ -50,7 +50,7 @@ public static class CampaignOutcomeClassifier
         }
 
         // e.g. "disposition.classification.callable.machine": only the last part is read.
-        return c.Disposition?.Split('.')[^1].ToLowerInvariant() switch
+        var analysed = c.Disposition?.Split('.')[^1].ToLowerInvariant() switch
         {
             "person" or "human" => CampaignOutcome.Success,
             "machine" => CampaignOutcome.Machine,
@@ -59,6 +59,9 @@ public static class CampaignOutcomeClassifier
             "fax" or "sit" => CampaignOutcome.TechnicalFailure,
             _ => CampaignOutcome.Unknown
         };
+        // "speech.person" is the analyzer that heard a person, for calls with no readable disposition.
+        return analysed == CampaignOutcome.Unknown && string.Equals(c.Analyzer, "speech.person", StringComparison.OrdinalIgnoreCase)
+            ? CampaignOutcome.Success : analysed;
     }
 
     private static CampaignOutcome Message(GenesysConversation c)
@@ -88,6 +91,57 @@ public static class CampaignOutcomeClassifier
 
     private static bool IsSkip(string code) => code.Contains("OUTBOUND-", StringComparison.Ordinal) && code.Contains("SKIPPED", StringComparison.Ordinal);
 
+    /// <summary>The outcome filters of the details page. "all" is every attempt: skipped contacts are in none of them.</summary>
+    public static readonly IReadOnlyList<string> Filters =
+        ["all", "success", "failed", "open", "machine", "busy", "noanswer", "technical", "sendfailed", "pending", "unknown", "delivered", "deliveryfailed"];
+
+    public static bool Matches(string filter, GenesysConversation conversation)
+    {
+        var outcome = Classify(conversation);
+        if (outcome == CampaignOutcome.Skipped) return false;
+        return filter switch
+        {
+            "all" => true,
+            "success" => outcome == CampaignOutcome.Success,
+            "failed" => outcome is CampaignOutcome.Machine or CampaignOutcome.Busy or CampaignOutcome.NoAnswer or CampaignOutcome.TechnicalFailure
+                or CampaignOutcome.SendFailed,
+            "open" => outcome is CampaignOutcome.Pending or CampaignOutcome.Unknown,
+            "machine" => outcome == CampaignOutcome.Machine,
+            "busy" => outcome == CampaignOutcome.Busy,
+            "noanswer" => outcome == CampaignOutcome.NoAnswer,
+            "technical" => outcome == CampaignOutcome.TechnicalFailure,
+            "sendfailed" => outcome == CampaignOutcome.SendFailed,
+            "pending" => outcome == CampaignOutcome.Pending,
+            "unknown" => outcome == CampaignOutcome.Unknown,
+            "delivered" => conversation.DeliveryStatus?.ToUpperInvariant() is "DELIVERYSUCCESS" or "READ",
+            "deliveryfailed" => conversation.DeliveryStatus?.ToUpperInvariant() is "DELIVERYFAILED",
+            _ => false
+        };
+    }
+
+    public static string Label(CampaignOutcome outcome, string mediaType) => outcome switch
+    {
+        CampaignOutcome.Success => mediaType == "voice" ? "Human answered" : "Sent",
+        CampaignOutcome.Machine => "Answering machine",
+        CampaignOutcome.Busy => "Busy",
+        CampaignOutcome.NoAnswer => "No answer",
+        CampaignOutcome.TechnicalFailure => "Technical failure",
+        CampaignOutcome.SendFailed => "Failed",
+        CampaignOutcome.Pending => "Pending",
+        CampaignOutcome.Skipped => "Skipped",
+        _ => "Unknown"
+    };
+
+    /// <summary>One entry per UAE day a campaign had attempts, newest first.</summary>
+    public static Dictionary<string, List<CampaignExecutionDto>> Executions(IEnumerable<GenesysConversation> conversations) =>
+        conversations.Where(c => Classify(c) != CampaignOutcome.Skipped)
+            .GroupBy(c => c.CampaignId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.GroupBy(c => Domain.Common.UaeCalendar.Today(c.StartUtc))
+                .OrderByDescending(d => d.Key)
+                .Select(d => new CampaignExecutionDto(d.Key, d.Min(c => c.StartUtc), d.Max(c => c.StartUtc), d.Count(),
+                    d.Count(c => Matches("success", c)), d.Count(c => Matches("failed", c)), d.Count(c => Matches("open", c))))
+                .ToList(), StringComparer.OrdinalIgnoreCase);
+
     public static Dictionary<string, CampaignOutcomeCounts> Count(IEnumerable<GenesysConversation> conversations) =>
         conversations.GroupBy(c => c.CampaignId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g =>
         {
@@ -97,6 +151,7 @@ public static class CampaignOutcomeClassifier
                 {
                     ("Wrap-up code", c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : "(none)"),
                     ("Call analysis", c.MediaType == "voice" ? c.Disposition ?? "(none)" : null),
+                    ("Call analyzer", c.MediaType == "voice" ? c.Analyzer ?? "(none)" : null),
                     ("Delivery status", c.MediaType == "voice" ? null : c.DeliveryStatus ?? "(none)")
                 })
                 .Where(p => p.Item2 is not null).GroupBy(p => p)
