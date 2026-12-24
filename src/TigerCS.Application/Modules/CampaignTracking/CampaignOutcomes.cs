@@ -26,7 +26,52 @@ public static class CampaignOutcomeClassifier
     public static CampaignOutcome Classify(GenesysConversation conversation)
     {
         var outcome = conversation.MediaType == "voice" ? Voice(conversation) : Message(conversation);
-        return outcome == CampaignOutcome.Unknown && !conversation.Ended ? CampaignOutcome.Pending : outcome;
+        if (outcome != CampaignOutcome.Unknown) return outcome;
+        // Still open and recent: genuinely pending. An old conversation that never closed will not produce a result any more.
+        if (!conversation.Ended) return conversation.Stale ? CampaignOutcome.Unknown : CampaignOutcome.Pending;
+        return conversation.MediaType == "voice" ? FromSip(conversation) : CampaignOutcome.Unknown;
+    }
+
+    /// <summary>For a call that never connected, the carrier's final SIP answer says why. It can only report a failure, never a success.</summary>
+    private static CampaignOutcome FromSip(GenesysConversation c) => c.DurationSeconds is not null ? CampaignOutcome.Unknown : c.SipCode switch
+    {
+        486 or 600 => CampaignOutcome.Busy,
+        408 or 480 or 487 or 603 => CampaignOutcome.NoAnswer,
+        404 or 410 or 484 or 488 or 500 or 502 or 503 or 504 => CampaignOutcome.TechnicalFailure,
+        _ => CampaignOutcome.Unknown
+    };
+
+    /// <summary>One plain sentence on why an attempt has its outcome, for people who do not read Genesys codes.</summary>
+    public static string Reason(GenesysConversation c)
+    {
+        var voice = c.MediaType == "voice";
+        switch (Classify(c))
+        {
+            case CampaignOutcome.Success:
+                return voice ? "A person answered the call"
+                    : c.DeliveryStatus?.ToUpperInvariant() switch
+                    {
+                        "DELIVERYSUCCESS" or "READ" => "Sent and delivery confirmed",
+                        "DELIVERYFAILED" => "Sent, but delivery failed",
+                        _ => "Sent; delivery not confirmed"
+                    };
+            case CampaignOutcome.Machine: return "Voicemail or answering machine";
+            case CampaignOutcome.Busy: return "Line was busy";
+            case CampaignOutcome.NoAnswer: return "Call was not answered or was declined";
+            case CampaignOutcome.TechnicalFailure: return "Number invalid, unreachable or blocked by the network";
+            case CampaignOutcome.SendFailed:
+                return c.WrapUpCodes.Any(w => w.Contains("INVALID", StringComparison.OrdinalIgnoreCase)) ? "Invalid address or number" : "Message could not be sent";
+            case CampaignOutcome.Skipped: return "Skipped by the dialer before an attempt";
+            case CampaignOutcome.Pending: return "Still in progress";
+        }
+
+        if (!c.Ended) return "Never closed in Genesys and no result recorded";
+        if (!voice) return "Genesys recorded no sending result";
+        if (c.WrapUpCodes.Any(w => w.Equals("ININ-OUTBOUND-TRANSFERRED-TO-FLOW", StringComparison.OrdinalIgnoreCase)))
+            return "Handed to the automated flow; who answered was not recorded";
+        if (c.Disposition?.EndsWith("lineconnected", StringComparison.OrdinalIgnoreCase) == true || c.DurationSeconds is not null)
+            return "Line connected; no person or machine detection recorded";
+        return "Genesys recorded no result";
     }
 
     private static CampaignOutcome Voice(GenesysConversation c)
@@ -152,6 +197,11 @@ public static class CampaignOutcomeClassifier
                     ("Wrap-up code", c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : "(none)"),
                     ("Call analysis", c.MediaType == "voice" ? c.Disposition ?? "(none)" : null),
                     ("Call analyzer", c.MediaType == "voice" ? c.Analyzer ?? "(none)" : null),
+                    // What unclassified calls carry, so the cause can be read off the report.
+                    ("Unknown calls", c.MediaType == "voice" && Classify(c) == CampaignOutcome.Unknown
+                        ? $"wrap-up {(c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : "(none)")}; analysis {c.Disposition ?? "(none)"}; "
+                            + $"{(c.DurationSeconds is null ? "not connected" : "connected")}; SIP {c.SipCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(none)"}"
+                        : null),
                     ("Delivery status", c.MediaType == "voice" ? null : c.DeliveryStatus ?? "(none)")
                 })
                 .Where(p => p.Item2 is not null).GroupBy(p => p)

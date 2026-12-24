@@ -46,9 +46,11 @@ public sealed class CampaignMappingAppService(
                 CampaignTrackingAppService.ChannelLabel(c.Channel), c.DivisionName, c.Status, c.IsMissingFromGenesys,
                 c.CampaignCompanyId, c.Emirate, c.DepartmentId, c.MappedAtUtc))
             .ToList();
+        // An inactive department a campaign still holds stays listed, or saving that row would silently clear it.
+        var used = campaigns.Select(c => c.DepartmentId).ToHashSet();
         var departments = (await repository.ListDepartmentsAsync(cancellationToken))
-            .Where(d => d.IsActive).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(d => new CampaignOptionDto(d.DepartmentId, d.Name)).ToList();
+            .Where(d => d.IsActive || used.Contains(d.DepartmentId)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(d => new CampaignOptionDto(d.DepartmentId, d.IsActive ? d.Name : $"{d.Name} (inactive)")).ToList();
 
         return new(campaigns, await CompaniesAsync(cancellationToken), departments, CustomerProfileEditAppService.Emirates, sources);
     }
@@ -102,7 +104,20 @@ public sealed class CampaignMappingAppService(
         var campaigns = (await repository.ListCampaignsAsync(cancellationToken)).Where(c => ids.Contains(c.GenesysCampaignRecordId)).ToList();
         if (campaigns.Count != ids.Count) return CampaignMappingResult.NotFound("A chosen campaign does not exist. Reload the page.");
 
-        foreach (var departmentId in campaigns.Select(c => c.DepartmentId).Distinct())
+        string? emirate = null;
+        if (!string.IsNullOrWhiteSpace(request.Emirate))
+        {
+            emirate = CustomerProfileEditAppService.Emirates.FirstOrDefault(e => string.Equals(e, request.Emirate.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (emirate is null) return CampaignMappingResult.Invalid("Choose a UAE emirate.");
+        }
+
+        if (request.DepartmentId is { } chosen
+            && !(await repository.ListDepartmentsAsync(cancellationToken)).Any(d => d.DepartmentId == chosen && d.IsActive))
+        {
+            return CampaignMappingResult.Invalid("Choose an active department.");
+        }
+
+        foreach (var departmentId in campaigns.Select(c => request.DepartmentId ?? c.DepartmentId).Distinct())
         {
             if (await OtherCompanyDepartmentAsync(company.CampaignCompanyId, departmentId, cancellationToken))
                 return CampaignMappingResult.Invalid(OtherCompanyMessage);
@@ -110,10 +125,11 @@ public sealed class CampaignMappingAppService(
 
         var now = time.GetUtcNow().UtcDateTime;
         var correlation = Guid.NewGuid();
-        foreach (var campaign in campaigns.Where(c => c.CampaignCompanyId != company.CampaignCompanyId))
+        foreach (var campaign in campaigns.Where(c => c.CampaignCompanyId != company.CampaignCompanyId
+            || (emirate is not null && c.Emirate != emirate) || (request.DepartmentId is not null && c.DepartmentId != request.DepartmentId)))
         {
             var before = Describe(campaign);
-            campaign.Map(company.CampaignCompanyId, campaign.Emirate, campaign.DepartmentId, actor, now);
+            campaign.Map(company.CampaignCompanyId, emirate ?? campaign.Emirate, request.DepartmentId ?? campaign.DepartmentId, actor, now);
             await audit.WriteAsync(actor, "CampaignTracking.CampaignMapped", "GenesysCampaign", campaign.GenesysCampaignId, before, Describe(campaign),
                 correlation, cancellationToken);
         }

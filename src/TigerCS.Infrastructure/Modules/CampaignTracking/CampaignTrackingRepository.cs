@@ -25,6 +25,21 @@ public sealed class CampaignTrackingRepository(TigerCsDbContext db) : ICampaignT
         (await db.Employees.AsNoTracking().Where(e => e.DeactivatedAtUtc == null).Select(e => new { e.EmployeeId, e.DisplayName }).ToListAsync(cancellationToken))
         .Select(e => (e.EmployeeId, e.DisplayName)).ToList();
 
+    public async Task<List<DispatchedUnit>> ListDispatchedUnitsAsync(IReadOnlyList<string> genesysContactIds, CancellationToken cancellationToken)
+    {
+        var found = new List<DispatchedUnit>();
+        foreach (var chunk in genesysContactIds.Distinct().Chunk(1000))
+        {
+            var rows = await db.CollectionsDispatchItems.AsNoTracking()
+                .Where(i => i.GenesysContactId != null && chunk.Contains(i.GenesysContactId))
+                .Select(i => new { i.GenesysContactId, i.ProjectName, i.UnitCode })
+                .ToListAsync(cancellationToken);
+            found.AddRange(rows.Select(r => new DispatchedUnit(r.GenesysContactId!, r.ProjectName, r.UnitCode)));
+        }
+
+        return found;
+    }
+
     public void Add(GenesysCampaign campaign) => db.GenesysCampaigns.Add(campaign);
     public void Add(CampaignCompany company) => db.CampaignCompanies.Add(company);
     public void Add(CampaignCompanyAccess access) => db.CampaignCompanyAccess.Add(access);

@@ -426,6 +426,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<TigerCS.Application.Modules.CampaignTracking.ICampaignTrackingRepository, TigerCS.Infrastructure.Modules.CampaignTracking.CampaignTrackingRepository>();
         services.AddSingleton<TigerCS.Application.Modules.CampaignTracking.CampaignSnapshotCache>();
         services.AddScoped<TigerCS.Application.Modules.CampaignTracking.CampaignDiscovery>();
+        services.AddScoped<TigerCS.Application.Modules.CampaignTracking.CampaignUnitResolver>();
         services.AddScoped<TigerCS.Application.Modules.CampaignTracking.CampaignTrackingAppService>();
         services.AddScoped<TigerCS.Application.Modules.CampaignTracking.CampaignMappingAppService>();
         services.AddScoped<ICollectionsUnitOfWork, CollectionsUnitOfWork>();

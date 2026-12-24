@@ -37,7 +37,9 @@ public sealed class CampaignTrackingWebTests
             {
                 return Task.FromResult(FakeGenesys.Json(Camel(new CampaignConversationsDto(1, "Email - Current Month", "Tiger Properties", "Email", "success",
                     new(2026, 11, 1), new(2026, 11, 30), Snapshot, DateTime.UtcNow, true, null, 60, 1, 50, [new("Sent", "OUTBOUND-MESSAGE-SENT", null, "Sent", 60)],
-                    [new("conv-1", new DateTime(2026, 11, 5, 9, 30, 0), "Test Customer", null, "test@example.test", "Sent", "OUTBOUND-MESSAGE-SENT", null, "Sent", null, null)]))));
+                    [new("conv-1", new DateTime(2026, 11, 5, 9, 30, 0), "Test Customer", null, "test@example.test", "Sent", "OUTBOUND-MESSAGE-SENT", null, "Sent", null, null,
+                        "Sent; delivery not confirmed", Unit: new("Tower A", null, "CRM", "Customer has 2 units", [new("Tower A", "A-1"), new("Tower A", "A-2")]))],
+                    [new("all", 60), new("success", 60)]))));
             }
 
             if (request.RequestUri.AbsolutePath == "/api/campaign-tracking/mappings")
@@ -74,8 +76,21 @@ public sealed class CampaignTrackingWebTests
         Assert.Contains("Sending failed", opened);
         var records = Regex.Match(html, "href=\"(/CampaignTracking/Details\\?campaignId=1&outcome=success[^\"]*)\"").Groups[1].Value;
         var details = WebUtility.HtmlDecode(await client.GetStringAsync(records));
-        foreach (var text in new[] { "Test Customer", "test@example.test", "conv-1", "05 Nov 2026 13:30", "Next", "Delivered" })
+        foreach (var text in new[] { "Test Customer", "test@example.test", "conv-1", "05 Nov 2026 13:30", "Next", "Delivered", "Unit Code", "Tower A",
+            "2 units, campaign unit unknown", "A-2", "Sent; delivery not confirmed", "View Details", "Export Excel" })
             Assert.Contains(text, details);
+        // Raw Genesys values are inside the collapsed technical details, not in a column.
+        Assert.DoesNotContain("<th scope=\"col\">Conversation ID</th>", details);
+        Assert.Contains("<details class=\"ct-tech\">", details);
+        var recordsFile = await client.GetAsync(Regex.Match(details, "href=\"(/CampaignTracking/Details\\?handler=Export[^\"]*)\"").Groups[1].Value);
+        using (var workbook = new ZipArchive(await recordsFile.Content.ReadAsStreamAsync()))
+        {
+            using var reader = new StreamReader(workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            var xml = await reader.ReadToEndAsync();
+            foreach (var text in new[] { "Unit Code", "Related Units", "Tower A A-1; Tower A A-2", "conv-1" }) Assert.Contains(text, xml);
+        }
+
+        Assert.Contains(api.Requests, r => r.Contains("all=true"));
         Assert.DoesNotContain("style=\"", details);
         Assert.Contains("site.css", details); // inside the site layout
         Assert.Contains(api.Requests, r => r.StartsWith("/api/campaign-tracking/1/conversations", StringComparison.Ordinal) && r.Contains("outcome=success"));

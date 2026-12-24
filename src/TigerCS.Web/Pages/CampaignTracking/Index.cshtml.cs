@@ -46,7 +46,17 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
             return RedirectToPage(new { from = from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to = to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), companyId, emirate, departmentId, campaignId, channel });
         }
 
-        return File(CampaignTrackingWorkbook.Write(result.Value), ReceivablesContentType, CampaignTrackingWorkbook.FileName(result.Value));
+        var report = result.Value;
+        var filters = new List<(string, string)>
+        {
+            ("Company", companyId is null ? "All companies" : companyId == 0 ? "Unassigned"
+                : report.Options.Companies.FirstOrDefault(o => o.Id == companyId)?.Name ?? $"#{companyId}"),
+            ("Emirate", string.IsNullOrWhiteSpace(emirate) ? "All emirates" : emirate),
+            ("Department", departmentId is null ? "All departments" : report.Options.Departments.FirstOrDefault(o => o.Id == departmentId)?.Name ?? $"#{departmentId}"),
+            ("Campaign", campaignId is null ? "All campaigns" : report.Options.Campaigns.FirstOrDefault(o => o.Id == campaignId)?.Name ?? $"#{campaignId}"),
+            ("Channel", string.IsNullOrWhiteSpace(channel) ? "All" : channel)
+        };
+        return File(CampaignTrackingWorkbook.Write(report, filters), ReceivablesContentType, CampaignTrackingWorkbook.FileName(result.Value));
     }
 
     private const string ReceivablesContentType = Collections.ReceivablesWorkbook.ContentType;
@@ -78,12 +88,40 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
         return query;
     }
 
-    /// <summary>The records behind a number: same campaign, dates and read as this report.</summary>
+    /// <summary>The records behind a number: same campaign, dates and read as this report. <c>back</c> returns to these filters.</summary>
     public string RecordsHref(int campaignId, string outcome) =>
-        $"/CampaignTracking/Details?campaignId={campaignId}&outcome={outcome}&from={Report!.From:yyyy-MM-dd}&to={Report.To:yyyy-MM-dd}&snapshotId={Report.SnapshotId}";
+        $"/CampaignTracking/Details?campaignId={campaignId}&outcome={outcome}&from={Report!.From:yyyy-MM-dd}&to={Report.To:yyyy-MM-dd}&snapshotId={Report.SnapshotId}"
+        + $"&back={Uri.EscapeDataString(FilterQuery().ToString()!)}";
 
-    public static MetricCellDto Open(OutcomeSummaryDto outcome) =>
-        outcome.Total.Value is null ? outcome.Total : MetricCellDto.Of(outcome.Unclassified);
+    public static MetricCellDto Unknown(OutcomeSummaryDto outcome) =>
+        outcome.Total.Value is null ? outcome.Total : MetricCellDto.Of(outcome.Unknown);
+
+    public static MetricCellDto Pending(OutcomeSummaryDto outcome) =>
+        outcome.Total.Value is null ? outcome.Total : MetricCellDto.Of(outcome.Pending);
+
+    /// <summary>One part of a card's bar. <c>Offset</c> and <c>Width</c> are SVG percentages of all attempts.</summary>
+    public sealed record Segment(string Kind, string Label, long Count, string Offset, string Width);
+
+    /// <summary>Answered/sent, failed, unknown and pending add up to the total attempts; empty parts are left out.</summary>
+    public static IReadOnlyList<Segment> Segments(OutcomeSummaryDto outcome, bool voice)
+    {
+        var total = outcome.Total.Value ?? 0;
+        if (total <= 0) return [];
+        // A figure shown as "Not determined" contributes nothing: those attempts are in Unknown.
+        (string Kind, string Label, long Count)[] parts =
+            [("success", voice ? "Answered" : "Sent", outcome.Success.Value ?? 0), ("failed", "Failed", outcome.Failed.Value ?? 0),
+             ("unknown", "Unknown", outcome.Unknown), ("pending", "Pending", outcome.Pending)];
+        static string Percent(long n, long of) => (n * 100m / of).ToString("0.###", CultureInfo.InvariantCulture) + "%";
+        long before = 0;
+        var segments = new List<Segment>();
+        foreach (var (kind, label, count) in parts.Where(p => p.Count > 0))
+        {
+            segments.Add(new(kind, label, count, Percent(before, total), Percent(count, total)));
+            before += count;
+        }
+
+        return segments;
+    }
 
     public static string SentAt(DateTime? utc) => utc is { } value
         ? Domain.Common.UaeCalendar.ToUae(value).ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture)

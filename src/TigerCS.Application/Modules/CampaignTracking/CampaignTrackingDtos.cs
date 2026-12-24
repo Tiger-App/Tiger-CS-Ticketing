@@ -45,7 +45,12 @@ public sealed record CampaignTrackingRequestDto(
 /// A campaign's outcomes. <c>Total</c>, <c>Success</c> and <c>Failed</c> come from its conversations; <c>SuccessRate</c> is Success / Total in percent.
 /// <c>Unclassified</c> counts attempts still pending or with no recognised outcome: they are in Total but in neither Success nor Failed.
 /// </summary>
-public sealed record OutcomeSummaryDto(MetricCellDto Total, MetricCellDto Success, MetricCellDto Failed, decimal? SuccessRate, int Unclassified);
+public sealed record OutcomeSummaryDto(MetricCellDto Total, MetricCellDto Success, MetricCellDto Failed, decimal? SuccessRate, int Unclassified,
+    int Pending = 0, int Delivered = 0)
+{
+    /// <summary>Finished attempts with no recognised outcome (not the ones still in progress).</summary>
+    public int Unknown => Unclassified - Pending;
+}
 
 /// <summary><c>Breakdown</c> is null when the conversations could not be read. <c>Attempted</c> and <c>Connected</c> are Genesys's own campaign metrics.</summary>
 public sealed record CampaignRowDto(
@@ -58,7 +63,20 @@ public sealed record CampaignExecutionDto(DateOnly Date, DateTime FirstUtc, Date
 
 public sealed record CampaignConversationDto(
     string ConversationId, DateTime StartUtc, string? CustomerName, string? Phone, string? Email, string Outcome, string? WrapUpCode,
-    string? CallAnalysis, string? DeliveryStatus, string? Error, int? DurationSeconds);
+    string? CallAnalysis, string? DeliveryStatus, string? Error, int? DurationSeconds, string Reason = "", string? Analyzer = null,
+    int? SipCode = null, CampaignUnitDto? Unit = null);
+
+/// <summary>
+/// The project and unit of one record. <c>UnitCode</c> is set only when one unit is verified; when a customer holds several,
+/// they are in <c>RelatedUnits</c> and none is chosen. <c>Source</c> says where it came from, <c>Note</c> why it is missing.
+/// </summary>
+public sealed record CampaignUnitDto(
+    string? Project, string? UnitCode, string? Source, string? Note = null, IReadOnlyList<CampaignRelatedUnitDto>? RelatedUnits = null);
+
+public sealed record CampaignRelatedUnitDto(string Project, string UnitCode);
+
+/// <summary>How many of the campaign's records (after the search) have one outcome; <c>Filter</c> lists them.</summary>
+public sealed record CampaignOutcomeTotalDto(string Filter, int Count);
 
 /// <summary>How many of the listed records carry one combination of recorded values.</summary>
 public sealed record CampaignReasonDto(string Outcome, string? WrapUpCode, string? CallAnalysis, string? DeliveryStatus, int Count);
@@ -70,12 +88,14 @@ public sealed record CampaignReasonDto(string Outcome, string? WrapUpCode, strin
 public sealed record CampaignConversationsDto(
     int CampaignId, string CampaignName, string Company, string Channel, string Filter, DateOnly From, DateOnly To, Guid SnapshotId,
     DateTime FetchedAtUtc, bool Available, string? ContactNote, int Total, int Page, int PageSize,
-    IReadOnlyList<CampaignReasonDto> Reasons, IReadOnlyList<CampaignConversationDto> Records);
+    IReadOnlyList<CampaignReasonDto> Reasons, IReadOnlyList<CampaignConversationDto> Records, IReadOnlyList<CampaignOutcomeTotalDto>? Counts = null,
+    string? Search = null, string? Emirate = null, string? Department = null, string? UnitDataNote = null);
 
 /// <summary>Totals are per channel: a person answering a call and a sent message are different things and are never added together.</summary>
 public sealed record ChannelTotalDto(string Channel, int Campaigns, OutcomeSummaryDto Outcome);
 
-public sealed record CampaignSummaryDto(OutcomeSummaryDto Voice, OutcomeSummaryDto Email, OutcomeSummaryDto WhatsApp, int TotalCampaigns);
+public sealed record CampaignSummaryDto(OutcomeSummaryDto Voice, OutcomeSummaryDto Email, OutcomeSummaryDto WhatsApp, int TotalCampaigns,
+    MetricCellDto? TotalAttempts = null);
 
 public sealed record CampaignSourceStatusDto(string Source, string Status, string? Detail);
 
@@ -109,8 +129,8 @@ public sealed record CompanyAccessPageDto(
 
 public sealed record UpdateCampaignMappingDto(int? CompanyId, string? Emirate, int? DepartmentId);
 
-/// <summary>Assigns one company to several campaigns. Each campaign keeps its emirate and department.</summary>
-public sealed record BulkCampaignCompanyDto(IReadOnlyList<int>? CampaignIds, int CompanyId);
+/// <summary>Assigns one company to several campaigns. Each campaign keeps its emirate and department unless one is given.</summary>
+public sealed record BulkCampaignCompanyDto(IReadOnlyList<int>? CampaignIds, int CompanyId, string? Emirate = null, int? DepartmentId = null);
 
 public sealed record SaveCampaignCompanyDto(string Name, bool IsActive = true);
 

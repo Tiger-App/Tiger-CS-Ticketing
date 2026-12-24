@@ -45,6 +45,10 @@ public sealed record CrmCustomerUnitPage(IReadOnlyList<CrmCustomerUnitRow> Rows,
 
 public sealed record CrmUnitProject(int ProjectId, string Name);
 
+/// <summary>One unit of one CRM customer, with the normalised contact values it was found by.</summary>
+public sealed record CrmContactUnit(
+    string PhoneNorm, string EmailNorm, int CustomerId, int UnitId, string ProjectCode, string ProjectName, string UnitNumber);
+
 /// <summary>Stores the bulk CRM owner feed and answers bulk link reads (one set-based query for any number of units).</summary>
 public interface ICollectionsCrmOwnerStore
 {
@@ -63,4 +67,6 @@ public interface ICollectionsCrmOwnerStore
     Task<IReadOnlyList<CrmUnitProject>> ListUnitProjectsAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<CrmUnitProject>>([]);
     /// <summary>Every unit of ONE CRM customer in the current run (the profile of a customer with no ticket).</summary>
     Task<IReadOnlyList<CrmCustomerUnitRow>> GetCustomerUnitsAsync(int crmCustomerId, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<CrmCustomerUnitRow>>([]);
+    /// <summary>Every unit of every customer in the current run whose normalised phone or e-mail is exactly one of these.</summary>
+    Task<IReadOnlyList<CrmContactUnit>> FindUnitsByContactAsync(IReadOnlyList<string> phones, IReadOnlyList<string> emails, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<CrmContactUnit>>([]);
 }

@@ -34,11 +34,12 @@ public sealed class MappingModel(CampaignTrackingApiClient client) : PageModel
         return Done(result.IsSuccess, "Mapping saved.", result.Detail);
     }
 
-    public async Task<IActionResult> OnPostAssignAsync(int[] campaignIds, int? companyId, CancellationToken cancellationToken)
+    public async Task<IActionResult> OnPostAssignAsync(int[] campaignIds, int? companyId, string? emirate, int? departmentId,
+        CancellationToken cancellationToken)
     {
         if (campaignIds.Length == 0) return Done(false, "", "Tick at least one campaign.");
         if (companyId is not { } company) return Done(false, "", "Choose the company to assign.");
-        var result = await client.AssignCompanyAsync(new(campaignIds, company), cancellationToken);
+        var result = await client.AssignCompanyAsync(new(campaignIds, company, emirate, departmentId), cancellationToken);
         return Done(result.IsSuccess, $"Company assigned to {campaignIds.Length} campaign(s).", result.Detail);
     }
 

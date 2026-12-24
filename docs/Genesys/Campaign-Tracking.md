@@ -19,7 +19,7 @@ every outcome count are made up, not organization data. See also
 | E-mail / WhatsApp campaigns | `GET /api/v2/outbound/messagingcampaigns?pageSize=100&pageNumber=n` | any of `outbound:messagingCampaign:view`, `outbound:emailCampaign:view`, `outbound:whatsAppCampaign:view` |
 | Genesys campaign metrics | `POST /api/v2/analytics/conversations/aggregates/query` (a read), grouped by `outboundCampaignId`, `mediaType` | `analytics:conversationAggregate:view` |
 | Outcomes | `POST /api/v2/analytics/conversations/details/query` (a read), conversations with an `outboundCampaignId`, 7-day windows, 100 per page | `analytics:conversationDetail:view` |
-| Customer names on the details page | `POST /api/v2/outbound/contactlists/{id}/contacts/bulk` (a read), only for the records on screen | `outbound:contact:view` |
+| Customer names on the details page | `POST /api/v2/outbound/contactlists/{id}/contacts/bulk` (a read), 50 per request: for the records on screen, or for all of a campaign's records on a search or records export | `outbound:contact:view` |
 
 Nothing else is called. Use a client whose role has view permissions only. A WhatsApp campaign is recognised by `whatsAppConfig` on the messaging campaign,
 so WhatsApp campaigns appear without code changes once they exist and the client holds `outbound:whatsAppCampaign:view`. SMS campaigns are not reported.
@@ -49,7 +49,12 @@ How a conversation is classified, in order:
    (`person`, `machine`, `busy`, `noanswer`, `fax`, `sit`).
 2. **Message wrap-up code**: `OUTBOUND-MESSAGE-SENT` success; `-FAILED`, invalid address or number, blank or too long failed. Otherwise `deliveryStatus`.
    The analyzer `speech.person` also counts as a person when there is no readable `dispositionName`.
-3. Anything else is **pending** (not ended) or **no recognised outcome**. It counts in Total Attempts but never as Success or Failed; the rate is marked `*`.
+3. A voice conversation that ended without ever connecting and has no recognised result is read from its **SIP code**: 486, 600 busy; 408, 480, 487, 603
+   no answer; 404, 410, 484, 488, 500, 502, 503, 504 technical failure.
+4. Anything else is **Pending** (not ended, open for 24 hours at most) or **Unknown** (ended, or stale, with no recognised outcome). Both count in Total
+   Attempts but never as Success or Failed; the rate is marked `*`. Attempts = Success + Failed + Unknown + Pending.
+
+The records show a readable **Reason**; conversation id, wrap-up code, call analysis and SIP code are under *View* on each row.
 
 When no success is recorded but some attempts are unclassified, Success shows *Not determined*, not 0: any of them may have succeeded.
 
@@ -67,11 +72,16 @@ success: an answered machine also connects.
 
 - **Sending Date** is the start of the campaign's latest conversation in the selected period, in UAE time. A campaign with none shows `—`. It never comes
   from the campaign's creation or modification date. The campaign's breakdown lists each day it sent, with counts.
-- Each of Total Attempts, Success, Failed and Pending / Unknown opens `/CampaignTracking/Details`: 50 records a page, filterable by reason, with a
-  summary of the recorded codes. `GET /api/campaign-tracking/{campaignId}/conversations` serves it, under the report's company isolation.
+- Each count opens `/CampaignTracking/Details`: 50 records a page, outcome cards that filter them, and a search on name, phone, e-mail, project and unit
+  code. *Export Excel* there writes every record matching the card and search. `GET /api/campaign-tracking/{campaignId}/conversations` (`search`, `all`)
+  serves it, under the report's company isolation.
 - Name, phone and e-mail come from the dialer's contact list. If a contact was removed from the list, or `outbound:contact:view` is missing, the
   record still appears, with the dialled number or address where the conversation has one.
-- Anyone who may view a campaign may see its customers' details. They are held in the Api's memory for up to 30 minutes, never stored or logged.
+- **Project and Unit Code** come from, in order: the contact list's own columns (`ProjectName`/`Project`, `UnitCode`/`UnitNumber`/`UnitNo`/`Unit`/
+  `ApartmentNumber`/`ApartmentNo`/`Apartment`); the TigerCS Collections upload of that contact; the CRM owner snapshot, matched on the exact phone number
+  (else e-mail). A unit is named only when it is the only verified one. A customer with several units is shown them all with none chosen; a number shared by
+  several customers gives no unit. The CRM lookup needs the Collections CRM owner snapshot to have been loaded.
+- Anyone who may view a campaign may see its customers' details, including units found in CRM (no `CustomerUnits.View` is needed). They are held in the Api's memory for up to 30 minutes, never stored or logged.
 
 ## Checking the figures with Postman
 
@@ -174,8 +184,8 @@ dotnet run --project TigerCS.Api --launch-profile https
 dotnet run --project TigerCS.Web --launch-profile https
 ```
 
-4. On **Campaign Mapping**, tick campaigns (the header box ticks all unassigned ones), choose the company and press **Assign to ticked**.
-   Emirate and department are left as they are. For the first 11 campaigns there is also `Map_GenesysCampaigns_TigerProperties.sql` with their ids, a dry run by default.
+4. On **Campaign Mapping**, tick campaigns (find or filter first; the header box ticks all unassigned ones shown), choose the company,
+   optionally an emirate and department (*Keep current* leaves them), and press **Assign to ticked**. For the first 11 campaigns there is also `Map_GenesysCampaigns_TigerProperties.sql` with their ids, a dry run by default.
 
 | The page says | Cause |
 |---|---|
@@ -207,5 +217,6 @@ Migration `20261222085439_AddCampaignTracking` adds `CampaignCompanies` (6 rows)
 - Reading conversations takes one request per 100 per week of range. A very long or very busy range can show *Unavailable*; choose a shorter one.
 - Snapshots are held in memory per API instance. With several instances and no sticky routing, an export can answer "figures expired"; reload and export again.
 - Discovery happens on demand; there is no scheduled job.
+- Project/unit resolution and the SIP-code rule have not been run against the real Genesys organization or CRM data either.
 - Figures are per conversation. They are not the dialer's contact-list progress counts.
 - If Genesys is very slow on every call, a report can take a few minutes before it shows "Unavailable".
