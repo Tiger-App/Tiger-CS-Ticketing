@@ -146,7 +146,7 @@ public sealed class CustomerProfileModel(
 
     public string DisplayName =>
         Profile is null ? "Customer"
-        : CustomerNameResolver.FirstValid(Profile.DisplayName, CrmProfile?.FullNameEnglish, CrmProfile?.FullNameArabic) is { } name ? name
+        : CustomerNameResolver.FirstValid(Profile.DisplayName, CrmProfile?.FullNameEnglish, Profile.CrmContact?.FullNameEnglish, CrmProfile?.FullNameArabic, Profile.CrmContact?.FullNameArabic) is { } name ? name
         : (Profile.IdentityKind == "Phone" ? "Unnamed caller" : $"{CustomersModel.SourceLabel(Profile.VerificationSource)} customer");
 
     /// <summary>
@@ -154,7 +154,7 @@ public sealed class CustomerProfileModel(
     /// there is one, else the most recently captured number. A CRM record
     /// that came back with a blank number counts as having none.
     /// </summary>
-    public string? PrimaryPhone => FirstNonBlank(CrmProfile?.MobileNumber) ?? Profile?.PhoneNumbers.FirstOrDefault();
+    public string? PrimaryPhone => FirstNonBlank(CrmProfile?.MobileNumber) ?? FirstNonBlank(Profile?.CrmContact?.Phone) ?? Profile?.PhoneNumbers.FirstOrDefault();
 
     /// <summary>
     /// The customer's OTHER numbers — genuinely different ones only.
@@ -166,7 +166,13 @@ public sealed class CustomerProfileModel(
     public IReadOnlyList<string> OtherPhones => CustomerContact.OtherPhones(PrimaryPhone, Profile?.PhoneNumbers);
 
     /// <summary>The best real email: CRM's live record, else the verified external source's snapshot, else whatever a conversation captured. Never invented.</summary>
-    public string? PrimaryEmail => FirstNonBlank(CrmProfile?.Email) ?? Profile?.Emails.FirstOrDefault();
+    /// <summary>Full Name Arabic: CRM's live record, else the CRM contact the profile carries (live or the stored snapshot). Never taken from tickets.</summary>
+    public string? ArabicName => FirstNonBlank(CrmProfile?.FullNameArabic) ?? FirstNonBlank(Profile?.CrmContact?.FullNameArabic);
+
+    /// <summary>True when some live CRM record answered for this customer (the ticket-anchored read or the contact lookup).</summary>
+    public bool HasLiveCrm => CrmProfile is { Status: "Found" } || Profile?.CrmContact is { Source: "Live" };
+
+    public string? PrimaryEmail => FirstNonBlank(CrmProfile?.Email) ?? FirstNonBlank(Profile?.CrmContact?.Email) ?? Profile?.Emails.FirstOrDefault();
 
     /// <summary>The customer's other emails, deduplicated against the primary case-insensitively.</summary>
     public IReadOnlyList<string> OtherEmails => CustomerContact.OtherEmails(PrimaryEmail, Profile?.Emails);

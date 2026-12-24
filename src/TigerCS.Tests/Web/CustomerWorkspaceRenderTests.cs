@@ -163,6 +163,30 @@ public sealed class CustomerWorkspaceRenderTests : IDisposable
     }
 
     [Fact]
+    public async Task CustomerProfile_CrmCustomerWithoutTickets_ShowsEmailAndArabicName_AndNoLastTicketTimestamp()
+    {
+        var html = await Ok(await Client().GetAsync("/Customers/crm%3A345702"));
+
+        Assert.Contains("<dt>Full Name Arabic</dt><dd>سارة أحمد</dd>", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
+        Assert.Contains("data-contact-email>sara@example.test</dd>", html, StringComparison.Ordinal);
+        Assert.Contains("<dd data-contact-name>Sara Ahmed</dd>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-crm-contact-source", html, StringComparison.Ordinal);   // live: no "unavailable" notice
+        // Total Tickets is zero, so the Last Ticket counter has no timestamp (it used to show the snapshot date).
+        Assert.Matches(@"<strong>—</strong>\s*<span>Last Ticket</span>", WebUtility.HtmlDecode(html));
+    }
+
+    [Fact]
+    public async Task CustomerProfile_CrmCustomerWithoutTickets_FallsBackToTheSnapshotContact_AndSaysSo()
+    {
+        var html = await Ok(await Client().GetAsync("/Customers/crm%3A345703"));
+
+        Assert.Contains("<dt>Full Name Arabic</dt><dd>سارة أحمد</dd>", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
+        Assert.Contains("data-contact-email>sara@example.test</dd>", html, StringComparison.Ordinal);
+        Assert.Contains("data-crm-contact-source=\"Snapshot\"", html, StringComparison.Ordinal);
+        Assert.Contains("showing the CRM contact from the last CRM sync", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CustomerProfile_ReturnsToTheRememberedDirectoryList_AndToTheTicketItCameFrom()
     {
         using var client = Client();
@@ -341,6 +365,19 @@ public sealed class CustomerWorkspaceRenderTests : IDisposable
                 new CustomerDirectoryInteractionDto(1, 6, "TG-CS-00006", 3, "WhatsApp", "Inbound", Now.AddHours(-3), Now.AddHours(-2), "Ended", "Amal Agent", true),
             ]);
 
+        /// <summary>A Customer Units customer with no ticket (CRM 345702): the profile is the CRM snapshot plus the contact the API resolved (live Arabic name and e-mail).</summary>
+        private static readonly CustomerDirectoryProfileDto NoTicketCrmProfile = new(
+            "crm:345702", "Crm", "Sara Ahmed", ["0501234567"], ["sara@example.test"], "Crm", 345702, null, null, 0, 0, Now.AddDays(-1), Now.AddDays(-1), 0,
+            [new CustomerDirectoryUnitDto("Al Ghaf", "101", "Crm", 0, Now.AddDays(-1), 1, null)], [], [],
+            CrmContact: new CustomerCrmContactDto("Sara Ahmed", "سارة أحمد", "sara@example.test", "0501234567", "Live", "Found"));
+
+        /// <summary>The same customer when CRM could not be asked: only the stored snapshot.</summary>
+        private static readonly CustomerDirectoryProfileDto NoTicketSnapshotProfile = NoTicketCrmProfile with
+        {
+            CustomerKey = "crm:345703", CrmBuyerCustomerId = 345703,
+            CrmContact = new CustomerCrmContactDto("Sara Ahmed", "سارة أحمد", "sara@example.test", "0501234567", "Snapshot", "CrmUnavailable"),
+        };
+
         /// <summary>
         /// A PACT-verified customer: PACT supplied customerName and
         /// customerEmail, and the four captured numbers are the SAME mobile
@@ -384,6 +421,8 @@ public sealed class CustomerWorkspaceRenderTests : IDisposable
                     ? new CustomerDirectoryListResultDto([], 0, 1, 25)
                     : new CustomerDirectoryListResultDto([Mariam, Caller], 2, 1, 25),
                 "/api/customers/profile/crm:9001" => MariamProfile,
+                "/api/customers/profile/crm:345702" => NoTicketCrmProfile,
+                "/api/customers/profile/crm:345703" => NoTicketSnapshotProfile,
                 "/api/customers/profile/phone:%2B971501112222" => CallerProfile,
                 "/api/customers/profile/ext:Pact:7001" => PactProfile,
                 "/api/customers/profile/ext:Pact:7002" => NamelessPactProfile,

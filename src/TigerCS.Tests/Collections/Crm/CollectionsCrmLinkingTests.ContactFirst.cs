@@ -67,6 +67,18 @@ public sealed partial class CollectionsCrmLinkingTests
             Assert.Equal("+966508650505", service.ToRow(Tp115(mobile: raw))!.PhoneNorm);
     }
 
+    [Fact]
+    public void TheFeedRow_KeepsTheEmailAndTheArabicName_ThatGetUnitOwnersSent()
+    {
+        var service = new CollectionsCrmOwnersRefreshService(new() { Enabled = true }, new FakeCrmUnitOwnersGateway(), new FakeCrmOwnerStore(), NullLogger<CollectionsCrmOwnersRefreshService>.Instance);
+        var owner = Tp115() with { FullNameArabic = "  محمد موسى  " };
+        var row = Assert.IsType<CrmOwnerRow>(service.ToRow(owner));
+        Assert.Equal("mohammad.m.abdulhamid@gmail.com", row.Email);
+        Assert.Equal("محمد موسى", row.FullNameArabic);
+        Assert.Equal("Mohammad Mousa Abdul Hamid", row.FullName);
+        Assert.Equal("", service.ToRow(Tp115())!.FullNameArabic);   // CRM sent none: empty, never invented
+    }
+
     // ---- CRM first, PACT only for the missing field ----
 
     [Fact]

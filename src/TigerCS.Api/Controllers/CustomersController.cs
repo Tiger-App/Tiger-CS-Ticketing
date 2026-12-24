@@ -69,7 +69,7 @@ public class CustomersController(
             return Unauthorized();
         }
 
-        var result = await customerDirectoryAppService.GetProfileAsync(employeeId.Value, GetRoles(), customerKey, cancellationToken);
+        var result = await customerDirectoryAppService.GetProfileAsync(employeeId.Value, GetRoles(), customerKey, cancellationToken, includeCrmContact: true);
         return result.Outcome switch
         {
             CustomerDirectoryProfileOutcome.Success => Ok(result.Response),

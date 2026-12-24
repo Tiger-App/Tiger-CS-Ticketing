@@ -38,7 +38,7 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
                 var json = JsonSerializer.Serialize(rows.Skip(offset).Take(Chunk).Select(r => new
                 {
                     unitKey = r.UnitKey, projectCode = r.ProjectCode, unitNumber = r.UnitNumber, leadId = r.LeadId, leadStatus = r.LeadStatus, customerId = r.CustomerId,
-                    unitId = r.UnitId, projectId = r.ProjectId, fullName = r.FullName, mobile = r.Mobile, email = r.Email, phoneNorm = r.PhoneNorm, emailNorm = r.EmailNorm, projectName = r.ProjectName
+                    unitId = r.UnitId, projectId = r.ProjectId, fullName = r.FullName, mobile = r.Mobile, email = r.Email, phoneNorm = r.PhoneNorm, emailNorm = r.EmailNorm, projectName = r.ProjectName, fullNameArabic = r.FullNameArabic
                 }));
                 await using var store = new SqlCommand(procedure, connection) { CommandType = CommandType.StoredProcedure, CommandTimeout = 300 };
                 store.Parameters.Add("@RunId", SqlDbType.UniqueIdentifier).Value = run;
@@ -196,17 +196,42 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
 
     public async Task<IReadOnlyList<CrmCustomerUnitRow>> GetCustomerUnitsAsync(int crmCustomerId, CancellationToken cancellationToken)
     {
+        try
+        {
+            return await ReadCustomerUnitsAsync(crmCustomerId, withArabicName: true, cancellationToken);
+        }
+        catch (SqlException ex) when (ex.Number == 207)
+        {
+            // Invalid column name: the database is not yet on V016 (FullNameArabic). Everything else (e-mail included) is already stored, so read without the Arabic name.
+            return await ReadCustomerUnitsAsync(crmCustomerId, withArabicName: false, cancellationToken);
+        }
+    }
+
+    private async Task<IReadOnlyList<CrmCustomerUnitRow>> ReadCustomerUnitsAsync(int crmCustomerId, bool withArabicName, CancellationToken cancellationToken)
+    {
         await using var connection = new SqlConnection(ConnectionString);
         await connection.OpenAsync(cancellationToken);
+        // The single-customer profile also needs the contact values GetUnitOwners sent (Email, FullNameArabic); the shared CTE stays untouched, so the Customer Units page is unchanged.
+        var arabic = withArabicName ? "MAX(o.FullNameArabic)" : "N''";
         await using var command = new SqlCommand(
-            string.Format(System.Globalization.CultureInfo.InvariantCulture, CustomerUnitsCte, " AND o.CrmCustomerId = @CustomerId") + """
-
-            SELECT CustomerId, FullName, Mobile, PhoneNorm, ProjectId, ProjectCode, ProjectName, UnitId, UnitNumber, UnitKey, LeadStatus FROM g ORDER BY ProjectName, UnitKey
+            $"""
+            WITH g AS (
+                SELECT o.CrmCustomerId AS CustomerId, o.CrmUnitId AS UnitId,
+                       MAX(o.FullName) AS FullName, MAX(o.Mobile) AS Mobile, MAX(o.PhoneNorm) AS PhoneNorm,
+                       MAX(o.ProjectId) AS ProjectId, MAX(o.ProjectCode) AS ProjectCode, MAX(o.ProjectName) AS ProjectName,
+                       MAX(o.UnitNumber) AS UnitNumber, MAX(o.UnitKey) AS UnitKey, MIN(o.LeadStatus) AS LeadStatus,
+                       MAX(o.Email) AS Email, {arabic} AS FullNameArabic
+                  FROM dbo.CollectionsCrmOwnerState s
+                  JOIN dbo.CollectionsCrmUnitOwner o ON o.RunId = s.CurrentRunId
+                 WHERE s.Id = 1 AND o.LeadStatus IN (8, 9) AND o.CrmCustomerId = @CustomerId
+                 GROUP BY o.CrmCustomerId, o.CrmUnitId
+            )
+            SELECT CustomerId, FullName, Mobile, PhoneNorm, ProjectId, ProjectCode, ProjectName, UnitId, UnitNumber, UnitKey, LeadStatus, Email, FullNameArabic FROM g ORDER BY ProjectName, UnitKey
             """, connection) { CommandTimeout = 60 };
         command.Parameters.Add("@CustomerId", SqlDbType.Int).Value = crmCustomerId;
         var rows = new List<CrmCustomerUnitRow>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken)) rows.Add(ReadUnitRow(reader));
+        while (await reader.ReadAsync(cancellationToken)) rows.Add(ReadUnitRow(reader) with { Email = reader.GetString(11), FullNameArabic = reader.GetString(12) });
         return rows;
     }
 

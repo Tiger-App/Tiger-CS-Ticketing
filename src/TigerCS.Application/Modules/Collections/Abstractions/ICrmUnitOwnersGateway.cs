@@ -21,7 +21,7 @@ public interface ICrmUnitOwnersGateway
 /// <summary>One stored owner row: the unit key it links to, the CRM identifiers and the contact values (phone / e-mail normalised, empty = missing or invalid).</summary>
 public sealed record CrmOwnerRow(
     string UnitKey, string ProjectCode, string UnitNumber, int LeadId, int LeadStatus, int CustomerId, int UnitId, int ProjectId,
-    string FullName, string Mobile, string Email, string PhoneNorm, string EmailNorm, string ProjectName = "");
+    string FullName, string Mobile, string Email, string PhoneNorm, string EmailNorm, string ProjectName = "", string FullNameArabic = "");
 
 /// <summary><c>UnlinkedRows</c>: owners tied to no company (nothing in PACT holds their unit); <c>AmbiguousRows</c>: owners whose unit key is held by both companies (not tied to either).</summary>
 public sealed record CrmOwnerState(bool Loaded, DateTime? LastSuccessUtc, DateTime? LastAttemptUtc, string? LastAttemptStatus, string? LastError, int RowCount, int UnlinkedRows, int AmbiguousRows = 0, string? Note = null);
@@ -33,9 +33,13 @@ public sealed record CrmUnitLink(CrmLinkStatus Status, int Customers, int Custom
 /// <summary>The Customer Units page's read of the CRM owner snapshot: filters are already normalised (<c>Unit</c> is a trimmed contains-term, <c>PhoneDigits</c> the digits to find inside the normalised phone). <c>LeadStatus</c> 8 = Sold, 9 = Contract, null = both.</summary>
 public sealed record CrmCustomerUnitQuery(int? ProjectId, string? Unit, string? PhoneDigits, int? LeadStatus, int Page, int PageSize);
 
-/// <summary>One customer-unit relationship of the current CRM run (one row per customer and unit; Sold wins over Contract when a customer holds both leads of the unit).</summary>
+/// <summary>
+/// One customer-unit relationship of the current CRM run (one row per customer and unit; Sold wins over Contract when a customer holds both leads of the unit).
+/// <c>Email</c> and <c>FullNameArabic</c> are the values GetUnitOwners sent (empty = CRM sent none / a server not yet on V016); they are read for the single-customer profile only.
+/// </summary>
 public sealed record CrmCustomerUnitRow(
-    int CustomerId, string FullName, string Mobile, string PhoneNorm, int ProjectId, string ProjectCode, string ProjectName, int UnitId, string UnitNumber, string UnitKey, int LeadStatus);
+    int CustomerId, string FullName, string Mobile, string PhoneNorm, int ProjectId, string ProjectCode, string ProjectName, int UnitId, string UnitNumber, string UnitKey, int LeadStatus,
+    string Email = "", string FullNameArabic = "");
 
 public sealed record CrmCustomerUnitPage(IReadOnlyList<CrmCustomerUnitRow> Rows, int TotalCount);
 

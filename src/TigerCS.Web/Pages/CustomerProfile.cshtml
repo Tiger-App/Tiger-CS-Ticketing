@@ -222,7 +222,7 @@
                 <span>Units</span>
             </div>
             <div class="kpi-card">
-                <strong>@TicketDisplay.AgoLabel(profile.LastSeenAtUtc, nowUtc)</strong>
+                <strong>@(profile.TotalTickets > 0 ? TicketDisplay.AgoLabel(profile.LastSeenAtUtc, nowUtc) : "—")</strong>
                 <span>Last Ticket</span>
             </div>
             <div class="kpi-card">
@@ -305,9 +305,9 @@
 
                 @* ---- Contact Info ---- *@
                 <div class="tab-panel" id="panel-contact">
-                    @if (profile.IdentityKind == "Crm" && crm is not { Status: "Found" })
+                    @if (profile.IdentityKind == "Crm" && !Model.HasLiveCrm)
                     {
-                        <div class="alert alert-info" role="status"><span>@(crm is null ? "Live CRM data is unavailable right now — showing what TigerCS has on record." : TicketDisplay.CustomerProfileStatusMessage(crm.Status))</span></div>
+                        <div class="alert alert-info" role="status" data-crm-contact-source="@(profile.CrmContact?.Source ?? "None")"><span>@(profile.CrmContact is { Source: "Snapshot" } ? "Live CRM data is unavailable right now — showing the CRM contact from the last CRM sync." : crm is null ? "Live CRM data is unavailable right now — showing what TigerCS has on record." : TicketDisplay.CustomerProfileStatusMessage(crm.Status))</span></div>
                     }
                     <div class="two-col">
                         <div class="facts-panel facts-panel--flat">
@@ -319,8 +319,8 @@
                                    Arabic comes from CRM alone — PACT and Tasleeh have no Arabic
                                    name field, so it stays blank rather than repeating the English
                                    name in an Arabic row. *@
-                                <div class="facts-row"><dt>Full Name English</dt><dd data-contact-name>@(profile.DisplayName ?? crm?.FullNameEnglish ?? "—")</dd></div>
-                                <div class="facts-row"><dt>Full Name Arabic</dt><dd>@(crm?.FullNameArabic ?? "—")</dd></div>
+                                <div class="facts-row"><dt>Full Name English</dt><dd data-contact-name>@(profile.DisplayName ?? crm?.FullNameEnglish ?? profile.CrmContact?.FullNameEnglish ?? "—")</dd></div>
+                                <div class="facts-row"><dt>Full Name Arabic</dt><dd>@(Model.ArabicName ?? "—")</dd></div>
                                 <div class="facts-row"><dt>Verification source</dt><dd>@(profile.IdentityKind == "Phone" ? "None — identified by phone" : CustomerProfileModel.SourceLabel(profile.VerificationSource))</dd></div>
                                 @if (profile.CrmBuyerCustomerId is { } contactCrmId)
                                 {

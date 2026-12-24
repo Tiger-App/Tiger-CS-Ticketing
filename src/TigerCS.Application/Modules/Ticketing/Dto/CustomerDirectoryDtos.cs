@@ -303,7 +303,16 @@ public sealed record CustomerDirectoryProfileDto(
     CustomerProfileEditStateDto? Edit = null,
     Guid? CustomerProfileId = null,
     CustomerProfileDetailsDto? Details = null,
-    IReadOnlyList<CustomerPropertyDto>? ManualProperties = null);
+    IReadOnlyList<CustomerPropertyDto>? ManualProperties = null,
+    CustomerCrmContactDto? CrmContact = null);
+
+/// <summary>
+/// The CRM contact of a CRM customer, independent of ticket history. <see cref="Source"/> is <c>Live</c> (CRM answered the lookup for this exact customer; its values win),
+/// <c>Snapshot</c> (CRM could not be asked or did not match: the stored GetUnitOwners values) - a blank live value is filled from the snapshot, never invented.
+/// <see cref="LiveStatus"/> says why there is no live data (<c>Found</c>, <c>NoPhone</c>, <c>NotFoundInCrm</c>, <c>AmbiguousCustomerMatch</c>, <c>CrmUnavailable</c>, <c>NotAttempted</c>).
+/// </summary>
+public sealed record CustomerCrmContactDto(
+    string? FullNameEnglish, string? FullNameArabic, string? Email, string? Phone, string Source, string LiveStatus);
 
 /// <summary>
 /// The profile details as the customer is shown (an entered value, else what the tickets captured) and which of them a person entered.
