@@ -10,10 +10,12 @@ public sealed record ManagementCompany(
     int CompanyId, string Key, string Name, TicketCompany? TicketCompany, IReadOnlyList<ManagementUnit> Units);
 
 /// <summary>
-/// The configured companies and departments, and the one rule that places a ticket: its current department and, for a shared department, the company
-/// recorded on it. A ticket that matches nothing is Unclassified - a company is never guessed.
+/// The configured companies and departments, and the one rule that places a ticket. A company that shares a department (Sabeel, Hirmas) is identified by the
+/// company recorded on the ticket, wherever the ticket currently sits - so a shared intake queue such as the Call Center never takes it over. Inside HCS or SCS any recorded company wins. Otherwise the
+/// department that belongs wholly to one company decides. A ticket that matches nothing is Unclassified - a company is never guessed.
 /// </summary>
-public sealed class ManagementStructure(IReadOnlyList<ManagementCompany> companies)
+public sealed class ManagementStructure(
+    IReadOnlyList<ManagementCompany> companies, IReadOnlyDictionary<int, string>? departmentNames = null)
 {
     public IReadOnlyList<ManagementCompany> Companies { get; } = companies;
 
@@ -25,11 +27,31 @@ public sealed class ManagementStructure(IReadOnlyList<ManagementCompany> compani
     /// <summary>The URL key of a company name: its letters and digits ("Tiger Properties" → "TigerProperties").</summary>
     public static string KeyOf(string name) => new(name.Where(char.IsLetterOrDigit).ToArray());
 
-    /// <summary>A recorded company match wins over an unconditional department, so no ticket is ever counted twice.</summary>
-    public int? CompanyIdOf(int departmentId, TicketCompany? ticketCompany) =>
-        (Companies.FirstOrDefault(c => ticketCompany is not null && c.TicketCompany == ticketCompany
-                && c.Units.Any(u => u.RequiresTicketCompany && u.DepartmentId == departmentId))
-            ?? Companies.FirstOrDefault(c => c.Units.Any(u => !u.RequiresTicketCompany && u.DepartmentId == departmentId)))?.CompanyId;
+    /// <summary>The companies identified by the company recorded on the ticket: those with a shared department.</summary>
+    public IEnumerable<ManagementCompany> Recorded => Companies.Where(c => c.TicketCompany is not null && c.Units.Any(u => u.RequiresTicketCompany));
+
+    /// <summary>The departments that belong wholly to a company identified by the recorded company (HCS, SCS).</summary>
+    public IEnumerable<int> RecordedCompanyDepartmentIds => Recorded.SelectMany(c => c.Units).Where(u => !u.RequiresTicketCompany).Select(u => u.DepartmentId);
+
+    public int? CompanyIdOf(int departmentId, TicketCompany? ticketCompany)
+    {
+        if (Recorded.FirstOrDefault(c => c.TicketCompany == ticketCompany) is { } recorded)
+        {
+            return recorded.CompanyId;
+        }
+
+        // Inside another company's own department the recorded company still wins: a Tiger Properties ticket moved into HCS stays Tiger Properties.
+        var named = ticketCompany is not null && RecordedCompanyDepartmentIds.Contains(departmentId)
+            ? Companies.FirstOrDefault(c => c.TicketCompany == ticketCompany)
+            : null;
+        return (named ?? Companies.FirstOrDefault(c => c.Units.Any(u => !u.RequiresTicketCompany && u.DepartmentId == departmentId)))?.CompanyId;
+    }
+
+    /// <summary>The name of any department, configured for a company or not.</summary>
+    public string DepartmentName(int departmentId) =>
+        departmentNames?.GetValueOrDefault(departmentId)
+        ?? Companies.SelectMany(c => c.Units).FirstOrDefault(u => u.DepartmentId == departmentId)?.DepartmentName
+        ?? $"Department {departmentId}";
 
     /// <summary>True for a department shared between companies, where a ticket needs a recorded company to be placed.</summary>
     public bool NeedsTicketCompany(int departmentId) =>

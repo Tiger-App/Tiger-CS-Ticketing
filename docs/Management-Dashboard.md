@@ -9,26 +9,82 @@ Enforced on the API (`ManagementDashboard` policy on `api/management-dashboard/*
 
 ## Companies and departments (configuration)
 
-The companies are the `CampaignCompanies` rows; `CompanyDepartments` says which departments each is reported through. Nothing is hardcoded in the dashboard. A ticket is placed by its **current department** and, for a shared department, by the company recorded on it (`Tickets.Company`, set from the Leasing Location).
+The companies are the `CampaignCompanies` rows; `CompanyDepartments` says which departments belong to each. A ticket is placed by one rule (`ManagementStructure.CompanyIdOf`, and its SQL form):
 
-Initial configuration (only for departments that exist):
+1. A recorded company of **Sabeel or Hirmas** (the companies with a shared department) decides, wherever the ticket currently sits. A shared intake queue such as the Call Center never takes it over.
+2. Inside HCS or SCS, any recorded company decides (a Tiger Properties ticket moved into HCS stays Tiger Properties).
+3. Otherwise the current department decides, when it belongs wholly to one company.
+4. Otherwise the ticket is Unclassified. A company is never guessed.
 
 | Company | Departments | Condition |
 |---|---|---|
-| Tiger Properties | CS, COL, REG, HO, CC, ACC | every ticket in the department |
-| Tasleeh | FM | every ticket in the department |
-| Sabeel (Sharjah) | LCS | the ticket's recorded company is Sabeel |
-| Hirmas (Dubai) | LCS | the ticket's recorded company is Hirmas |
+| Tiger Properties | CS, COL, REG, HO, CC, ACC | every ticket with no Sabeel/Hirmas company (and HCS/SCS tickets recorded as Tiger Properties) |
+| Tasleeh | FM | every ticket with no Sabeel/Hirmas company (and HCS/SCS tickets recorded as Tasleeh) |
+| Sabeel (Sharjah) | SCS | the department is Sabeel's own |
+| Sabeel (Sharjah) | LCS, and anywhere else | the ticket's recorded company is Sabeel |
+| Hirmas (Dubai) | HCS | the department is Hirmas's own |
+| Hirmas (Dubai) | LCS, and anywhere else | the ticket's recorded company is Hirmas |
 | Unclassified | - | anything else, including an LCS ticket with neither company recorded |
 
-A company is never guessed. To add a department to a company, insert a `CompanyDepartments` row (`RequiresTicketCompany = 0` for a department that belongs to that company alone). There is no admin screen for this.
+A company card lists its configured departments, then any other department currently holding its tickets (for example the Call Center), so the rows add up to the card. To add a department to a company, insert a `CompanyDepartments` row (`RequiresTicketCompany = 0` for a department that belongs to that company alone). There is no admin screen for this.
 
-### Open items: needs a business decision
+## Hirmas and Sabeel Customer Services (HCS, SCS)
 
-* **Customer Services for Hirmas and Sabeel.** The structure is a Leasing department and a Customer Services department for each. Only one leasing department (`LCS`) exists, and `CS` reports under Tiger Properties. Which departments are these? Either name existing ones or approve creating them.
-* **Creating them changes workflows**, none of which is done here: categories and request types, default classification, queue and Genesys mappings, user memberships, and the Leasing Location rule, which is tied to the code `LCS` (`TicketCompanyRules.LeasingDepartmentCode`).
-* **Historical LCS tickets** with no company show as Unclassified. `Set Leasing Location` can classify open ones; it refuses closed ones. Nothing is backfilled.
-* **Transfers into LCS** keep the company the ticket already has (for example Tiger Properties), so it shows as Unclassified. Asking for the location on transfer would be a workflow change.
+`Tiger Properties Customer Services` (`CS`) and the shared Leasing department (`LCS`) are unchanged.
+
+### What the code does
+
+* A ticket created under `HCS` is recorded as Hirmas, under `SCS` as Sabeel. A Leasing Location is not accepted for them.
+* The existing classification rule applies too: a ticket with no company that is classified into one of them gets that company.
+* **Transfers, routing, Call Center intake, assignment, escalation and closure are unchanged.** Transfers into or out of `HCS`/`SCS` are not restricted and never change the recorded company.
+* A campaign mapped to one company cannot be given the other company's Customer Services department, singly or in bulk.
+* Categories, request types, staff, assignment rules, routing and SLA policies are per department, using the existing features.
+
+### What the script creates
+
+`Deploy_TigerCS_PROD_AddHirmasSabeelCustomerServices.sql` (`@DryRun = 1` by default): for each of the two, the department, its `CompanyDepartments` row, and the default General category, request type and published workflow every department except Collections has. No members, permissions, assignment rules, Genesys or Queueing mappings, SLA rows or company access. No existing row is changed.
+
+### To configure after the script (nothing is assumed)
+
+| Item | Where |
+|---|---|
+| Staff and department heads | Administration > Departments / users |
+| Request types, approvals, assignment rule, SLA override per priority | `api/admin/request-types/...` |
+| Department workflow settings | Administration |
+| Genesys queue to department mapping, Queueing mapping | `api/admin/genesys/queue-mappings`, Queueing configuration |
+| Categories beyond General | **no admin endpoint exists**: they need a reviewed script or importer |
+
+Without its own SLA override a department uses the global policy for the priority.
+
+### Impact analysis
+
+| Area | Effect |
+|---|---|
+| Existing tickets | No data change. Reporting change: an open or closed ticket recorded as Sabeel/Hirmas now counts under that company even when it sits in CS, CC or another department (before: under that department's company). |
+| Call Center intake | Unchanged workflow: a new HCS/SCS ticket that needs a person still goes to the shared Call Center queue first. It counts under its own company, and Call Center staff see it. |
+| Visibility | Permissions unchanged. Department Heads, Reporting Users and employees are limited to their own departments or tickets. CS Agents see their own. **CS Supervisor, CS Manager, General Manager, Chairman/CEO and System Administrator see every company.** Limiting them by company would be a permission change. |
+| Customer directory and history | Not company-scoped. Not changed here. |
+| Dashboard | HCS and SCS appear in filters, statistics, drill-downs, campaign mapping and the Excel export once the script has run. |
+
+### Release order and rollback
+
+1. Run `Deploy_TigerCS_PROD_AddCompanyDepartments.sql` if not yet applied.
+2. Deploy the API and Web build. An older build would not record the company of an HCS/SCS ticket.
+3. Run the HCS/SCS script as a dry run, review the listed rows, then commit.
+4. Add staff and configuration.
+
+Rollback: deactivate the two departments. Delete rows only while no ticket or user refers to them.
+
+### Reporting limitations (accurate figures would need a workflow change)
+
+* A ticket is recorded with the company of the department it was **created** in. One logged under `CS` and then moved to `HCS`/`SCS`, including a Genesys conversation classified later, still reports as Tiger Properties.
+* A ticket moved into `HCS`/`SCS` with no recorded company counts under that company only while it sits there.
+* A ticket created under `HCS`/`SCS` and moved elsewhere (including Call Center intake) keeps its company.
+
+### Open items
+
+* **Historical LCS tickets** with no company stay Unclassified. `Set Leasing Location` can classify open ones; it refuses closed ones. Nothing is backfilled.
+* **Transfers into LCS** keep the company the ticket already has (for example Tiger Properties). Asking for the location on transfer would be a workflow change.
 
 Check before release: how many tickets become Unclassified.
 
@@ -46,6 +102,7 @@ Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties
 | Customer Service (`CS`), Collections (`COL`) | Tiger Properties |
 | Facilities Management (`FM`) | Tasleeh |
 | Leasing Customer Services (`LCS`) | Leasing Location **Sharjah → Sabeel**, **Dubai → Hirmas** |
+| Hirmas Customer Services (`HCS`), Sabeel Customer Services (`SCS`) | Hirmas, Sabeel |
 | any other department | Unclassified (never guessed) |
 
 * **Creation** (manual wizard, `POST /api/tickets`, Genesys, Queueing): `CreateTicketRequestDto.LeasingLocation`. Mandatory for people and the API when the ticket is for Leasing (422 `leasing-location-required` / `-invalid`), rejected for other departments. Automated intake may omit it: the ticket is created without a company; an automated Leasing ticket with no usable location also takes the default (General) classification so it waits in the reclassification flow.

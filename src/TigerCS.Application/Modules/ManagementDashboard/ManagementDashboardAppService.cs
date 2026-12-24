@@ -270,9 +270,14 @@ public sealed class ManagementDashboardAppService(
         var companies = structure.Companies.Select(c =>
         {
             var own = rows.Where(r => r.CompanyId == c.CompanyId).ToList();
-            var departments = c.Units.Select(u => ToDto(
-                u.DepartmentId.ToString(System.Globalization.CultureInfo.InvariantCulture), u.DepartmentName,
-                Merge(c.CompanyId, own.Where(r => r.DepartmentId == u.DepartmentId)))).ToList();
+            // The company's configured departments, then any other department currently holding its tickets (the Call Center, say), so the rows add up to the card.
+            var elsewhere = own.Where(r => r.DepartmentId is not null).Select(r => r.DepartmentId!.Value).Distinct()
+                .Except(c.Units.Select(u => u.DepartmentId))
+                .Select(id => (Id: id, Name: structure.DepartmentName(id)))
+                .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase);
+            var departments = c.Units.Select(u => (Id: u.DepartmentId, Name: u.DepartmentName)).Concat(elsewhere).Select(d => ToDto(
+                d.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), d.Name,
+                Merge(c.CompanyId, own.Where(r => r.DepartmentId == d.Id)))).ToList();
             return ToDto(c.Key, c.Name, Merge(c.CompanyId, own)) with { Location = LocationOf(c), Departments = departments };
         }).ToList();
 

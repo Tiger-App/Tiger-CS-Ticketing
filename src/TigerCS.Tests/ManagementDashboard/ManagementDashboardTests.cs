@@ -285,21 +285,90 @@ public sealed class ManagementDashboardTests : IDisposable
     }
 
     [Fact]
-    public async Task ATransferMovesATicketToTheGroupOfItsCurrentDepartment()
+    public async Task ARecordedSabeelOrHirmasCompany_StaysWithTheTicket_InWhicheverDepartmentItSits()
     {
-        var ticket = Seed(TicketCompany.Hermas, departmentId: Lcs);
+        var hirmas = Seed(TicketCompany.Hermas, departmentId: Lcs);
+        Seed(TicketCompany.TigerProperties, departmentId: Lcs);   // TP has no claim on the shared department by company
         using (var context = _db.CreateContext())
         {
-            var stored = context.Tickets.Single(t => t.TicketId == ticket.TicketId);
-            stored.TransferToDepartment(_db.CollectionsId);
+            context.Tickets.Single(t => t.TicketId == hirmas.TicketId).TransferToDepartment(_db.CollectionsId);   // the same move the Call Center intake makes
             context.SaveChanges();
         }
 
         var data = await GetAsync();
 
-        // Collections belongs wholly to Tiger Properties, so the current department decides, not the saved company.
-        Assert.Equal(0, data.Companies.Single(c => c.CompanyKey == "Hirmas").TotalTickets);
+        var card = data.Companies.Single(c => c.CompanyKey == "Hirmas");
+        Assert.Equal(1, card.TotalTickets);
+        Assert.Equal(1, card.Departments!.Single(d => d.CompanyKey == _db.CollectionsId.ToString()).TotalTickets);   // listed, so the rows add up to the card
+        Assert.Equal(0, data.Companies.Single(c => c.CompanyKey == "TigerProperties").TotalTickets);
+        Assert.Equal(1, await DrillCountAsync("Hirmas"));
+        Assert.Equal(0, await DrillCountAsync("TigerProperties"));
+        Assert.Contains("Hirmas", (await OptionsAsync()).Single(d => d.DepartmentId == _db.CollectionsId).CompanyKeys!);
+    }
+
+    [Fact]
+    public async Task HirmasAndSabeelCustomerServices_AreSeparateDepartments_OfTheirOwnCompany()
+    {
+        var (hcs, scs) = AddCustomerServicesDepartments();
+        Seed(TicketCompany.Hermas, departmentId: hcs);
+        Seed(TicketCompany.Hermas, departmentId: Lcs);
+        Seed(null, departmentId: scs);   // the department alone says it is Sabeel's
+        Seed(TicketCompany.TigerProperties);
+
+        var data = await GetAsync();
+
+        var hirmas = data.Companies.Single(c => c.CompanyKey == "Hirmas");
+        var sabeel = data.Companies.Single(c => c.CompanyKey == "Sabeel");
+        Assert.Equal(2, hirmas.TotalTickets);
+        Assert.Equal(1, hirmas.Departments!.Single(d => d.CompanyKey == hcs.ToString()).TotalTickets);
+        Assert.Equal(1, sabeel.TotalTickets);
+        Assert.DoesNotContain(sabeel.Departments!, d => d.CompanyKey == hcs.ToString());
+        Assert.DoesNotContain(hirmas.Departments!, d => d.CompanyKey == scs.ToString());
+        Assert.Equal(["Hirmas"], (await OptionsAsync()).Single(d => d.DepartmentId == hcs).CompanyKeys);
+        Assert.Equal(["Sabeel"], (await OptionsAsync()).Single(d => d.DepartmentId == scs).CompanyKeys);
         Assert.Equal(1, data.Companies.Single(c => c.CompanyKey == "TigerProperties").TotalTickets);
+        Assert.Equal(2, await DrillCountAsync("Hirmas"));
+        Assert.Equal(1, await DrillCountAsync("Sabeel"));
+    }
+
+    private async Task<IReadOnlyList<ManagementDepartmentOptionDto>> OptionsAsync()
+    {
+        using var context = _db.CreateContext();
+        return (await CreateService(context).GetStructureAsync(Management)).Value!.Departments;
+    }
+
+    private async Task<int> DrillCountAsync(string companyKey)
+    {
+        using var context = _db.CreateContext();
+        return (await CreateService(context).GetTicketsAsync(Management, new ManagementTicketsRequestDto(companyKey, "Total"))).Value!.TotalCount;
+    }
+
+    [Fact]
+    public async Task ATicketRecordedForTigerProperties_StaysTigerProperties_WhenHeldByHirmasCustomerServices()
+    {
+        var (hcs, _) = AddCustomerServicesDepartments();
+        Seed(TicketCompany.TigerProperties, departmentId: hcs);   // logged under CS, then transferred
+
+        var data = await GetAsync();
+
+        Assert.Equal(0, data.Companies.Single(c => c.CompanyKey == "Hirmas").TotalTickets);
+        var tiger = data.Companies.Single(c => c.CompanyKey == "TigerProperties");
+        Assert.Equal(1, tiger.Departments!.Single(d => d.CompanyKey == hcs.ToString()).TotalTickets);
+        Assert.Equal(0, await DrillCountAsync("Hirmas"));
+        Assert.Equal(1, await DrillCountAsync("TigerProperties"));
+        Assert.Contains("TigerProperties", (await OptionsAsync()).Single(d => d.DepartmentId == hcs).CompanyKeys!);
+    }
+
+    private (int Hirmas, int Sabeel) AddCustomerServicesDepartments()
+    {
+        _ = Lcs;
+        using var context = _db.CreateContext();
+        var hirmas = new Department("Hirmas Customer Services", TicketCompanyRules.HirmasCustomerServicesCode);
+        var sabeel = new Department("Sabeel Customer Services", TicketCompanyRules.SabeelCustomerServicesCode);
+        context.Departments.AddRange(hirmas, sabeel);
+        context.SaveChanges();
+        DashboardSqliteFixture.ConfigureCompanies(context);
+        return (hirmas.DepartmentId, sabeel.DepartmentId);
     }
 
     // ---- date range (UAE time) ----

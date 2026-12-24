@@ -133,6 +133,27 @@ public class TicketCreationAppServiceTests
         Assert.Contains(f.Audit.Written, w => w.Action == "Create" && w.EntityType == "Ticket");
     }
 
+    [Theory]
+    [InlineData("HCS", TicketCompany.Hermas)]
+    [InlineData("SCS", TicketCompany.Sabeel)]
+    public async Task CreateAsync_UnderACompanysCustomerServices_RecordsThatCompany(string departmentCode, TicketCompany expected)
+    {
+        var f = CreateService();
+        var department = f.Departments.AddDepartment("Customer Services " + departmentCode, departmentCode);
+        var category = f.Categories.Seed(department.DepartmentId);
+        var (intake, agentId) = await SeedIntakeAsync(f.IntakeRecords);
+        var unit = f.UnitReferences.Seed("CRM-UNIT-1001", "1204", "Tower A");
+        var contact = f.ContactReferences.Seed(unit.UnitReferenceId, "CRM-CONTACT-2001", "A Customer");
+
+        var result = await f.Service.CreateAsync(
+            agentId,
+            new CreateTicketRequestDto(
+                intake.IntakeRecordId, unit.UnitReferenceId, contact.ContactReferenceId, category.CategoryId, (byte)PriorityLevel.High, "AC not cooling"));
+
+        Assert.Equal(TicketCreationOutcome.Success, result.Outcome);
+        Assert.Equal(expected, (await f.Tickets.GetByIdAsync(result.Response!.TicketId))!.Company);
+    }
+
     // ---- Data-consistency correction: IntakeRecord.IsUnitRelated must never
     // end up false while its linked Ticket carries a real UnitReferenceId.
     // The current New Ticket wizard always creates the IntakeRecord with

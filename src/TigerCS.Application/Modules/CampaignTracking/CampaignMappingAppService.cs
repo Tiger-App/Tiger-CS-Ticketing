@@ -1,3 +1,4 @@
+using TigerCS.Domain.Modules.Ticketing;
 using TigerCS.Application.Abstractions;
 using TigerCS.Application.Modules.Ticketing.Services;
 using TigerCS.Domain.Modules.CampaignTracking;
@@ -77,6 +78,9 @@ public sealed class CampaignMappingAppService(
             return CampaignMappingResult.Invalid("Choose an active department.");
         }
 
+        if (await OtherCompanyDepartmentAsync(request.CompanyId, request.DepartmentId, cancellationToken))
+            return CampaignMappingResult.Invalid(OtherCompanyMessage);
+
         if (campaign.CampaignCompanyId == request.CompanyId && campaign.Emirate == emirate && campaign.DepartmentId == request.DepartmentId)
             return CampaignMappingResult.Ok;
 
@@ -98,6 +102,12 @@ public sealed class CampaignMappingAppService(
         var campaigns = (await repository.ListCampaignsAsync(cancellationToken)).Where(c => ids.Contains(c.GenesysCampaignRecordId)).ToList();
         if (campaigns.Count != ids.Count) return CampaignMappingResult.NotFound("A chosen campaign does not exist. Reload the page.");
 
+        foreach (var departmentId in campaigns.Select(c => c.DepartmentId).Distinct())
+        {
+            if (await OtherCompanyDepartmentAsync(company.CampaignCompanyId, departmentId, cancellationToken))
+                return CampaignMappingResult.Invalid(OtherCompanyMessage);
+        }
+
         var now = time.GetUtcNow().UtcDateTime;
         var correlation = Guid.NewGuid();
         foreach (var campaign in campaigns.Where(c => c.CampaignCompanyId != company.CampaignCompanyId))
@@ -113,6 +123,18 @@ public sealed class CampaignMappingAppService(
     }
 
     private const int MaxBulkCampaigns = 500;
+
+    private const string OtherCompanyMessage = "That department belongs to another company. Choose a department of the same company.";
+
+    /// <summary>A campaign of one company is never mapped to another company's own Customer Services department.</summary>
+    private async Task<bool> OtherCompanyDepartmentAsync(int? companyId, int? departmentId, CancellationToken cancellationToken)
+    {
+        if (companyId is null || departmentId is null) return false;
+        var department = (await repository.ListDepartmentsAsync(cancellationToken)).FirstOrDefault(d => d.DepartmentId == departmentId);
+        if (TicketCompanyRules.CustomerServicesCompany(department.Code) is not { } owner) return false;
+        var company = (await repository.ListCompaniesAsync(cancellationToken)).FirstOrDefault(c => c.CampaignCompanyId == companyId);
+        return company?.TicketCompany != owner;
+    }
 
     private static string Describe(GenesysCampaign c) => $"CompanyId={c.CampaignCompanyId};Emirate={c.Emirate};DepartmentId={c.DepartmentId}";
 

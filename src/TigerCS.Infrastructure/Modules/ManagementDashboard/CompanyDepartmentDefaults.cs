@@ -15,7 +15,8 @@ public static class CompanyDepartmentDefaults
         (TicketCompany.TigerProperties, "CS", false), (TicketCompany.TigerProperties, "COL", false), (TicketCompany.TigerProperties, "REG", false),
         (TicketCompany.TigerProperties, "HO", false), (TicketCompany.TigerProperties, "CC", false), (TicketCompany.TigerProperties, "ACC", false),
         (TicketCompany.Tasleeh, "FM", false),
-        (TicketCompany.Sabeel, "LCS", true), (TicketCompany.Hermas, "LCS", true)
+        (TicketCompany.Sabeel, "LCS", true), (TicketCompany.Hermas, "LCS", true),
+        (TicketCompany.Sabeel, TicketCompanyRules.SabeelCustomerServicesCode, false), (TicketCompany.Hermas, TicketCompanyRules.HirmasCustomerServicesCode, false)
     ];
 
     /// <param name="db">The database.</param>
