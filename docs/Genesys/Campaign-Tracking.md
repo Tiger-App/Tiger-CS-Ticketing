@@ -92,6 +92,12 @@ Import `TigerCS-Campaign-Outcomes.postman_collection.json`, set `clientId` and `
 It is filtered to the first 11 campaign ids and UAE November 2026. Request 2 prints, per campaign, how many conversations carried each wrap-up code, call
 analysis result and delivery status; compare with the page's breakdown.
 
+**Voice attempts counted as Unknown:** run 0, then 5 (6 for the code mappings). Request 5 covers the 6 voice campaigns, applies the same
+rules as TigerCS and prints a `TOTALS` line, the custom wrap-up code and flow outcome names, and one counted row per combination of what Genesys
+recorded. It prints no phone numbers, names or conversation ids. Set `from`, `to` and `queryFrom` to the period shown in Campaign Tracking.
+The client needs `analytics:conversationDetail:view`, `routing:wrapupCode:view`, `architect:flowOutcome:view` and, for 6,
+`outbound:wrapUpCodeMapping:view`.
+
 ## Access and company isolation
 
 | Who | Sees | Can map |

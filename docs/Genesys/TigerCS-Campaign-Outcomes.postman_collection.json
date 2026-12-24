@@ -240,6 +240,181 @@
      ]
     }
    }
+  },
+  {
+   "name": "5. Unknown voice calls: what Genesys recorded (counts only)",
+   "request": {
+    "method": "POST",
+    "header": [
+     {
+      "key": "Content-Type",
+      "value": "application/json"
+     }
+    ],
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token}}"
+      }
+     ]
+    },
+    "description": "analytics:conversationDetail:view, routing:wrapupCode:view, architect:flowOutcome:view. Run 0 first. Read the TOTALS line and the rows in the Postman Console.",
+    "body": {
+     "mode": "raw",
+     "raw": "{\n  \"interval\": \"{{queryFrom}}/{{to}}\",\n  \"order\": \"asc\",\n  \"orderBy\": \"conversationStart\",\n  \"segmentFilters\": [\n    {\n      \"type\": \"or\",\n      \"predicates\": [\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"5855c331-de3d-4cf5-9d38-21d820e2ac3a\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"f09dc261-3fd7-43c0-8e52-50b6ba4477b1\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"34763576-2a34-45e5-a9e3-9f8d0c65d79f\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"b17175b4-b59b-482e-a91b-d235c608442c\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"41a25df9-8eec-457e-a3f5-b3316c2858ac\"\n        },\n        {\n          \"type\": \"dimension\",\n          \"dimension\": \"outboundCampaignId\",\n          \"operator\": \"matches\",\n          \"value\": \"45c9260e-c863-4885-b06b-c56dbd890810\"\n        }\n      ]\n    }\n  ],\n  \"paging\": {\n    \"pageSize\": 100,\n    \"pageNumber\": 1\n  }\n}",
+     "options": {
+      "raw": {
+       "language": "json"
+      }
+     }
+    },
+    "url": "{{apiUrl}}/api/v2/analytics/conversations/details/query"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "// Explains the voice attempts TigerCS counts as Unknown. Prints COUNTS ONLY: no phone numbers, names or conversation ids.",
+       "const VOICE = [\"5855c331-de3d-4cf5-9d38-21d820e2ac3a\", \"f09dc261-3fd7-43c0-8e52-50b6ba4477b1\", \"34763576-2a34-45e5-a9e3-9f8d0c65d79f\", \"b17175b4-b59b-482e-a91b-d235c608442c\", \"41a25df9-8eec-457e-a3f5-b3316c2858ac\", \"45c9260e-c863-4885-b06b-c56dbd890810\"];",
+       "const from = Date.parse(pm.collectionVariables.get('from')), to = Date.parse(pm.collectionVariables.get('to'));",
+       "const api = pm.collectionVariables.get('apiUrl');",
+       "const headers = { Authorization: 'Bearer ' + pm.collectionVariables.get('token'), 'Content-Type': 'application/json' };",
+       "const body = JSON.parse(pm.variables.replaceIn(pm.request.body.raw));",
+       "const url = pm.variables.replaceIn(pm.request.url.toString());",
+       "const seen = new Set(), rows = {}, codeIds = new Set(), outcomeIds = new Set();",
+       "const totals = { attempts: 0, confirmedPerson: 0, failed: 0, skipped: 0, pending: 0, unknown: 0 };",
+       "const add = (key) => { rows[key] = (rows[key] || 0) + 1; };",
+       "",
+       "// The same rules TigerCS applies (CampaignOutcomes.cs).",
+       "function classify(codes, disposition, analyzer, connected, sip, ended, start) {",
+       "    for (const code of codes.slice().reverse().map(x => x.toUpperCase())) {",
+       "        if (code === 'ININ-OUTBOUND-LIVE-VOICE') return 'confirmedPerson';",
+       "        if (/^ININ-OUTBOUND-(MACHINE|BUSY|NO-ANSWER|DECLINED|SIT-UNCALLABLE|SIT-CALLABLE|FAX|NETWORK-BLOCKED|NUMBER_COULD_NOT_BE_DIALED|NO-ACTIVE-EDGES|INVALID-PHONE-NUMBER)$/.test(code)) return 'failed';",
+       "        if (code === 'ININ-OUTBOUND-EXTERNALLY-THROTTLED' || (code.includes('OUTBOUND-') && code.includes('SKIPPED'))) return 'skipped';",
+       "    }",
+       "    const last = (disposition || '').split('.').pop().toLowerCase();",
+       "    if (last === 'person' || last === 'human') return 'confirmedPerson';",
+       "    if (['machine', 'busy', 'noanswer', 'no_answer', 'fax', 'sit'].includes(last)) return 'failed';",
+       "    if ((analyzer || '').toLowerCase() === 'speech.person') return 'confirmedPerson';",
+       "    if (!ended) return Date.now() - start > 24 * 3600 * 1000 ? 'unknown' : 'pending';",
+       "    return !connected && [486, 600, 408, 480, 487, 603, 404, 410, 484, 488, 500, 502, 503, 504].includes(sip) ? 'failed' : 'unknown';",
+       "}",
+       "",
+       "function count(c) {",
+       "    const start = Date.parse(c.conversationStart);",
+       "    if (start < from || start >= to || seen.has(c.conversationId)) return;",
+       "    const parties = c.participants || [];",
+       "    const sessions = parties.flatMap(p => (p.sessions || []).map(s => Object.assign({ purpose: p.purpose }, s)));",
+       "    const mine = sessions.find(s => VOICE.includes(s.outboundCampaignId));",
+       "    if (!mine || mine.mediaType !== 'voice') return;",
+       "    seen.add(c.conversationId);",
+       "    const ordered = [mine].concat(sessions.filter(s => s !== mine));",
+       "    const first = (name) => (ordered.find(s => s[name]) || {})[name];",
+       "    const segments = sessions.flatMap(s => s.segments || []).sort((a, b) => Date.parse(a.segmentStart) - Date.parse(b.segmentStart));",
+       "    const codes = segments.map(s => s.wrapUpCode).filter(Boolean);",
+       "    const connectedOn = (purpose) => sessions.some(s => s.purpose === purpose && (s.segments || []).some(g => g.segmentType === 'interact'));",
+       "    const connected = connectedOn('customer');",
+       "    const sip = segments.flatMap(s => s.sipResponseCodes || []).filter(v => v >= 400).pop();",
+       "    const result = classify(codes, first('dispositionName'), first('dispositionAnalyzer'), connected, sip, !!c.conversationEnd, start);",
+       "    totals[result]++;",
+       "    if (result !== 'skipped') totals.attempts++;",
+       "    if (result !== 'unknown') return;",
+       "    const flows = sessions.map(s => s.flow).filter(Boolean);",
+       "    const outcomes = flows.flatMap(f => f.outcomes || []);",
+       "    codes.filter(x => !x.startsWith('ININ-')).forEach(x => codeIds.add(x));",
+       "    outcomes.forEach(o => outcomeIds.add(o.flowOutcomeId));",
+       "    add(JSON.stringify({",
+       "        wrapUpCodes: codes, analysis: first('dispositionName') || null, analyzer: first('dispositionAnalyzer') || null,",
+       "        customerConnected: connected, agentConnected: connectedOn('agent'), sip: sip || null,",
+       "        flow: [...new Set(flows.map(f => [f.flowName, f.exitReason, f.transferType].filter(Boolean).join(' / ')))],",
+       "        flowOutcomes: outcomes.map(o => o.flowOutcomeId + '=' + (o.flowOutcomeValue || ''))",
+       "    }));",
+       "}",
+       "",
+       "// Custom wrap-up codes and flow outcomes arrive as ids: look their names up.",
+       "function names(ids, path, done) {",
+       "    const found = {}, list = [...ids];",
+       "    (function next() {",
+       "        const id = list.shift();",
+       "        if (!id) return done(found);",
+       "        pm.sendRequest({ url: api + path + encodeURIComponent(id), method: 'GET', header: headers }, (err, res) => {",
+       "            found[id] = !err && res.code === 200 ? res.json().name : '(name not read: ' + (err ? 'error' : res.code) + ')';",
+       "            next();",
+       "        });",
+       "    })();",
+       "}",
+       "",
+       "function report() {",
+       "    names(codeIds, '/api/v2/routing/wrapupcodes/', (codeNames) => names(outcomeIds, '/api/v2/flows/outcomes/', (outcomeNames) => {",
+       "        console.log('TOTALS ' + JSON.stringify(totals));",
+       "        console.log('CUSTOM WRAP-UP CODES ' + JSON.stringify(codeNames));",
+       "        console.log('FLOW OUTCOMES ' + JSON.stringify(outcomeNames));",
+       "        Object.entries(rows).sort((a, b) => b[1] - a[1]).forEach(([key, n]) => console.log(n + ' x ' + key));",
+       "    }));",
+       "}",
+       "",
+       "function handle(data, page) {",
+       "    (data.conversations || []).forEach(count);",
+       "    if (page * 100 >= (data.totalHits || 0)) return report();",
+       "    body.paging.pageNumber = page + 1;",
+       "    setTimeout(() => pm.sendRequest({ url: url, method: 'POST', header: headers, body: { mode: 'raw', raw: JSON.stringify(body) } }, (err, res) => {",
+       "        if (err || res.code !== 200) { console.log('INCOMPLETE - stopped at page ' + (page + 1) + '. Do not use these counts.'); return; }",
+       "        handle(res.json(), page + 1);",
+       "    }), 250);",
+       "}",
+       "",
+       "pm.test('details query answered', () => pm.response.to.have.status(200));",
+       "if (pm.response.code === 200) handle(pm.response.json(), 1);",
+       ""
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "6. Outbound wrap-up code mappings",
+   "request": {
+    "method": "GET",
+    "header": [],
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token}}"
+      }
+     ]
+    },
+    "description": "outbound:wrapUpCodeMapping:view, routing:wrapupCode:view.",
+    "url": "{{apiUrl}}/api/v2/outbound/wrapupcodemappings"
+   },
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "// Which wrap-up codes your organization flags as a right-party contact or a business success.",
+       "const data = pm.response.json();",
+       "const sets = (data.mapping) || {};",
+       "console.log('DEFAULT ' + JSON.stringify(data.defaultSet || []));",
+       "const list = Object.keys(sets);",
+       "(function next() {",
+       "    const id = list.shift();",
+       "    if (!id) return;",
+       "    if (id.startsWith('ININ-')) { console.log(id + ' ' + JSON.stringify(sets[id])); return next(); }",
+       "    pm.sendRequest({ url: pm.collectionVariables.get('apiUrl') + '/api/v2/routing/wrapupcodes/' + encodeURIComponent(id), method: 'GET',",
+       "        header: { Authorization: 'Bearer ' + pm.collectionVariables.get('token') } },",
+       "        (err, res) => { console.log((!err && res.code === 200 ? res.json().name : id) + ' (' + id + ') ' + JSON.stringify(sets[id])); next(); });",
+       "})();"
+      ]
+     }
+    }
+   ]
   }
  ]
 }
