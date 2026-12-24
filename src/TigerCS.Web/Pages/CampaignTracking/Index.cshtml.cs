@@ -8,7 +8,7 @@ using TigerCS.Web.Services.Auth;
 
 namespace TigerCS.Web.Pages.CampaignTracking;
 
-/// <summary>Campaign Tracking: a GET filter form, four summary cards and one row per campaign. Every figure comes from the Api; the page computes nothing.</summary>
+/// <summary>Campaign Tracking: a GET filter form, compact summary cards and one row per campaign, or one campaign's details. Every figure comes from the Api; the page only chooses what to list.</summary>
 public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessService viewerAccess) : PageModel
 {
     public CampaignTrackingRequestDto Filters { get; private set; } = new();
@@ -17,10 +17,18 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
     public string? Error { get; private set; }
     public bool CanManage { get; private set; }
     public CampaignRowDto? Selected { get; private set; }
+    public bool ShowInactive { get; private set; }
+
+    /// <summary>The rows listed, latest sending date first. The Excel export keeps every row of the report.</summary>
+    public IReadOnlyList<CampaignRowDto> Visible { get; private set; } = [];
+
+    /// <summary>Campaigns left out of the list because Genesys reports no attempt for them in the period.</summary>
+    public int Hidden { get; private set; }
 
     public async Task OnGetAsync(DateOnly? from, DateOnly? to, int? companyId, string? emirate, int? departmentId, int? campaignId, string? channel,
-        bool refresh, CancellationToken cancellationToken)
+        bool refresh, CancellationToken cancellationToken, bool inactive = false)
     {
+        ShowInactive = inactive;
         Filters = new(from, to, companyId, emirate, departmentId, campaignId, channel, refresh);
         var result = await client.GetReportAsync(Filters, cancellationToken);
         Outcome = result.Outcome;
@@ -28,6 +36,11 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
         Report = result.IsSuccess ? result.Value : null;
         // The clicked campaign, only if it is among the rows this viewer was given.
         Selected = int.TryParse(Request.Query["show"], out var show) ? Report?.Rows.FirstOrDefault(r => r.CampaignId == show) : null;
+        var rows = Report?.Rows ?? [];
+        // Only a reported zero is "no activity": a campaign whose figures are unknown stays listed, as does one asked for by name.
+        Visible = rows.Where(r => ShowInactive || campaignId is not null || r.Outcome.Total.Value != 0)
+            .OrderByDescending(r => r.LastSentUtc ?? DateTime.MinValue).ThenBy(r => r.CampaignName, StringComparer.OrdinalIgnoreCase).ToList();
+        Hidden = rows.Count - Visible.Count;
         var roleAllows = CampaignTrackingPolicy.HasRole(CurrentUser.FromPrincipal(User), CampaignTrackingPolicy.ManageRoles);
         CanManage = (await viewerAccess.GetAsync(cancellationToken))
             .CanReach(Domain.Modules.IdentityAndAccess.Permissions.Permissions.CampaignTrackingManage, roleAllows);
@@ -71,8 +84,34 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
     {
         var query = FilterQuery();
         if (campaignId is { } id) query["show"] = id.ToString(CultureInfo.InvariantCulture);
-        return $"/CampaignTracking?{query}{(campaignId is null ? "" : "#campaign-detail")}";
+        return $"/CampaignTracking?{query}";
     }
+
+    public string InactiveHref(bool show)
+    {
+        var query = FilterQuery();
+        if (show) query["inactive"] = "true";
+        else query.Remove("inactive");
+        return $"/CampaignTracking?{query}";
+    }
+
+    /// <summary>A summary card's figure opens the campaigns of that channel, which make it up.</summary>
+    public string ChannelHref(string channel)
+    {
+        var query = FilterQuery();
+        query["channel"] = channel;
+        return $"/CampaignTracking?{query}";
+    }
+
+    /// <summary>The records behind a figure; a figure that is not determined opens the attempts that leave it so. Null when there are none to list.</summary>
+    public string? FigureHref(CampaignRowDto row, MetricCellDto cell, string filter) =>
+        cell.Value is not null ? RecordsHref(row.CampaignId, filter)
+        : row.Outcome.Unclassified > 0 ? RecordsHref(row.CampaignId, row.Outcome.Unknown > 0 ? "unknown" : "pending")
+        : null;
+
+    /// <summary>A day's count, never shown as zero while some of that day's attempts have no recognised outcome.</summary>
+    public static string Verified(int count, int unclassified) =>
+        count == 0 && unclassified > 0 ? MetricStates.Label(MetricStates.NotDetermined) : count.ToString("N0", CultureInfo.InvariantCulture);
 
     private System.Collections.Specialized.NameValueCollection FilterQuery()
     {
@@ -85,6 +124,7 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
         if (Filters.DepartmentId is { } department) query["departmentId"] = department.ToString(CultureInfo.InvariantCulture);
         if (Filters.CampaignId is { } campaign) query["campaignId"] = campaign.ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrWhiteSpace(Filters.Channel)) query["channel"] = Filters.Channel;
+        if (ShowInactive) query["inactive"] = "true";
         return query;
     }
 
@@ -98,30 +138,6 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
 
     public static MetricCellDto Pending(OutcomeSummaryDto outcome) =>
         outcome.Total.Value is null ? outcome.Total : MetricCellDto.Of(outcome.Pending);
-
-    /// <summary>One part of a card's bar. <c>Offset</c> and <c>Width</c> are SVG percentages of all attempts.</summary>
-    public sealed record Segment(string Kind, string Label, long Count, string Offset, string Width);
-
-    /// <summary>Answered/sent, failed, unknown and pending add up to the total attempts; empty parts are left out.</summary>
-    public static IReadOnlyList<Segment> Segments(OutcomeSummaryDto outcome, bool voice)
-    {
-        var total = outcome.Total.Value ?? 0;
-        if (total <= 0) return [];
-        // A figure shown as "Not determined" contributes nothing: those attempts are in Unknown.
-        (string Kind, string Label, long Count)[] parts =
-            [("success", voice ? "Answered" : "Sent", outcome.Success.Value ?? 0), ("failed", "Failed", outcome.Failed.Value ?? 0),
-             ("unknown", "Unknown", outcome.Unknown), ("pending", "Pending", outcome.Pending)];
-        static string Percent(long n, long of) => (n * 100m / of).ToString("0.###", CultureInfo.InvariantCulture) + "%";
-        long before = 0;
-        var segments = new List<Segment>();
-        foreach (var (kind, label, count) in parts.Where(p => p.Count > 0))
-        {
-            segments.Add(new(kind, label, count, Percent(before, total), Percent(count, total)));
-            before += count;
-        }
-
-        return segments;
-    }
 
     public static string SentAt(DateTime? utc) => utc is { } value
         ? Domain.Common.UaeCalendar.ToUae(value).ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture)

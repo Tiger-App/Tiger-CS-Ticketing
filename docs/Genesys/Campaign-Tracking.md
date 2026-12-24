@@ -40,7 +40,10 @@ One conversation is one attempt. The dialer's own skips (`…-SKIPPED` wrap-up c
 | Failed | answering machine + busy + no answer + technical failure | sending failed |
 | Success Rate | Success / Total Attempts | same |
 
-Clicking a campaign opens the breakdown, including delivery confirmed / delivery failed and the raw values Genesys recorded.
+The list shows Company, Campaign Name (channel underneath), Sending Date, Total, Success, Failed and Details, latest sending date first. Campaigns
+with a reported zero attempts are hidden until *Show them*; Total Campaigns still counts them, and the Excel export still lists them. Clicking a campaign
+or *Details* opens its own view: status, Unknown, Pending, delivery, success rate, sending days, and under *Technical details* the raw values Genesys
+recorded. Emirate, Department and Campaign are under *Advanced Filters*.
 
 How a conversation is classified, in order:
 
@@ -72,7 +75,7 @@ success: an answered machine also connects.
 
 - **Sending Date** is the start of the campaign's latest conversation in the selected period, in UAE time. A campaign with none shows `—`. It never comes
   from the campaign's creation or modification date. The campaign's breakdown lists each day it sent, with counts.
-- Each count opens `/CampaignTracking/Details`: 50 records a page, outcome cards that filter them, and a search on name, phone, e-mail, project and unit
+- Each count of a campaign opens `/CampaignTracking/Details`: 50 records a page, outcome cards that filter them, and a search on name, phone, e-mail, project and unit
   code. *Export Excel* there writes every record matching the card and search. `GET /api/campaign-tracking/{campaignId}/conversations` (`search`, `all`)
   serves it, under the report's company isolation.
 - Name, phone and e-mail come from the dialer's contact list. If a contact was removed from the list, or `outbound:contact:view` is missing, the

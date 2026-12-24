@@ -66,7 +66,7 @@ public sealed class CampaignTrackingWebTests
 
         var html = WebUtility.HtmlDecode(await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&channel=Email"));
 
-        foreach (var text in new[] { "Total Attempts", "Success Rate", "99.7%", "Total Campaigns", "1,993", "Not Activated", "Export Excel", "Refresh", "Unassigned", "Campaign Mapping", "Forced off" })
+        foreach (var text in new[] { "Total Campaigns", "1,993", "WhatsApp: Not Activated", "Export Excel", "Refresh", "Unassigned", "Campaign Mapping", "Advanced Filters" })
             Assert.Contains(text, html);
         Assert.DoesNotContain("style=\"", html);
         // Technical detail appears only for the campaign that was clicked.
@@ -74,6 +74,11 @@ public sealed class CampaignTrackingWebTests
         var opened = await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&show=1");
         Assert.Contains("OUTBOUND-MESSAGE-SENT", opened);
         Assert.Contains("Sending failed", opened);
+        foreach (var text in new[] { "Status: Forced off", "Success rate", "99.7%", "Delivery failed", "Sent does not mean delivered", "All campaigns" })
+            Assert.Contains(text, opened);
+        // The list itself carries none of the details-only figures.
+        foreach (var text in new[] { "99.7%", "Forced off", "Success rate", "Pending", "<progress", "<svg class=\"ct-" })
+            Assert.DoesNotContain(text, html);
         var records = Regex.Match(html, "href=\"(/CampaignTracking/Details\\?campaignId=1&outcome=success[^\"]*)\"").Groups[1].Value;
         var details = WebUtility.HtmlDecode(await client.GetStringAsync(records));
         foreach (var text in new[] { "Test Customer", "test@example.test", "conv-1", "05 Nov 2026 13:30", "Next", "Delivered", "Unit Code", "Tower A",
@@ -104,6 +109,50 @@ public sealed class CampaignTrackingWebTests
         using var sheet = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
         Assert.Contains("<v>1993</v>", await sheet.ReadToEndAsync());
         Assert.Contains(api.Requests, r => r.Contains($"snapshotId={Api.Snapshot}"));
+    }
+
+    private sealed class ListApi : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath != "/api/campaign-tracking") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            var unread = MetricCellDto.Missing(MetricStates.NotDetermined);
+            var unverified = new OutcomeSummaryDto(MetricCellDto.Of(488), unread, unread, null, 488);
+            var sent = new OutcomeSummaryDto(MetricCellDto.Of(5), MetricCellDto.Of(5), MetricCellDto.Of(0), 100m, 0);
+            var idle = new OutcomeSummaryDto(MetricCellDto.Of(0), MetricCellDto.Of(0), MetricCellDto.Of(0), null, 0);
+            CampaignRowDto Row(int id, string name, OutcomeSummaryDto outcome, DateTime? last) => new(id, $"g{id}", null, "Unassigned", null, null, name,
+                "Voice", "complete", false, outcome, CampaignOutcomeCounts.None with { Unknown = outcome.Unclassified }, MetricCellDto.Of(0), MetricCellDto.Of(0), last,
+                last is { } at ? [new(DateOnly.FromDateTime(at), at, at, outcome.Unclassified, 0, 0, outcome.Unclassified)] : []);
+            var report = new CampaignTrackingReportDto(new(2026, 11, 1), new(2026, 11, 30), default, default, Guid.NewGuid(), DateTime.UtcNow, true, [],
+                new(unverified, sent, idle, 3),
+                [Row(1, "Older campaign", sent, new DateTime(2026, 11, 2)), Row(2, "Idle campaign", idle, null), Row(3, "Latest campaign", unverified, new DateTime(2026, 11, 20))],
+                [], new([], true, ["Dubai"], [], []), false);
+            return Task.FromResult(FakeGenesys.Json(System.Text.Json.JsonSerializer.SerializeToElement(report,
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))));
+        }
+    }
+
+    [Fact]
+    public async Task TheListHidesIdleCampaigns_SortsByLatestSending_AndNeverShowsAnUnverifiedZero()
+    {
+        using var factory = CollectionsWebHost.Factory(new ListApi());
+        var client = factory.CreateClient();
+
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30"));
+        Assert.DoesNotContain("Idle campaign", html);
+        Assert.Contains("1 campaign(s) with no activity are hidden", html);
+        Assert.True(html.IndexOf("Latest campaign", StringComparison.Ordinal) < html.IndexOf("Older campaign", StringComparison.Ordinal));
+        Assert.Contains("Not determined", html);
+        Assert.DoesNotContain("<details class=\"ct-advanced\" open", html);
+
+        var all = await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&inactive=true&emirate=Dubai");
+        Assert.Contains("Idle campaign", all);
+        Assert.Contains("<details class=\"ct-advanced\" open", all);
+
+        // In the details view a day with unrecognised attempts and no success says so, not 0.
+        var opened = await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&show=3");
+        Assert.Contains("<td class=\"cell-num\">Not determined</td>", opened);
+        Assert.DoesNotContain("<td class=\"cell-num\">0</td><td class=\"cell-num\">0</td>", opened);
     }
 
     [Theory]

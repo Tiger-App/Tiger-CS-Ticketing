@@ -45,7 +45,7 @@
                 {
                     <a class="panel ct-outcome @(filter == r.Filter ? "ct-outcome--active" : "")" href="@Model.Href(filter)" aria-current="@(filter == r.Filter ? "true" : null)">
                         <span class="ct-card__label">@label</span>
-                        <span class="ct-outcome__value">@counts.GetValueOrDefault(filter).ToString("N0", CultureInfo.InvariantCulture)</span>
+                        <span class="ct-outcome__value">@(filter == "success" ? IndexModel.Verified(counts.GetValueOrDefault(filter), counts.GetValueOrDefault("pending") + counts.GetValueOrDefault("unknown")) : counts.GetValueOrDefault(filter).ToString("N0", CultureInfo.InvariantCulture))</span>
                     </a>
                 }
             </nav>
