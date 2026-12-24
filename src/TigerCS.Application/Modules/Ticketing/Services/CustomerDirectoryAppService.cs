@@ -1,4 +1,8 @@
+using Microsoft.Extensions.Logging;
 using TigerCS.Application.Modules.Collections.Abstractions;
+using TigerCS.Application.Modules.CustomerVerification.CrmIntegration;
+using TigerCS.Application.Modules.CustomerVerification.Dto;
+using TigerCS.Application.Modules.CustomerVerification.Services;
 using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Application.Modules.Ticketing.Dto;
 using TigerCS.Domain.Common;
@@ -18,7 +22,9 @@ namespace TigerCS.Application.Modules.Ticketing.Services;
 public sealed class CustomerDirectoryAppService(
     ICustomerDirectoryRepository repository,
     TicketQueryAppService ticketQueryAppService,
-    ICollectionsCrmOwnerStore? crmOwners = null)
+    ICollectionsCrmOwnerStore? crmOwners = null,
+    CrmBuyerLookupAppService? crmBuyerLookup = null,
+    ILogger<CustomerDirectoryAppService>? logger = null)
 {
     public const int DefaultPageSize = 25;
     public const int MaxPageSize = 100;
@@ -124,7 +130,8 @@ public sealed class CustomerDirectoryAppService(
         Guid callerEmployeeId,
         IReadOnlyCollection<string> callerRoles,
         string customerKey,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeCrmContact = false)
     {
         if (!CustomerIdentity.TryParse(customerKey, out var identity))
         {
@@ -143,10 +150,81 @@ public sealed class CustomerDirectoryAppService(
             profile = await TryBuildCrmOnlyProfileAsync(identity, crmId, cancellationToken);
         }
 
+        if (profile is not null && includeCrmContact && identity.Kind == CustomerIdentityKind.Crm && identity.CrmBuyerCustomerId is { } contactCrmId)
+        {
+            profile = profile with { CrmContact = await ResolveCrmContactAsync(contactCrmId, cancellationToken) };
+        }
+
         return profile is null
             ? CustomerDirectoryProfileResult.Failure(CustomerDirectoryProfileOutcome.NotFound)
             : CustomerDirectoryProfileResult.Success(profile);
     }
+
+    /// <summary>
+    /// The CRM contact of one CRM customer, never from ticket history: the stored GetUnitOwners snapshot (name, Arabic name, e-mail, mobile) is the fallback, and CRM's own GetBuyerByPhone,
+    /// asked with the snapshot's mobile, is the live read. The live record counts only when it is this exact CRM customer (never matched by phone alone, never another customer's data);
+    /// a blank live value is filled from the snapshot. Best-effort: a failed read yields what it can, never an exception.
+    /// </summary>
+    private async Task<CustomerCrmContactDto?> ResolveCrmContactAsync(int crmId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<CrmCustomerUnitRow> rows = [];
+        if (crmOwners is not null)
+        {
+            try { rows = await crmOwners.GetCustomerUnitsAsync(crmId, cancellationToken); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger?.LogWarning(ex, "The CRM owner snapshot could not be read for the contact of CRM customer {CrmCustomerId}.", crmId);
+            }
+        }
+
+        var snapshotArabic = Clean(rows.Select(r => r.FullNameArabic).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)));
+        var snapshotName = Clean(rows.Select(r => r.FullName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)));
+        // The snapshot keeps English, else Arabic, in one name: when it is the Arabic one it is not an English name.
+        var snapshotEnglish = snapshotName is not null && !string.Equals(snapshotName, snapshotArabic, StringComparison.Ordinal) ? snapshotName : null;
+        var snapshotEmail = Clean(rows.Select(r => r.Email).FirstOrDefault(e => !string.IsNullOrWhiteSpace(e)));
+        var snapshotPhone = Clean(rows.Select(r => r.Mobile).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)))
+            ?? Clean(rows.Select(r => r.PhoneNorm).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)));
+
+        var liveStatus = "NotAttempted";
+        CrmCustomerDto? live = null;
+        if (crmBuyerLookup is not null)
+        {
+            if (snapshotPhone is null)
+            {
+                liveStatus = "NoPhone";
+            }
+            else
+            {
+                var lookup = await crmBuyerLookup.GetBuyerByPhoneAsync(snapshotPhone, cancellationToken);
+                if (lookup.Outcome == CrmBuyerLookupOutcome.Success && lookup.Buyers is { Count: > 0 } buyers)
+                {
+                    live = buyers.FirstOrDefault(b => b.Customer.CustomerId == crmId)?.Customer;
+                    liveStatus = live is null ? "NotFoundInCrm" : "Found";
+                }
+                else
+                {
+                    liveStatus = lookup.Outcome switch
+                    {
+                        CrmBuyerLookupOutcome.NotFound => "NotFoundInCrm",
+                        CrmBuyerLookupOutcome.AmbiguousCustomerMatch => "AmbiguousCustomerMatch",
+                        _ => "CrmUnavailable",
+                    };
+                    logger?.LogWarning("The live CRM contact lookup for CRM customer {CrmCustomerId} ended as {LiveStatus} (gateway outcome {Outcome}).", crmId, liveStatus, lookup.Outcome);
+                }
+            }
+        }
+
+        if (live is null && rows.Count == 0) return null;
+        return new CustomerCrmContactDto(
+            Clean(live?.FullNameEnglish) ?? snapshotEnglish,
+            Clean(live?.FullNameArabic) ?? snapshotArabic,
+            Clean(live?.Email) ?? snapshotEmail,
+            Clean(live?.MobileNumber) ?? snapshotPhone,
+            live is not null ? "Live" : "Snapshot",
+            liveStatus);
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private async Task<CustomerDirectoryProfileDto?> TryBuildCrmOnlyProfileAsync(CustomerIdentity identity, int crmId, CancellationToken cancellationToken)
     {
@@ -171,7 +249,8 @@ public sealed class CustomerDirectoryAppService(
             .Select(r => new CustomerDirectoryUnitDto(
                 string.IsNullOrWhiteSpace(r.ProjectName) ? r.ProjectCode : r.ProjectName.Trim(), r.UnitNumber, "Crm", 0, seenAt, r.UnitId, null))
             .ToList();
+        var emails = rows.Select(r => r.Email.Trim()).Where(e => e.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return new CustomerDirectoryProfileDto(
-            identity.Key, identity.Kind.ToString(), name, phones, [], "Crm", crmId, null, null, 0, 0, seenAt, seenAt, 0, units, [], []);
+            identity.Key, identity.Kind.ToString(), name, phones, emails, "Crm", crmId, null, null, 0, 0, seenAt, seenAt, 0, units, [], []);
     }
 }

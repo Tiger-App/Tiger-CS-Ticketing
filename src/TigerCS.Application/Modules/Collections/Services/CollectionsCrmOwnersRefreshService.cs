@@ -127,6 +127,6 @@ public sealed class CollectionsCrmOwnersRefreshService(
         var name = !string.IsNullOrWhiteSpace(owner.FullNameEnglish) ? owner.FullNameEnglish!.Trim() : owner.FullNameArabic?.Trim() ?? "";
         var mobile = owner.MobileNumber?.Trim() ?? ""; var email = owner.Email?.Trim() ?? "";
         return (new(key, code.Trim(), owner.UnitNumber.Trim(), owner.LeadId, owner.LeadStatus, owner.CustomerId, owner.UnitId, owner.ProjectId, name, mobile, email,
-            CollectionsContactNormalizer.NormalizePhone(mobile), CollectionsContactNormalizer.NormalizeEmail(email), owner.ProjectName?.Trim() ?? ""), null);
+            CollectionsContactNormalizer.NormalizePhone(mobile), CollectionsContactNormalizer.NormalizeEmail(email), owner.ProjectName?.Trim() ?? "", owner.FullNameArabic?.Trim() ?? ""), null);
     }
 }

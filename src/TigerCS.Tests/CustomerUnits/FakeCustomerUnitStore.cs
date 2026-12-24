@@ -32,7 +32,7 @@ public sealed class FakeCustomerUnitStore : ICollectionsCrmOwnerStore
             .GroupBy(r => (r.CustomerId, r.UnitId))
             .Select(g => new CrmCustomerUnitRow(
                 g.Key.CustomerId, g.Max(r => r.FullName)!, g.Max(r => r.Mobile)!, g.Max(r => r.PhoneNorm)!, g.Max(r => r.ProjectId), g.Max(r => r.ProjectCode)!, g.Max(r => r.ProjectName)!,
-                g.Key.UnitId, g.Max(r => r.UnitNumber)!, g.Max(r => r.UnitKey)!, g.Min(r => r.LeadStatus)));
+                g.Key.UnitId, g.Max(r => r.UnitNumber)!, g.Max(r => r.UnitKey)!, g.Min(r => r.LeadStatus), g.Max(r => r.Email)!, g.Max(r => r.FullNameArabic)!));
 
     public Task<CrmCustomerUnitPage> ListCustomerUnitsAsync(CrmCustomerUnitQuery q, CancellationToken cancellationToken)
     {
