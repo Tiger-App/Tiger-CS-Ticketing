@@ -1,26 +1,41 @@
 # Management Dashboard and ticket company
 
-A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Collections Campaigns are untouched) summarising tickets by three reporting groups: **Tiger Properties**, **Tasleeh** and **Leasing (Sabeel & Hirmas)**.
+A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Collections Campaigns are untouched) summarising tickets per company and department. **Hirmas (Dubai) and Sabeel (Sharjah) are separate companies.**
 
 ## Who can use it
 
 CS Manager, General Manager, Chairman/CEO and System Administrator (the existing role names; System Administrator through the ADR-0024 override). Role-only: a per-user permission grant (for example `Reports.View`) never opens it.
 Enforced on the API (`ManagementDashboard` policy on `api/management-dashboard/*`), again inside `ManagementDashboardAppService`, and on the Web (`/ManagementDashboard` folder policy). The navigation item is hidden from everyone else. The Excel export and the ticket drill-downs read through the same authorized API calls.
 
-## Reporting groups (what the dashboard shows)
+## Companies and departments (configuration)
 
-Sabeel and Hirmas cannot yet be separated reliably, so the dashboard has **three** cards and no Sabeel, Hirmas or Pending Location card:
+The companies are the `CampaignCompanies` rows; `CompanyDepartments` says which departments each is reported through. Nothing is hardcoded in the dashboard. A ticket is placed by its **current department** and, for a shared department, by the company recorded on it (`Tickets.Company`, set from the Leasing Location).
 
-| Group (key) | Tickets |
-|---|---|
-| Tiger Properties (`TigerProperties`) | CS, COL, REG, HO, CC and ACC tickets |
-| Tasleeh (`Tasleeh`) | FM tickets |
-| Leasing (Sabeel & Hirmas) (`Leasing`) | **every LCS ticket**, historical and new |
-| Unclassified (`Unclassified`) | a ticket with a missing or unknown department only - all eight existing departments are covered, and **never an LCS ticket** |
+Initial configuration (only for departments that exist):
 
-Grouping uses the ticket's **current department only** (`CS`, `COL`, `REG`, `HO`, `CC`, `ACC` → Tiger Properties; `FM` → Tasleeh; `LCS` → Leasing (Sabeel & Hirmas)). `Tickets.Company` and the Leasing Location are **not** consulted, so historical and new tickets group identically, and a transferred ticket follows its current department. Only a missing or unknown department is Unclassified.
+| Company | Departments | Condition |
+|---|---|---|
+| Tiger Properties | CS, COL, REG, HO, CC, ACC | every ticket in the department |
+| Tasleeh | FM | every ticket in the department |
+| Sabeel (Sharjah) | LCS | the ticket's recorded company is Sabeel |
+| Hirmas (Dubai) | LCS | the ticket's recorded company is Hirmas |
+| Unclassified | - | anything else, including an LCS ticket with neither company recorded |
 
-The grouping is **derived at read time** (`ManagementGroupRules`, mirrored in SQL by `ManagementGrouping.InGroup`): nothing new is stored, **no migration**, and `Tickets.Company` / the Leasing Location are untouched. No historical ticket needs to be classified by hand. The same grouping drives every KPI, the overall row, SLA Compliance, the company detail (`/ManagementDashboard/Company/Leasing`), the drill-downs (`company=Leasing`) and the Excel export (rows: the three groups, Unclassified, All Companies), so All Companies = the three groups + Unclassified for every figure. `Sabeel` / `Hirmas` are no longer valid company keys (422 / not found).
+A company is never guessed. To add a department to a company, insert a `CompanyDepartments` row (`RequiresTicketCompany = 0` for a department that belongs to that company alone). There is no admin screen for this.
+
+### Open items: needs a business decision
+
+* **Customer Services for Hirmas and Sabeel.** The structure is a Leasing department and a Customer Services department for each. Only one leasing department (`LCS`) exists, and `CS` reports under Tiger Properties. Which departments are these? Either name existing ones or approve creating them.
+* **Creating them changes workflows**, none of which is done here: categories and request types, default classification, queue and Genesys mappings, user memberships, and the Leasing Location rule, which is tied to the code `LCS` (`TicketCompanyRules.LeasingDepartmentCode`).
+* **Historical LCS tickets** with no company show as Unclassified. `Set Leasing Location` can classify open ones; it refuses closed ones. Nothing is backfilled.
+* **Transfers into LCS** keep the company the ticket already has (for example Tiger Properties), so it shows as Unclassified. Asking for the location on transfer would be a workflow change.
+
+Check before release: how many tickets become Unclassified.
+
+```sql
+SELECT t.Company, t.TicketStatus, COUNT(*) FROM Tickets t JOIN Departments d ON d.DepartmentId = t.CurrentDepartmentId
+WHERE d.Code = 'LCS' GROUP BY t.Company, t.TicketStatus ORDER BY t.Company, t.TicketStatus;
+```
 
 ## Company classification (persisted data, unchanged)
 
@@ -41,6 +56,8 @@ Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties
 
 ## Layout (executive redesign)
 
+> Written before the Sabeel / Hirmas split: read "three group cards" as one card per company.
+
 UI only: no calculation, classification, authorization, filter, export or drill-down changed, and there is no migration. Styles are scoped to `.mgmt-page` / `.mgmt-exec` in `site.css`; the operational Dashboard and Collections are untouched.
 
 * Compact header: title, period, From / To / Apply (Clear) and Export Excel on one row.
@@ -48,7 +65,7 @@ UI only: no calculation, classification, authorization, filter, export or drill-
 * Three group cards side by side (one accent each: gold, teal, indigo - never a status colour; originally four cards in a 2 x 2 grid, since reduced to three): Received / Closed | Open / SLA Breached, an SLA Compliance bar, gold horizontal stars with the score out of 5, and one row of Closed by Human Agent / AI Agent (count and share). **View Details** opens the company dashboard.
 * **N/A** (never 0% or 0.0) when no SLA was evaluated or no review is eligible. SLA Breached is green at 0 and red above 0.
 * Closed can exceed Received because Closed counts every ticket closed in the period, including ones received earlier; an info marker appears on Closed when that happens and the legend explains it.
-* Unclassified (a department with no group; never Leasing) is a compact warning with its count, its share of tickets received and a Review tickets action (a calm green line at 0).
+* Unclassified (no configured company, including a Leasing ticket with neither company recorded) is a compact warning with its count, its share of tickets received and a Review tickets action (a calm green line at 0).
 * The stars were stacked vertically because their styles lived only under `.dashboard-workspace`; they are now styled for the Management pages.
 * Screenshots: `docs/images/management-dashboard-redesign/`. It fits 1920x1080 and 1440x900 without scrolling.
 
@@ -72,3 +89,54 @@ Total = created in the UAE date range; Open and SLA Breached = the current activ
 ## Deploying
 
 `Deploy_TigerCS_PROD_AddTicketCompany.sql` (dry run by default) adds the column/index and the backfill; run it before the new API/Web build. EF script: `AddTicketCompany.sql`.
+
+`Deploy_TigerCS_PROD_AddCompanyDepartments.sql` (dry run by default) creates and fills `CompanyDepartments`. **Run it before the new API/Web build**: the dashboard needs the table. EF script: `AddCompanyDepartments.sql`. Neither has been run, and no SQL Server was available to test them.
+
+## Filters, closure statistics and campaign summary
+
+### Filters
+
+From, To, Company, Emirate and Department. Choosing a company offers only its departments. Company and Department narrow every ticket figure, drill-down, campaign summary and the Excel export (Department is the ticket's current department). **Emirate applies to Campaign Tracking only**: tickets record no emirate (the Leasing Location is not an emirate field and is not used as one). The page says so when an emirate is selected.
+
+Only Management Dashboard roles can use the page. They read every department's tickets, as before. The campaign section additionally needs `CampaignTracking.View` and applies Campaign Tracking's own company isolation.
+
+### Created versus closed
+
+| Figure | Tickets counted |
+|---|---|
+| Received (Total), Tickets by Source | created in the period |
+| Closed, Closed By, Employee Closures | currently Closed, latest closure in the period |
+| Closure Rate | created in the period and closed now / created in the period |
+| Open | current backlog, any age |
+
+A reopened ticket that is still open is not counted as closed. A ticket closed again is counted once, against its latest closure.
+
+### Source
+
+The channel of the ticket's originating interaction, listed from the `Channels` table. Tickets without one show as "Not recorded". The seeded channels include no "Email" or "Manual" entry. A manually created ticket carries whatever channel the agent picked.
+
+### Closed by
+
+Decided from the latest closing audit entry, never from the assignee (`ClosureAttribution`).
+
+| Result | Evidence |
+|---|---|
+| Human Agent / Employee | `Close`, or a Queueing System closure that names the employee |
+| AI | `AutoCloseByAi` |
+| System | inactivity, document delivery and AI-only time limit closures; service or integration accounts |
+| Customer | shown as "Not recorded": no workflow lets a customer close a ticket |
+| Unknown | no closing audit entry (for the current closure), no actor, or a Queueing System closure that names no employee |
+
+Queueing System closures with no employee may include genuine automatic cancellations; the data cannot tell them apart.
+
+### Latest Campaign Summary
+
+The latest UAE day with recorded conversations per company and channel, read from the Campaign Tracking report. Campaign creation and modification dates are never used. The report's 186-day range limit applies. It loads after the page.
+
+### Not included, and not verified
+
+* The Excel export has sheets for Departments, Tickets by Source, Closed By, Employee Closures and Latest Campaigns.
+* No statistic has been checked against Production data.
+* The new queries are tested on SQLite only. The SQL Server tests were skipped.
+* Campaign figures in tests come from stubbed Genesys data.
+* Query performance on Production volumes is unmeasured. Closure attribution reads `AuditEntries` by entity; see `Optional_TigerCS_PROD_AuditEntries_EntityIndex.sql`.

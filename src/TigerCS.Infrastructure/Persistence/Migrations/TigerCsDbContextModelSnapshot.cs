@@ -17,7 +17,7 @@ namespace TigerCS.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -3183,6 +3183,37 @@ namespace TigerCS.Infrastructure.Persistence.Migrations
                     b.ToTable("Channels", (string)null);
                 });
 
+            modelBuilder.Entity("TigerCS.Domain.Modules.Ticketing.CompanyDepartment", b =>
+                {
+                    b.Property<int>("CompanyDepartmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CompanyDepartmentId"));
+
+                    b.Property<int>("CampaignCompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DepartmentId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("RequiresTicketCompany")
+                        .HasColumnType("bit");
+
+                    b.HasKey("CompanyDepartmentId");
+
+                    b.HasIndex("DepartmentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CompanyDepartments_WholeDepartment")
+                        .HasFilter("[RequiresTicketCompany] = 0");
+
+                    b.HasIndex("CampaignCompanyId", "DepartmentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CompanyDepartments_CompanyDepartment");
+
+                    b.ToTable("CompanyDepartments", (string)null);
+                });
+
             modelBuilder.Entity("TigerCS.Domain.Modules.Ticketing.CustomerContactDetail", b =>
                 {
                     b.Property<long>("CustomerContactDetailId")
@@ -5635,6 +5666,21 @@ namespace TigerCS.Infrastructure.Persistence.Migrations
                     b.HasOne("TigerCS.Domain.Modules.SlaAndEscalation.TicketSlaInstance", null)
                         .WithMany()
                         .HasForeignKey("TicketSlaInstanceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TigerCS.Domain.Modules.Ticketing.CompanyDepartment", b =>
+                {
+                    b.HasOne("TigerCS.Domain.Modules.CampaignTracking.CampaignCompany", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignCompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TigerCS.Domain.Modules.IdentityAndAccess.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -77,6 +77,7 @@ public sealed class DashboardSqliteFixture : IDisposable
         var category = new Category("Leasing Inquiry", leasing.DepartmentId);
         context.Categories.Add(category);
         context.SaveChanges();
+        ConfigureCompanies(context);
         LeasingId = leasing.DepartmentId;
         _leasingCategoryId = category.CategoryId;
         return LeasingId;
@@ -123,6 +124,7 @@ public sealed class DashboardSqliteFixture : IDisposable
         var category = new Category("Maintenance", facilities.DepartmentId);
         context.Categories.Add(category);
         context.SaveChanges();
+        ConfigureCompanies(context);
         FacilitiesId = facilities.DepartmentId;
         _facilitiesCategoryId = category.CategoryId;
         return FacilitiesId;
@@ -156,7 +158,13 @@ public sealed class DashboardSqliteFixture : IDisposable
         using var context = CreateContext();
         context.Database.EnsureCreated();
         SeedReferenceData(context);
+        ConfigureCompanies(context);
     }
+
+    /// <summary>The initial company-department configuration for whatever departments exist now.</summary>
+    public static void ConfigureCompanies(TigerCsDbContext context) =>
+        TigerCS.Infrastructure.Modules.ManagementDashboard.CompanyDepartmentDefaults
+            .ApplyAsync(context, onlyUnconfiguredCompanies: false).GetAwaiter().GetResult();
 
     /// <summary>
     /// A context over this fixture's database. Optional EF Core interceptors
@@ -336,6 +344,14 @@ public sealed class DashboardSqliteFixture : IDisposable
 
     /// <summary>Seeds a bare employee (identity user + employee row), so assignment history can reference them under enforced foreign keys.</summary>
     public Guid AddEmployee(TigerCsDbContext context, string displayName)
+    {
+        var employeeId = Guid.NewGuid();
+        AddEmployee(context, employeeId, displayName);
+        context.SaveChanges();
+        return employeeId;
+    }
+
+    public Guid AddNamedEmployee(TigerCsDbContext context, string displayName)
     {
         var employeeId = Guid.NewGuid();
         AddEmployee(context, employeeId, displayName);

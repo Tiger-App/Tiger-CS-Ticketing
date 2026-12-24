@@ -14,7 +14,7 @@
 <article class="mgmt-co @accent" data-company="@s.CompanyKey" aria-labelledby="mgmt-@s.CompanyKey">
     <header class="mgmt-co__head">
         <span class="mgmt-co__mark" aria-hidden="true">@mark</span>
-        <h2 class="mgmt-co__title" id="mgmt-@s.CompanyKey">@s.CompanyName</h2>
+        <h2 class="mgmt-co__title" id="mgmt-@s.CompanyKey">@s.CompanyName@if (s.Location is not null) { <span class="mgmt-co__location"> · @s.Location</span> }</h2>
         <a class="mgmt-co__details" href="@Model.DetailsHref" aria-label="View Details of @s.CompanyName">View Details <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Arrow)</svg></a>
     </header>
 
@@ -69,4 +69,38 @@
     </div>
 
     @await Html.PartialAsync("_ManagementClosureRow", Model)
+
+    @if (s.Departments is { Count: > 0 } departments && Model.DepartmentHref is { } departmentHref)
+    {
+        <details class="mgmt-depts" open="@(departments.Count <= 2)">
+            <summary>Departments (@departments.Count)</summary>
+            <table>
+                <thead><tr><th scope="col">Department</th><th scope="col">Received</th><th scope="col">Closed</th><th scope="col">Open</th></tr></thead>
+                <tbody>
+                    @foreach (var d in departments)
+                    {
+                        <tr data-department="@d.CompanyKey">
+                            <th scope="row">@d.CompanyName</th>
+                            <td><a data-stat="total" href="@departmentHref(key, d.CompanyKey, ManagementMetric.Total)">@IndexModel.Count(d.TotalTickets)</a></td>
+                            <td><a data-stat="closed" href="@departmentHref(key, d.CompanyKey, ManagementMetric.Closed)">@IndexModel.Count(d.ClosedTickets)</a></td>
+                            <td><a data-stat="open" href="@departmentHref(key, d.CompanyKey, ManagementMetric.Open)">@IndexModel.Count(d.OpenTickets)</a></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </details>
+    }
+
+    <p class="mgmt-rate">
+        <span>Closure Rate</span>
+        @if (s.ClosureRatePercent is null)
+        {
+            <strong class="mgmt-na" data-stat="closure-rate">@IndexModel.NotAvailable</strong>
+        }
+        else
+        {
+            <a data-stat="closure-rate" href="@Model.TicketsHref(key, ManagementMetric.CreatedThenClosed)">@IndexModel.Percent(s.ClosureRatePercent)</a>
+        }
+        <span class="text-secondary">@IndexModel.Count(s.CreatedThenClosedTickets) of @IndexModel.Count(s.TotalTickets) received are now closed</span>
+    </p>
 </article>

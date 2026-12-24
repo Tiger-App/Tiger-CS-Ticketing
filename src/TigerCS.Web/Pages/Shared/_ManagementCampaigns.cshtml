@@ -1,0 +1,70 @@
+@using System.Globalization
+@using TigerCS.Application.Modules.CampaignTracking
+@using TigerCS.Domain.Common
+@using TigerCS.Web.Pages.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.ManagementCampaignsView
+@{
+    var report = Model.Report;
+    static string Text(MetricCellDto cell) => cell.Value is { } v ? v.ToString("N0", CultureInfo.InvariantCulture) : MetricStates.Label(cell.State);
+}
+<h2 class="mgmt-panel__title">Latest Campaign Summary <span>latest actual sending per company and channel in the period</span></h2>
+@if (report is null)
+{
+    <p data-campaigns="unavailable">@(Model.Outcome == ApiOutcome.Forbidden
+        ? "You do not have permission to view Campaign Tracking."
+        : Model.Error ?? "Campaign results could not be loaded.")</p>
+}
+else
+{
+    var failed = report.Sources.Where(s => s.Status != "Ok").ToList();
+    var unread = report.Rows.Count > 0 && report.Rows.All(r => r.Breakdown is null);
+    @if (failed.Count > 0)
+    {
+        <p class="text-secondary" data-campaigns="sources">Incomplete: @string.Join("; ", failed.Select(s => $"{s.Source}: {s.Detail ?? s.Status}"))</p>
+    }
+    @if (Model.Note is not null)
+    {
+        <p class="text-secondary">@Model.Note</p>
+    }
+    @if (report.NoCompanyAccess)
+    {
+        <p>You have no company assigned in Campaign Tracking.</p>
+    }
+    else if (Model.Latest.Count == 0)
+    {
+        <p data-campaigns="none">@(unread ? "Sending results could not be read, so the latest sending is not known." : "No campaign sending was recorded in this period.")</p>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead><tr><th>Company</th><th>Campaign</th><th>Channel</th><th>Sending date (UAE)</th><th>Attempts</th><th>Success</th><th>Failed</th><th>Success rate</th></tr></thead>
+                <tbody>
+                    @foreach (var x in Model.Latest)
+                    {
+                        var o = x.Outcome;
+                        <tr data-campaign="@x.CampaignId" data-channel="@x.Channel">
+                            <td>@x.Company</td>
+                            <td>@x.CampaignName</td>
+                            <td>@x.Channel</td>
+                            <td title="Latest conversation @UaeCalendar.ToUae(x.LastUtc).ToString("HH:mm", CultureInfo.InvariantCulture)">@x.SendingDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</td>
+                            <td>@if (o.Total.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "all")">@Text(o.Total)</a> } else { @Text(o.Total) }</td>
+                            <td>@if (o.Success.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "success")">@Text(o.Success)</a> } else { @Text(o.Success) }</td>
+                            <td>@if (o.Failed.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "failed")">@Text(o.Failed)</a> } else { @Text(o.Failed) }</td>
+                            <td>@(o.SuccessRate is { } rate ? rate.ToString("0.0", CultureInfo.InvariantCulture) + "%" + (o.Unclassified > 0 ? " *" : "") : "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (Model.Latest.Any(x => x.Outcome.Unclassified > 0))
+        {
+            <p class="text-secondary">* Some attempts are still pending or have no recognised outcome.</p>
+        }
+    }
+    @if (!report.NoCompanyAccess && !Model.Latest.Any(x => x.Channel == "WhatsApp"))
+    {
+        <p class="text-secondary" data-campaigns="whatsapp">WhatsApp: @(report.Summary.WhatsApp.Total.State == MetricStates.NotActivated ? "Not Activated" : "no sending recorded in this view").</p>
+    }
+}
+<p><a href="@Model.ReportHref">Open the full Campaign Tracking report</a></p>

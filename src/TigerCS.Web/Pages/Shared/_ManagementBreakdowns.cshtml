@@ -1,0 +1,76 @@
+@using TigerCS.Application.Modules.ManagementDashboard
+@using TigerCS.Web.Pages.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.IndexModel
+@{
+    var data = Model.Data!;
+    var sources = data.Sources ?? [];
+    var closedBy = data.ClosedBy ?? [];
+    var employees = data.Employees ?? [];
+    static string ClosedByLabel(string key) => key switch { "Human" => "Human Agent / Employee", "Ai" => "AI", _ => key };
+}
+<div class="mgmt-breakdowns">
+    <section class="panel mgmt-list" aria-label="Tickets by source" data-mgmt="sources">
+        <h2 class="mgmt-panel__title">Tickets by Source <span>received in the period</span></h2>
+        <ul>
+            @foreach (var source in sources)
+            {
+                var value = source.ChannelId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none";
+                <li data-source="@source.Name">
+                    <span>@source.Name</span>
+                    @if (source.Tickets > 0)
+                    {
+                        <a href="@Model.BreakdownHref(ManagementMetric.Total, "source", value)">@IndexModel.Count(source.Tickets)</a>
+                    }
+                    else
+                    {
+                        <span class="text-secondary">0</span>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+
+    <section class="panel mgmt-list" aria-label="Tickets closed by" data-mgmt="closed-by">
+        <h2 class="mgmt-panel__title">Tickets Closed By <span>closed in the period</span></h2>
+        <ul>
+            @foreach (var row in closedBy)
+            {
+                <li data-closed-by="@row.ClosedBy">
+                    <span>@ClosedByLabel(row.ClosedBy)</span>
+                    @if (row.ClosedBy == nameof(ClosureActor.Customer))
+                    {
+                        <span class="text-secondary" title="No TigerCS workflow lets a customer close a ticket, so no closure can be attributed to one.">Not recorded</span>
+                    }
+                    else if (row.Tickets > 0)
+                    {
+                        <a href="@Model.BreakdownHref(ManagementMetric.Closed, "closedBy", row.ClosedBy)">@IndexModel.Count(row.Tickets)</a>
+                    }
+                    else
+                    {
+                        <span class="text-secondary">0</span>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+
+    <section class="panel mgmt-list" aria-label="Employee closure performance" data-mgmt="employees">
+        <h2 class="mgmt-panel__title">Employee Closures <span>closed by them in the period</span></h2>
+        @if (employees.Count == 0)
+        {
+            <p class="text-secondary">No ticket was closed by an employee.</p>
+        }
+        else
+        {
+            <ul class="mgmt-list__scroll">
+                @foreach (var employee in employees)
+                {
+                    <li data-employee="@employee.EmployeeId">
+                        <span>@employee.EmployeeName</span>
+                        <a href="@Model.BreakdownHref(ManagementMetric.Closed, "employeeId", employee.EmployeeId.ToString())">@IndexModel.Count(employee.Tickets)</a>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+</div>

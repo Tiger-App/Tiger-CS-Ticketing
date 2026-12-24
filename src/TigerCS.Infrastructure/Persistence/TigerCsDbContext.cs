@@ -177,6 +177,7 @@ public class TigerCsDbContext(DbContextOptions<TigerCsDbContext> options)
     public DbSet<TigerCS.Domain.Modules.QueueingIntegration.QueueingUserMapping> QueueingUserMappings => Set<TigerCS.Domain.Modules.QueueingIntegration.QueueingUserMapping>();
 
     public DbSet<TigerCS.Domain.Modules.CampaignTracking.CampaignCompany> CampaignCompanies => Set<TigerCS.Domain.Modules.CampaignTracking.CampaignCompany>();
+    public DbSet<TigerCS.Domain.Modules.Ticketing.CompanyDepartment> CompanyDepartments => Set<TigerCS.Domain.Modules.Ticketing.CompanyDepartment>();
 
     public DbSet<TigerCS.Domain.Modules.CampaignTracking.GenesysCampaign> GenesysCampaigns => Set<TigerCS.Domain.Modules.CampaignTracking.GenesysCampaign>();
 
@@ -277,6 +278,7 @@ public class TigerCsDbContext(DbContextOptions<TigerCsDbContext> options)
         builder.ApplyConfiguration(new UserPermissionOverrideConfiguration());
         builder.ApplyConfiguration(new UserTransferDepartmentConfiguration());
         builder.ApplyConfiguration(new TigerCS.Infrastructure.Modules.CampaignTracking.CampaignCompanyConfiguration());
+        builder.ApplyConfiguration(new TigerCS.Infrastructure.Modules.ManagementDashboard.CompanyDepartmentConfiguration());
         builder.ApplyConfiguration(new TigerCS.Infrastructure.Modules.CampaignTracking.GenesysCampaignConfiguration());
         builder.ApplyConfiguration(new TigerCS.Infrastructure.Modules.CampaignTracking.CampaignCompanyAccessConfiguration());
         builder.ApplyConfiguration(new DepartmentConfiguration());

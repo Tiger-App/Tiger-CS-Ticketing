@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using TigerCS.Infrastructure.Modules.ManagementDashboard;
+using TigerCS.Infrastructure.Persistence;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -19,15 +22,31 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
     [
         "/api/management-dashboard",
         "/api/management-dashboard?dateFrom=2026-08-01&dateTo=2026-09-01",
-        "/api/management-dashboard/tickets?company=Leasing&metric=Open",
+        "/api/management-dashboard/tickets?company=Sabeel&metric=Open",
         "/api/management-dashboard/tickets?company=Unclassified&metric=Total",
-        "/api/management-dashboard/companies/Leasing",
+        "/api/management-dashboard/companies/Sabeel",
+        "/api/management-dashboard/structure",
         "/api/management-dashboard/companies/TigerProperties"
     ];
+
+    /// <summary>The departments each company needs, and the initial configuration over them.</summary>
+    private async Task ConfigureCompaniesAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TigerCsDbContext>();
+        foreach (var (name, code) in new[] { ("Customer Service", "CS"), ("Facilities Management", "FM"), ("Leasing Customer Services", "LCS") })
+        {
+            if (!db.Departments.Any(d => d.Code == code)) db.Departments.Add(new Department(name, code));
+        }
+
+        await db.SaveChangesAsync();
+        await CompanyDepartmentDefaults.ApplyAsync(db, onlyUnconfiguredCompanies: false);
+    }
 
     private async Task<HttpClient> ClientForAsync(string role)
     {
         var (username, password, _) = await factory.SeedEmployeeAsync(role);
+        await ConfigureCompaniesAsync();
         var client = factory.CreateClient();
         var login = await (await client.PostAsJsonAsync("/api/auth/login", new LoginRequestDto(username, password)))
             .Content.ReadFromJsonAsync<LoginResponseDto>();
@@ -49,7 +68,7 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
         }
 
         var summary = await client.GetFromJsonAsync<ManagementDashboardDto>("/api/management-dashboard");
-        Assert.Equal(["TigerProperties", "Tasleeh", "Leasing"], summary!.Companies.Select(c => c.CompanyKey));
+        Assert.Equal(["TigerProperties", "Tasleeh", "Sabeel", "Hirmas"], summary!.Companies.Select(c => c.CompanyKey));
         var parts = summary.Companies.Append(summary.Unclassified).ToList();
         Assert.Equal(summary.Overall.TotalTickets, parts.Sum(p => p.TotalTickets));
     }
@@ -76,7 +95,7 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
         var anonymous = factory.CreateClient();
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/management-dashboard")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/management-dashboard/tickets?company=Leasing")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/management-dashboard/tickets?company=Sabeel")).StatusCode);
     }
 
     [Fact]
@@ -85,7 +104,7 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
         var manager = await ClientForAsync(Roles.CsManager);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/tickets?company=Contoso")).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/tickets?company=Leasing&metric=Nope")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/tickets?company=Sabeel&metric=Nope")).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/companies/All")).StatusCode);
     }
 

@@ -15,14 +15,17 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
     public DateOnly? DateFrom { get; private set; }
     public DateOnly? DateTo { get; private set; }
     public int PageNumber { get; private set; } = 1;
+    public int? DepartmentId { get; private set; }
+    public string? Source { get; private set; }
+    public string? ClosedBy { get; private set; }
+    public Guid? EmployeeId { get; private set; }
     public ManagementTicketsDto? Result { get; private set; }
     public ApiOutcome Outcome { get; private set; }
 
     public string Title => $"{CompanyLabel} · {MetricLabel(Result?.Metric ?? Metric)}";
 
-    public string CompanyLabel => Company is null || string.Equals(Company, ManagementCompanyKeys.All, StringComparison.OrdinalIgnoreCase)
-        ? "All Companies"
-        : ManagementCompanyKeys.TryParse(Company, out var parsed) && parsed is { } g ? Domain.Modules.Ticketing.ManagementGroupRules.DisplayName(g) : "Unclassified";
+    public string CompanyLabel => Result?.CompanyName
+        ?? (Company is null || string.Equals(Company, ManagementCompanyKeys.All, StringComparison.OrdinalIgnoreCase) ? "All Companies" : Company);
 
     /// <summary>The review drill-downs (Reviewed, Average Review Score) list each ticket's score and review.</summary>
     public bool ShowsReviews => string.Equals(Result?.Metric ?? Metric, nameof(ManagementMetric.Reviewed), StringComparison.OrdinalIgnoreCase)
@@ -37,24 +40,48 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
 
     public int TotalPages => Result is null ? 1 : Math.Max(1, (int)Math.Ceiling(Result.TotalCount / (double)Result.PageSize));
 
-    public async Task OnGetAsync(string? company, string? metric, DateOnly? dateFrom, DateOnly? dateTo, int page, CancellationToken cancellationToken)
+    public async Task OnGetAsync(string? company, string? metric, DateOnly? dateFrom, DateOnly? dateTo, int page, int? departmentId, string? source,
+        string? closedBy, Guid? employeeId, CancellationToken cancellationToken)
     {
+        DepartmentId = departmentId;
+        Source = source;
+        ClosedBy = closedBy;
+        EmployeeId = employeeId;
         Company = company;
         Metric = metric;
         DateFrom = dateFrom;
         DateTo = dateTo;
         PageNumber = page < 1 ? 1 : page;
-        var response = await client.GetTicketsAsync(company, metric, dateFrom, dateTo, PageNumber, PageSize, cancellationToken);
+        var response = await client.GetTicketsAsync(company, metric, dateFrom, dateTo, PageNumber, PageSize, cancellationToken,
+            departmentId, source, closedBy, employeeId);
         Outcome = response.Outcome;
         Result = response.IsSuccess ? response.Value : null;
     }
 
     public string PageHref(int page) =>
-        $"/ManagementDashboard/Tickets?company={Uri.EscapeDataString(Company ?? "")}&metric={Uri.EscapeDataString(Metric ?? "")}" + DateQuery("&") + $"&page={page}";
+        $"/ManagementDashboard/Tickets?company={Uri.EscapeDataString(Company ?? "")}&metric={Uri.EscapeDataString(Metric ?? "")}" + DateQuery("&")
+        + NarrowingQuery() + $"&page={page}";
 
-    /// <summary>A row's group key as the label shown in the table.</summary>
-    public static string GroupLabel(string key) =>
-        ManagementCompanyKeys.TryParse(key, out var parsed) && parsed is { } g ? Domain.Modules.Ticketing.ManagementGroupRules.DisplayName(g) : key;
+    private string NarrowingQuery() =>
+        (DepartmentId is { } d ? $"&departmentId={d.ToString(CultureInfo.InvariantCulture)}" : "")
+        + (Source is null ? "" : $"&source={Uri.EscapeDataString(Source)}")
+        + (ClosedBy is null ? "" : $"&closedBy={Uri.EscapeDataString(ClosedBy)}")
+        + (EmployeeId is { } e ? $"&employeeId={e}" : "");
+
+    /// <summary>What narrows the list beyond the company and figure, in words.</summary>
+    public string? NarrowingLabel
+    {
+        get
+        {
+            var first = Result?.Tickets.FirstOrDefault();
+            var parts = new List<string>();
+            if (DepartmentId is not null) parts.Add("Department: " + (first?.DepartmentName ?? "selected"));
+            if (Source is not null) parts.Add("Source: " + (first?.Source ?? "selected"));
+            if (ClosedBy is not null) parts.Add("Closed by: " + ClosedBy);
+            if (EmployeeId is not null) parts.Add("Closed by: " + (first?.ClosedBy ?? "selected employee"));
+            return parts.Count == 0 ? null : string.Join(" · ", parts);
+        }
+    }
 
     public static string MetricLabel(string? metric) => metric switch
     {
@@ -66,6 +93,7 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
         "Reviewed" => "Reviewed Tickets",
         "NotReviewed" => "Not Reviewed Tickets",
         "ReviewScore" => "Average Review Score",
+        "CreatedThenClosed" => "Created in Period and Closed",
         _ => "Total Tickets"
     };
 

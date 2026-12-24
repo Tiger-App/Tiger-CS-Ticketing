@@ -362,6 +362,7 @@ public static class WorkflowReferenceData
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await TigerCS.Infrastructure.Modules.ManagementDashboard.CompanyDepartmentDefaults.ApplyAsync(dbContext, cancellationToken: cancellationToken);
 
         if (!await dbContext.Workflows.AnyAsync(cancellationToken))
         {
