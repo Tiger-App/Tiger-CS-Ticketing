@@ -83,7 +83,8 @@ INSERT @Repo (MigrationId) VALUES
     (N'20261126154428_AddEmployeeReviewActivationCodes'),
     (N'20261126175759_AddQueueingTicketTypeName'),
     (N'20261201130902_AddTicketCompany'),
-    (N'20261222085439_AddCampaignTracking');
+    (N'20261222085439_AddCampaignTracking'),
+    (N'20261224060103_AddCompanyDepartments');
 
 -- 1. Pending: in the repository, not applied in production
 SELECT r.MigrationId AS PendingMigration FROM @Repo r
@@ -138,7 +139,8 @@ FROM (VALUES
     (N'AddTicketCompany', N'column Tickets.Company', N'Tickets', N'Company'),
     (N'AddCampaignTracking', N'table CampaignCompanies', N'CampaignCompanies', NULL),
     (N'AddCampaignTracking', N'table CampaignCompanyAccess', N'CampaignCompanyAccess', NULL),
-    (N'AddCampaignTracking', N'table GenesysCampaigns', N'GenesysCampaigns', NULL)
+    (N'AddCampaignTracking', N'table GenesysCampaigns', N'GenesysCampaigns', NULL),
+    (N'AddCompanyDepartments', N'table CompanyDepartments', N'CompanyDepartments', NULL)
 ) x(Migration, Object, Tbl, Col)
 ORDER BY Present, x.Migration;
 

@@ -80,8 +80,8 @@ public sealed record DashboardOverviewQuery(
     Guid? ClosedAssigneeEmployeeId = null,
     ManagementCompanyFilter? CompanyFilter = null);
 
-/// <summary>Narrows a dashboard read to one Management Dashboard group (Tiger Properties, Tasleeh, Leasing), or - when <see cref="Group"/> is null - to the tickets that belong to no group (Unclassified).</summary>
-public sealed record ManagementCompanyFilter(ManagementGroup? Group);
+/// <summary>Narrows a dashboard read to one configured company, or - when <see cref="CompanyId"/> is null - to the tickets that belong to none (Unclassified).</summary>
+public sealed record ManagementCompanyFilter(TigerCS.Application.Modules.ManagementDashboard.ManagementStructure Structure, int? CompanyId);
 
 /// <summary>One aggregated row: a dimension value (null key = the value is not recorded on the ticket, e.g. no originating channel, no request type, Unclassified priority) with its display label and count. <paramref name="Code"/> is the stable master-data code where the dimension has one (channels), so the UI can pick a glyph without comparing names.</summary>
 public sealed record DashboardCountRow<TKey>(TKey? Key, string Label, int Count, string? Code = null) where TKey : struct;

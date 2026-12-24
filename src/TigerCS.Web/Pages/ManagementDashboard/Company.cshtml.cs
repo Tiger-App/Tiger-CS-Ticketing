@@ -37,14 +37,26 @@ public sealed class CompanyModel(ManagementDashboardApiClient client) : PageMode
         DateFrom = dateFrom;
         DateTo = dateTo;
 
-        if (!ManagementDashboardAppService.TryParseCompanyFilter(company, out var filtered, out var parsed) || !filtered)
+        var structure = await client.GetStructureAsync(cancellationToken);
+        if (!structure.IsSuccess || structure.Value is null)
+        {
+            Outcome = structure.Outcome;
+            return;
+        }
+
+        if (string.Equals(company, ManagementCompanyKeys.Unclassified, StringComparison.OrdinalIgnoreCase))
+        {
+            (CompanyKey, CompanyName) = (ManagementCompanyKeys.Unclassified, TicketCompanyRules.UnclassifiedLabel);
+        }
+        else if (structure.Value.Companies.FirstOrDefault(c => string.Equals(c.Key, company, StringComparison.OrdinalIgnoreCase)) is { } known)
+        {
+            (CompanyKey, CompanyName) = (known.Key, known.Name);
+        }
+        else
         {
             Outcome = ApiOutcome.NotFound;
             return;
         }
-
-        CompanyKey = ManagementCompanyKeys.Of(parsed);
-        CompanyName = parsed is { } known ? ManagementGroupRules.DisplayName(known) : TicketCompanyRules.UnclassifiedLabel;
 
         var result = await client.GetCompanyAsync(CompanyKey, dateFrom, dateTo, cancellationToken, departmentId);
         Outcome = result.Outcome;

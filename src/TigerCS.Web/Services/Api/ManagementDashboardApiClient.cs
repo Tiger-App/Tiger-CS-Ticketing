@@ -14,6 +14,9 @@ public sealed class ManagementDashboardApiClient(HttpClient httpClient, ILogger<
         string? company = null, int? departmentId = null) =>
         GetAsync<ManagementDashboardDto>(Path("api/management-dashboard", Filters(Dates(dateFrom, dateTo), company, departmentId)), cancellationToken);
 
+    public Task<ApiResult<ManagementStructureDto>> GetStructureAsync(CancellationToken cancellationToken) =>
+        GetAsync<ManagementStructureDto>("api/management-dashboard/structure", cancellationToken);
+
     public Task<ApiResult<DashboardOverviewDto>> GetCompanyAsync(string company, DateOnly? dateFrom, DateOnly? dateTo, CancellationToken cancellationToken,
         int? departmentId = null) =>
         GetAsync<DashboardOverviewDto>(Path($"api/management-dashboard/companies/{Uri.EscapeDataString(company)}",

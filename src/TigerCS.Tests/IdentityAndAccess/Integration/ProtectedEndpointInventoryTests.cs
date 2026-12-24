@@ -223,6 +223,7 @@ public class ProtectedEndpointInventoryTests : IClassFixture<TigerCsApiFactory>
         ["GET /api/customers/{customerKey}/messages"] = nameof(CrmMessages.CustomerMessagesEndpointTests.SystemAdministrator_IsAuthorizedOnTheMessagesRoute_ThroughTheOverride),
         ["GET /api/dashboard"] = nameof(SystemAdministratorEndpointAuthorizationTests.GetDashboard_Returns200),
         ["GET /api/management-dashboard"] = nameof(TigerCS.Tests.ManagementDashboard.ManagementDashboardEndpointsTests.SystemAdministrator_IsAuthorizedOnEveryEndpoint_ThroughTheOverride),
+        ["GET /api/management-dashboard/structure"] = nameof(TigerCS.Tests.ManagementDashboard.ManagementDashboardEndpointsTests.SystemAdministrator_IsAuthorizedOnEveryEndpoint_ThroughTheOverride),
         ["GET /api/management-dashboard/tickets"] = nameof(TigerCS.Tests.ManagementDashboard.ManagementDashboardEndpointsTests.SystemAdministrator_IsAuthorizedOnEveryEndpoint_ThroughTheOverride),
         ["GET /api/management-dashboard/companies/{company}"] = nameof(TigerCS.Tests.ManagementDashboard.ManagementDashboardEndpointsTests.SystemAdministrator_IsAuthorizedOnEveryEndpoint_ThroughTheOverride),
         ["POST /api/tickets/{ticketId:long}/leasing-location"] = nameof(TigerCS.Tests.ManagementDashboard.ManagementDashboardEndpointsTests.SystemAdministrator_IsAuthorizedOnEveryEndpoint_ThroughTheOverride),

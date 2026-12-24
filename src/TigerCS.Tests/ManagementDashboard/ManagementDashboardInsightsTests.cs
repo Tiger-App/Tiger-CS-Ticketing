@@ -182,6 +182,7 @@ public sealed class ManagementDashboardInsightsTests : IDisposable
     [Fact]
     public async Task ClosureRate_IsOfTicketsReceivedInThePeriod_NotOfTicketsClosedInIt()
     {
+        _db.EnsureFacilitiesDepartment();
         Closed(TicketClosureAuditActions.ClosedByAi);                                                   // received and closed
         Closed(TicketClosureAuditActions.ClosedByAi, createdAtUtc: Now.AddDays(-90), closedAtUtc: Now.AddHours(-1));   // closed only
         using (var context = _db.CreateContext()) _db.AddTicket(context, _db.CustomerServiceId);       // received only

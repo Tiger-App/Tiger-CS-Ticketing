@@ -221,30 +221,32 @@ public class EfModelAndMigrationConsistencyTests(ITestOutputHelper output)
         // AddQueueingTicketTypeName (one nullable nvarchar(200) column on QueueingTicketLinks: the Queueing System's own service name, display only) is the newest and is deployed by its own script.
         // AddTicketCompany (one nullable tinyint column + index on Tickets: the group company, plus a historical backfill from the CS / COL / FM originating department) is the newest and is deployed by its own script.
         // AddCampaignTracking (three new tables for the read-only Genesys Campaign Tracking report) is the newest and is deployed by its own script.
-        Assert.Equal("20261222085439_AddCampaignTracking", migrations[^1]);
-        Assert.Equal("20261201130902_AddTicketCompany", migrations[^2]);
-        Assert.Equal("20261126175759_AddQueueingTicketTypeName", migrations[^3]);
-        Assert.Equal("20261126154428_AddEmployeeReviewActivationCodes", migrations[^4]);
-        Assert.Equal("20261124071552_AddEmployeeReviews", migrations[^5]);
-        Assert.Equal("20261120074059_AddInteractionEndReceivedAt", migrations[^6]);
-        Assert.Equal("20261119120249_AddAssignmentHistoryPreviousDepartment", migrations[^7]);
-        Assert.Equal("20261119081103_AddCustomerProfileAuditAndProperties", migrations[^8]);
-        Assert.Equal("20261118124858_AddTicketAiAgentOwner", migrations[^9]);
-        Assert.Equal("20261118120000_AddCustomerProfileOverrides", migrations[^10]);
-        Assert.Equal("20261117101035_AddQueueingIntegration", migrations[^11]);
-        Assert.Equal("20261112071745_AddTicketAssignmentSupersededAt", migrations[^12]);
-        Assert.Equal("20261112065853_AddGenesysAssignmentHistorySource", migrations[^13]);
-        Assert.Equal("20261111132429_AddOriginalAgentWorkflowCutoff", migrations[^14]);
-        Assert.Equal("20261111073632_AddTicketOriginalHumanAgent", migrations[^15]);
-        Assert.Equal("20261110070152_AddUserTransferDepartments", migrations[^16]);
-        Assert.Equal("20261109123253_AddManualGenesysDispatchItemFields", migrations[^17]);
-        Assert.Equal("20261109120816_AddCollectionsExceptionInclusions", migrations[^18]);
-        Assert.Equal("20261109074858_AddCollectionsGenesysDeliveryStats", migrations[^19]);
-        Assert.Equal("20261106044011_AddDirectSendInstalments", migrations[^20]);
-        Assert.Equal("20261105094644_AddCustomerContactDetails", migrations[^21]);
-        Assert.Equal("20261104130835_AddCollectionsTowerAssignments", migrations[^22]);
-        Assert.Equal("20261102065459_AddUserPermissionOverrides", migrations[^23]);
-        Assert.Equal(FourPendingMigrations, migrations.SkipLast(23).TakeLast(4));
+        // AddCompanyDepartments (one new configuration table: the departments each company is reported through) is the newest and is deployed by its own script.
+        Assert.Equal("20261224060103_AddCompanyDepartments", migrations[^1]);
+        Assert.Equal("20261222085439_AddCampaignTracking", migrations[^2]);
+        Assert.Equal("20261201130902_AddTicketCompany", migrations[^3]);
+        Assert.Equal("20261126175759_AddQueueingTicketTypeName", migrations[^4]);
+        Assert.Equal("20261126154428_AddEmployeeReviewActivationCodes", migrations[^5]);
+        Assert.Equal("20261124071552_AddEmployeeReviews", migrations[^6]);
+        Assert.Equal("20261120074059_AddInteractionEndReceivedAt", migrations[^7]);
+        Assert.Equal("20261119120249_AddAssignmentHistoryPreviousDepartment", migrations[^8]);
+        Assert.Equal("20261119081103_AddCustomerProfileAuditAndProperties", migrations[^9]);
+        Assert.Equal("20261118124858_AddTicketAiAgentOwner", migrations[^10]);
+        Assert.Equal("20261118120000_AddCustomerProfileOverrides", migrations[^11]);
+        Assert.Equal("20261117101035_AddQueueingIntegration", migrations[^12]);
+        Assert.Equal("20261112071745_AddTicketAssignmentSupersededAt", migrations[^13]);
+        Assert.Equal("20261112065853_AddGenesysAssignmentHistorySource", migrations[^14]);
+        Assert.Equal("20261111132429_AddOriginalAgentWorkflowCutoff", migrations[^15]);
+        Assert.Equal("20261111073632_AddTicketOriginalHumanAgent", migrations[^16]);
+        Assert.Equal("20261110070152_AddUserTransferDepartments", migrations[^17]);
+        Assert.Equal("20261109123253_AddManualGenesysDispatchItemFields", migrations[^18]);
+        Assert.Equal("20261109120816_AddCollectionsExceptionInclusions", migrations[^19]);
+        Assert.Equal("20261109074858_AddCollectionsGenesysDeliveryStats", migrations[^20]);
+        Assert.Equal("20261106044011_AddDirectSendInstalments", migrations[^21]);
+        Assert.Equal("20261105094644_AddCustomerContactDetails", migrations[^22]);
+        Assert.Equal("20261104130835_AddCollectionsTowerAssignments", migrations[^23]);
+        Assert.Equal("20261102065459_AddUserPermissionOverrides", migrations[^24]);
+        Assert.Equal(FourPendingMigrations, migrations.SkipLast(24).TakeLast(4));
     }
 
     [Fact]

@@ -9,28 +9,26 @@ namespace TigerCS.Web.Pages.ManagementDashboard;
 
 /// <summary>One block of figures: the stats, an id prefix for unique SVG ids, the company key its links drill into (null = every company), the link builder and, for a company card, its View Details link.</summary>
 public sealed record ManagementStatsView(
-    ManagementCompanyStatsDto Stats, string IdPrefix, string? CompanyKey, Func<string, ManagementMetric, string> TicketsHref, string? DetailsHref = null);
+    ManagementCompanyStatsDto Stats, string IdPrefix, string? CompanyKey, Func<string, ManagementMetric, string> TicketsHref, string? DetailsHref = null,
+    Func<string, string, ManagementMetric, string>? DepartmentHref = null);
 
 /// <summary>One company-and-channel row of the Latest Campaign Summary with its links into Campaign Tracking.</summary>
 public sealed record ManagementCampaignsView(
     ApiOutcome Outcome, string? Error, CampaignTrackingReportDto? Report, IReadOnlyList<LatestCampaignExecutionDto> Latest, string ReportHref, string? Note)
 {
     /// <summary>
-    /// A dashboard company as campaign companies (the fixed reference rows of <c>CampaignCompanies</c>): Leasing is Sabeel and Hirmas; null = every
-    /// company. "Unclassified" is a ticket concept with no campaign equivalent, so it matches none.
+    /// A dashboard company as campaign companies: the dashboard's companies are the campaign company rows themselves. Null = every company;
+    /// "Unclassified" is a ticket concept with no campaign equivalent, so it (and an unknown key) matches none.
     /// </summary>
-    public static IReadOnlyList<int>? CampaignCompanyIds(string? company) => company?.ToUpperInvariant() switch
-    {
-        null => null,
-        "TIGERPROPERTIES" => [1],
-        "TASLEEH" => [2],
-        "LEASING" => [3, 4],
-        _ => []
-    };
+    public static IReadOnlyList<int>? CampaignCompanyIds(string? company, IReadOnlyList<ManagementCompanyOptionDto> companies) =>
+        company is null
+            ? null
+            : companies.Where(c => string.Equals(c.Key, company, StringComparison.OrdinalIgnoreCase)).Select(c => c.CompanyId).ToList();
 
-    public static ManagementCampaignsView From(ApiResult<CampaignTrackingReportDto> result, string? company, string? emirate, int? departmentId)
+    public static ManagementCampaignsView From(ApiResult<CampaignTrackingReportDto> result, string? company,
+        IReadOnlyList<ManagementCompanyOptionDto> companies, string? emirate, int? departmentId)
     {
-        var ids = CampaignCompanyIds(company);
+        var ids = CampaignCompanyIds(company, companies);
         var report = result.IsSuccess ? result.Value : null;
         var latest = report is null
             ? []
@@ -86,13 +84,14 @@ public static class ManagementIcons
     {
         "TigerProperties" => ("tone-brand", "TP"),
         "Tasleeh" => ("tone-progress", "T"),
-        "Leasing" => ("tone-secondary", "L"),
+        "Sabeel" => ("tone-secondary", "S"),
+        "Hirmas" => ("tone-info", "H"),
         _ => ("tone-neutral", "?")
     };
 }
 
 /// <summary>
-/// The Management Dashboard: an overall summary and three compact group summaries (Tiger Properties, Tasleeh, Leasing - Sabeel and Hirmas are not reported separately) over one UAE date range. Every figure comes from the Api, which has already
+/// The Management Dashboard: an overall summary and one compact summary per configured company, split by department, over one UAE date range. Every figure comes from the Api, which has already
 /// refused any caller outside CS Manager / General Manager / Chairman-CEO / System Administrator; this page only lays it out. The existing operational
 /// Dashboard is untouched.
 /// </summary>
@@ -105,6 +104,13 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
     public DateOnly? DateTo { get; private set; }
     public ManagementDashboardDto? Data { get; private set; }
     public ApiOutcome Outcome { get; private set; }
+
+    /// <summary>The selected company's name (its key when the dashboard does not know it).</summary>
+    public string CompanyName => Data?.CompanyOptions?.FirstOrDefault(c => string.Equals(c.Key, Company, StringComparison.OrdinalIgnoreCase))?.Name
+        ?? Company ?? "All companies";
+
+    public string DepartmentHref(string companyKey, string departmentId, ManagementMetric metric) =>
+        $"/ManagementDashboard/Tickets?company={Uri.EscapeDataString(companyKey)}&metric={metric}" + AppliedDateQuery("&") + $"&departmentId={departmentId}";
 
     public bool HasFilters => DateFrom is not null || DateTo is not null || Company is not null || Emirate is not null || DepartmentId is not null;
 
@@ -119,11 +125,12 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
         Data = result.IsSuccess ? result.Value : null;
     }
 
-    /// <summary>Export Excel: the same figures for the same range, fetched through the same authorized Api call.</summary>
-    public async Task<IActionResult> OnGetExportAsync(DateOnly? dateFrom, DateOnly? dateTo, string? company, int? departmentId,
+    /// <summary>Export Excel: the same figures for the same filters, fetched through the same authorized Api calls.</summary>
+    public async Task<IActionResult> OnGetExportAsync(DateOnly? dateFrom, DateOnly? dateTo, string? company, string? emirate, int? departmentId,
         CancellationToken cancellationToken)
     {
-        var result = await client.GetSummaryAsync(dateFrom, dateTo, cancellationToken, company, departmentId);
+        SetFilters(dateFrom, dateTo, company, emirate, departmentId);
+        var result = await client.GetSummaryAsync(dateFrom, dateTo, cancellationToken, Company, DepartmentId);
         if (result.Outcome == ApiOutcome.Forbidden)
         {
             return Forbid();
@@ -134,7 +141,15 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
             return StatusCode(StatusCodes.Status502BadGateway, "The Management Dashboard could not be loaded, so it could not be exported.");
         }
 
-        return File(ManagementDashboardWorkbook.Write(result.Value), ManagementDashboardWorkbook.ContentType, ManagementDashboardWorkbook.FileName(result.Value));
+        var data = result.Value;
+        var report = await campaigns.GetReportAsync(
+            new CampaignTrackingRequestDto(data.DateFrom, data.DateTo, Emirate: Emirate, DepartmentId: DepartmentId), cancellationToken);
+        var view = ManagementCampaignsView.From(report, Company, data.CompanyOptions ?? [], Emirate, DepartmentId);
+        var filters = new ManagementExportFilters(
+            Company is null ? null : (data.CompanyOptions ?? []).FirstOrDefault(c => string.Equals(c.Key, Company, StringComparison.OrdinalIgnoreCase))?.Name ?? Company,
+            DepartmentId is { } d ? (data.Departments ?? []).FirstOrDefault(x => x.DepartmentId == d)?.Name ?? d.ToString(CultureInfo.InvariantCulture) : null,
+            Emirate);
+        return File(ManagementDashboardWorkbook.Write(data, filters, view), ManagementDashboardWorkbook.ContentType, ManagementDashboardWorkbook.FileName(data));
     }
 
     /// <summary>
@@ -145,14 +160,22 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
         CancellationToken cancellationToken)
     {
         SetFilters(dateFrom, dateTo, company, emirate, departmentId);
+        var companies = (IReadOnlyList<ManagementCompanyOptionDto>)[];
+        if (Company is not null)
+        {
+            // Without the company list the filter cannot be applied, so nothing is shown rather than every company's campaigns.
+            var structure = await client.GetStructureAsync(cancellationToken);
+            companies = structure.Value?.Companies ?? [];
+        }
+
         var result = await campaigns.GetReportAsync(
             new CampaignTrackingRequestDto(dateFrom, dateTo, Emirate: Emirate, DepartmentId: DepartmentId), cancellationToken);
-        return Partial("_ManagementCampaigns", ManagementCampaignsView.From(result, Company, Emirate, DepartmentId));
+        return Partial("_ManagementCampaigns", ManagementCampaignsView.From(result, Company, companies, Emirate, DepartmentId));
     }
 
     public string CampaignsHref => "/ManagementDashboard?handler=Campaigns" + DataDateQuery("&") + FilterQuery("&", includeEmirate: true);
 
-    public string ExportHref => "/ManagementDashboard?handler=Export" + DateQuery("&") + FilterQuery("&");
+    public string ExportHref => "/ManagementDashboard?handler=Export" + DateQuery("&") + FilterQuery("&", includeEmirate: true);
 
     private void SetFilters(DateOnly? dateFrom, DateOnly? dateTo, string? company, string? emirate, int? departmentId)
     {

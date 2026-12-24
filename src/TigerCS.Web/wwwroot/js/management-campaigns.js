@@ -3,6 +3,26 @@
 (function () {
   "use strict";
 
+  // Choosing a company offers only its departments.
+  var company = document.getElementById("company");
+  var department = document.getElementById("departmentId");
+  if (company && department) {
+    var options = Array.prototype.slice.call(department.options);
+    var narrow = function () {
+      var key = company.value;
+      var selected = department.value;
+      department.textContent = "";
+      options.forEach(function (option) {
+        var keys = (option.getAttribute("data-companies") || "").split(" ");
+        if (!option.value || !key || keys.indexOf(key) >= 0) department.appendChild(option);
+      });
+      department.value = selected;
+      if (department.selectedIndex < 0) department.value = "";
+    };
+    company.addEventListener("change", narrow);
+    narrow();
+  }
+
   var host = document.querySelector("[data-campaigns-src]");
   if (!host) return;
 

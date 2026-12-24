@@ -32,8 +32,8 @@ public sealed record ManagementDashboardResult<T>(ManagementDashboardOutcome Out
 /// Every entry point re-checks the caller's role here, so the API policy, this service and the Web gate can never disagree.
 /// </summary>
 /// <remarks>
-/// The cards are the three <see cref="ManagementGroup"/>s - Tiger Properties (CS, COL, REG, HO, CC, ACC), Tasleeh (FM) and Leasing (every LCS ticket, Sabeel and Hirmas together) - because the two
-/// Leasing companies cannot yet be separated reliably. The grouping is derived at read time from data already stored, so it needs no migration.
+/// The cards are the configured companies (<see cref="ManagementStructure"/>), each split by its departments. Which tickets belong to a company is decided at
+/// read time from the ticket's current department and, for a shared department, the company recorded on it.
 /// <para/>
 /// <b>Metric definitions are the operational Dashboard's, not new ones.</b> Open and SLA Breached are the current backlog (<c>Active</c>, any age); Closed,
 /// Closed by Human / AI and the average review score are the closure KPIs over the latest closure date in the range; Total is the volume created in the range.
@@ -60,7 +60,8 @@ public sealed class ManagementDashboardAppService(
             return ManagementDashboardResult<ManagementDashboardDto>.Fail(ManagementDashboardOutcome.Forbidden);
         }
 
-        if (!TryParseCompanyFilter(request.Company, out var filtered, out var filterCompany))
+        var structure = await repository.GetStructureAsync(cancellationToken);
+        if (!TryParseCompanyFilter(structure, request.Company, out var filtered, out var filterCompany))
         {
             return ManagementDashboardResult<ManagementDashboardDto>.Fail(ManagementDashboardOutcome.InvalidRequest);
         }
@@ -77,28 +78,53 @@ public sealed class ManagementDashboardAppService(
         // SLA Compliance is the Team Performance report's own calculation: its finalized SLA outcomes (one per breach event or on-time achievement, over the
         // employees the report lists), grouped here by the ticket's company.
         var facts = await teamPerformance.GetReportedSlaFactsAsync(from, to, cancellationToken);
-        var groupOf = await repository.GetTicketGroupsAsync(
+        var placed = await repository.GetPlacementsAsync(
             facts.Select(f => f.TicketId).Distinct().ToList(), cancellationToken, request.DepartmentId);
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var company = rows[i].Company;
-            var own = filtered && company != filterCompany
-                ? []
-                : facts.Where(f => groupOf.TryGetValue(f.TicketId, out var g) && g == company).ToList();
-            rows[i] = rows[i] with { SlaMet = own.Count(f => !f.Breached), SlaBreachEvents = own.Count(f => f.Breached) };
-        }
+        var slaByUnit = facts
+            .Where(f => placed.TryGetValue(f.TicketId, out var at) && (!filtered || at.CompanyId == filterCompany))
+            .GroupBy(f => placed[f.TicketId])
+            .ToDictionary(g => g.Key, g => (Met: g.Count(f => !f.Breached), Breaches: g.Count(f => f.Breached)));
+        rows.AddRange(slaByUnit.Select(u => new ManagementCompanyRow(
+            u.Key.CompanyId, 0, 0, 0, 0, u.Value.Met, u.Value.Breaches, 0, 0, 0, 0, DepartmentId: u.Key.DepartmentId)));
 
         var insights = await repository.GetInsightsAsync(query, cancellationToken);
-        var data = Assemble(rows, from, to, nowUtc, reviewsAreTest);
+        var data = Assemble(structure, rows, from, to, nowUtc, reviewsAreTest);
         return ManagementDashboardResult<ManagementDashboardDto>.Ok(data with
         {
-            Companies = filtered ? data.Companies.Where(c => c.CompanyKey == ManagementCompanyKeys.Of(filterCompany)).ToList() : data.Companies,
+            // Only the companies the filters can match.
+            Companies = data.Companies.Where(c => structure.FindByKey(c.CompanyKey) is { } company
+                    && (!filtered || company.CompanyId == filterCompany)
+                    && (request.DepartmentId is null || company.Units.Any(u => u.DepartmentId == request.DepartmentId)))
+                .Select(c => request.DepartmentId is { } d
+                    ? c with { Departments = c.Departments?.Where(x => x.CompanyKey == d.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList() }
+                    : c)
+                .ToList(),
             Sources = insights.Sources,
             ClosedBy = insights.ClosedBy,
             Employees = insights.Employees,
-            Departments = insights.Departments
+            Departments = insights.Departments,
+            CompanyOptions = structure.Companies.Select(Option).ToList(),
+            UnclassifiedNeedingCompany = rows.Where(r => r.CompanyId is null && r.DepartmentId is { } d && structure.NeedsTicketCompany(d)).Sum(r => r.Total)
         });
     }
+
+    /// <summary>The company and department filter options.</summary>
+    public async Task<ManagementDashboardResult<ManagementStructureDto>> GetStructureAsync(
+        IReadOnlyCollection<string> callerRoles, CancellationToken cancellationToken = default)
+    {
+        if (!await AuthorizeAsync(callerRoles))
+        {
+            return ManagementDashboardResult<ManagementStructureDto>.Fail(ManagementDashboardOutcome.Forbidden);
+        }
+
+        var structure = await repository.GetStructureAsync(cancellationToken);
+        return ManagementDashboardResult<ManagementStructureDto>.Ok(new ManagementStructureDto(
+            structure.Companies.Select(Option).ToList(), await repository.GetDepartmentOptionsAsync(cancellationToken)));
+    }
+
+    private static string? LocationOf(ManagementCompany company) => TicketCompanyRules.ToLeasingLocation(company.TicketCompany)?.ToString();
+
+    private static ManagementCompanyOptionDto Option(ManagementCompany c) => new(c.CompanyId, c.Key, c.Name, LocationOf(c));
 
     /// <summary>The ticket list behind one number: the same predicate the number counted, for one company (or all), paged.</summary>
     public async Task<ManagementDashboardResult<ManagementTicketsDto>> GetTicketsAsync(
@@ -109,8 +135,9 @@ public sealed class ManagementDashboardAppService(
             return ManagementDashboardResult<ManagementTicketsDto>.Fail(ManagementDashboardOutcome.Forbidden);
         }
 
+        var structure = await repository.GetStructureAsync(cancellationToken);
         if (!TryParseMetric(request.Metric, out var metric)
-            || !TryParseCompanyFilter(request.Company, out var filtered, out var company))
+            || !TryParseCompanyFilter(structure, request.Company, out var filtered, out var company))
         {
             return ManagementDashboardResult<ManagementTicketsDto>.Fail(ManagementDashboardOutcome.InvalidRequest);
         }
@@ -148,15 +175,18 @@ public sealed class ManagementDashboardAppService(
             new ManagementTicketsQuery(filtered, company, metric, startUtc, endUtc, notificationMode?.IsTest == true, page, pageSize,
                 request.DepartmentId, filterSource, channelId, closedBy, request.EmployeeId), cancellationToken);
 
+        string KeyOfId(int? id) => structure.Find(id)?.Key ?? ManagementCompanyKeys.Unclassified;
+        string NameOfId(int? id) => structure.Find(id)?.Name ?? TicketCompanyRules.UnclassifiedLabel;
         return ManagementDashboardResult<ManagementTicketsDto>.Ok(new ManagementTicketsDto(
-            filtered ? ManagementCompanyKeys.Of(company) : ManagementCompanyKeys.All,
+            filtered ? KeyOfId(company) : ManagementCompanyKeys.All,
             metric.ToString(), from, to, page, pageSize, result.TotalCount,
             result.Rows.Select(r => new ManagementTicketRowDto(
-                r.TicketId, r.TicketNumber, ManagementCompanyKeys.Of(r.Company), r.DepartmentName, r.TicketStatus.ToString(), r.SlaState.ToString(),
+                r.TicketId, r.TicketNumber, KeyOfId(r.CompanyId), r.DepartmentName, r.TicketStatus.ToString(), r.SlaState.ToString(),
                 r.PriorityId, r.RequestSummary, r.CreatedAtUtc,
                 r.Review is { } v ? new ManagementTicketReviewDto(v.Rating, v.Comment, v.SubmittedAtUtc, v.RequestedAtUtc, v.ReopenCycle, v.CustomerName) : null,
-                r.AssignedAgentName, r.Source, r.ClosedAtUtc, r.ClosedBy, r.ClosedByDetail)).ToList(),
-            result.AverageReviewScore is { } avg ? Math.Round(avg, 1, MidpointRounding.AwayFromZero) : null));
+                r.AssignedAgentName, r.Source, r.ClosedAtUtc, r.ClosedBy, r.ClosedByDetail, NameOfId(r.CompanyId))).ToList(),
+            result.AverageReviewScore is { } avg ? Math.Round(avg, 1, MidpointRounding.AwayFromZero) : null,
+            filtered ? NameOfId(company) : "All Companies"));
     }
 
     /// <summary>"View Company Dashboard": the existing operational overview (its KPIs, closure figures and breakdowns) narrowed to one company or to Unclassified.</summary>
@@ -169,26 +199,27 @@ public sealed class ManagementDashboardAppService(
             return ManagementDashboardResult<DashboardOverviewDto>.Fail(ManagementDashboardOutcome.Forbidden);
         }
 
-        if (!TryParseCompanyFilter(companyKey, out var filtered, out var company) || !filtered)
+        var structure = await repository.GetStructureAsync(cancellationToken);
+        if (!TryParseCompanyFilter(structure, companyKey, out var filtered, out var company) || !filtered)
         {
             return ManagementDashboardResult<DashboardOverviewDto>.Fail(ManagementDashboardOutcome.InvalidRequest);
         }
 
         var overview = await dashboardAppService.GetOverviewAsync(
             callerEmployeeId, callerRoles, new DashboardOverviewRequestDto(request.DateFrom, request.DateTo, DepartmentId: request.DepartmentId), cancellationToken,
-            companyFilter: new ManagementCompanyFilter(company));
+            companyFilter: new ManagementCompanyFilter(structure, company));
 
         // "Closed By" is this dashboard's own attribution (the verified closing actor), so the detail, the cards and the drill-downs agree.
         var (startUtc, endUtc) = UaeCalendar.DayRangeUtc(overview.Filters.DateFrom, overview.Filters.DateTo);
         var row = (await repository.GetCompanyRowsAsync(new ManagementDashboardQuery(startUtc, endUtc, notificationMode?.IsTest == true,
-            new ManagementTicketScope(true, company, request.DepartmentId)), cancellationToken)).Single(r => r.Company == company);
+            new ManagementTicketScope(true, company, request.DepartmentId)), cancellationToken)).Where(r => r.CompanyId == company).ToList();
         return ManagementDashboardResult<DashboardOverviewDto>.Ok(overview with
         {
             Kpis = overview.Kpis with
             {
-                ClosedByAgentTickets = row.ClosedByHuman,
-                ClosedByAiTickets = row.ClosedByAi,
-                ClosedBySystemTickets = row.Closed - row.ClosedByHuman - row.ClosedByAi
+                ClosedByAgentTickets = row.Sum(r => r.ClosedByHuman),
+                ClosedByAiTickets = row.Sum(r => r.ClosedByAi),
+                ClosedBySystemTickets = row.Sum(r => r.Closed - r.ClosedByHuman - r.ClosedByAi)
             }
         });
     }
@@ -205,29 +236,30 @@ public sealed class ManagementDashboardAppService(
         return !char.IsDigit(text[0]) && Enum.TryParse(text, ignoreCase: true, out metric) && Enum.IsDefined(metric);
     }
 
-    /// <summary>Null / "All" = no filter; "Unclassified" = the tickets with no company; otherwise a real company. Anything else is invalid.</summary>
-    public static bool TryParseCompanyFilter(string? key, out bool filtered, out ManagementGroup? company)
+    /// <summary>Null / "All" = no filter; "Unclassified" = the tickets of no company; otherwise a configured company. Anything else is invalid.</summary>
+    public static bool TryParseCompanyFilter(ManagementStructure structure, string? key, out bool filtered, out int? companyId)
     {
-        company = null;
+        companyId = null;
         filtered = false;
         if (string.IsNullOrWhiteSpace(key) || string.Equals(key.Trim(), ManagementCompanyKeys.All, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        filtered = ManagementCompanyKeys.TryParse(key, out company);
+        companyId = structure.FindByKey(key)?.CompanyId;
+        filtered = companyId is not null || string.Equals(key.Trim(), ManagementCompanyKeys.Unclassified, StringComparison.OrdinalIgnoreCase);
         return filtered;
     }
 
     /// <summary>
-    /// Builds the page's figures from the grouped rows. Pure and deterministic: the overall row is the sum of every group (so it reconciles with the
-    /// companies by construction), and every company appears even when it has no tickets.
+    /// Builds the page's figures from the per-department rows. Pure and deterministic: a company is the sum of its departments and the overall row the sum of
+    /// every row, and every configured company and department appears even when it has no tickets.
     /// </summary>
     public static ManagementDashboardDto Assemble(
-        IReadOnlyList<ManagementCompanyRow> rows, DateOnly from, DateOnly to, DateTime generatedAtUtc, bool reviewsAreTest)
+        ManagementStructure structure, IReadOnlyList<ManagementCompanyRow> rows, DateOnly from, DateOnly to, DateTime generatedAtUtc, bool reviewsAreTest)
     {
-        ManagementCompanyRow Merge(ManagementGroup? company) =>
-            rows.Where(r => r.Company == company).Aggregate(
+        static ManagementCompanyRow Merge(int? company, IEnumerable<ManagementCompanyRow> parts) =>
+            parts.Aggregate(
                 new ManagementCompanyRow(company, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
                 (a, r) => new ManagementCompanyRow(
                     company, a.Total + r.Total, a.Open + r.Open, a.Closed + r.Closed, a.SlaBreached + r.SlaBreached, a.SlaMet + r.SlaMet,
@@ -235,20 +267,20 @@ public sealed class ManagementDashboardAppService(
                     a.RatingSum + r.RatingSum, a.RatingCount + r.RatingCount, a.Reviewed + r.Reviewed, a.NotReviewed + r.NotReviewed,
                     a.CreatedThenClosed + r.CreatedThenClosed));
 
-        var companyRows = ManagementGroupRules.All.Select(c => Merge(c)).ToList();
-        var unclassifiedRow = Merge(null);
-        var all = companyRows.Append(unclassifiedRow).ToList();
-        var overall = new ManagementCompanyRow(
-            null,
-            all.Sum(r => r.Total), all.Sum(r => r.Open), all.Sum(r => r.Closed), all.Sum(r => r.SlaBreached), all.Sum(r => r.SlaMet),
-            all.Sum(r => r.SlaBreachEvents), all.Sum(r => r.ClosedByHuman), all.Sum(r => r.ClosedByAi),
-            all.Sum(r => r.RatingSum), all.Sum(r => r.RatingCount), all.Sum(r => r.Reviewed), all.Sum(r => r.NotReviewed), all.Sum(r => r.CreatedThenClosed));
+        var companies = structure.Companies.Select(c =>
+        {
+            var own = rows.Where(r => r.CompanyId == c.CompanyId).ToList();
+            var departments = c.Units.Select(u => ToDto(
+                u.DepartmentId.ToString(System.Globalization.CultureInfo.InvariantCulture), u.DepartmentName,
+                Merge(c.CompanyId, own.Where(r => r.DepartmentId == u.DepartmentId)))).ToList();
+            return ToDto(c.Key, c.Name, Merge(c.CompanyId, own)) with { Location = LocationOf(c), Departments = departments };
+        }).ToList();
 
         return new ManagementDashboardDto(
             from, to, generatedAtUtc, reviewsAreTest,
-            ToDto(ManagementCompanyKeys.All, "All Companies", overall),
-            companyRows.Select(r => ToDto(ManagementCompanyKeys.Of(r.Company), ManagementGroupRules.DisplayName(r.Company!.Value), r)).ToList(),
-            ToDto(ManagementCompanyKeys.Unclassified, TicketCompanyRules.UnclassifiedLabel, unclassifiedRow));
+            ToDto(ManagementCompanyKeys.All, "All Companies", Merge(null, rows)),
+            companies,
+            ToDto(ManagementCompanyKeys.Unclassified, TicketCompanyRules.UnclassifiedLabel, Merge(null, rows.Where(r => structure.Find(r.CompanyId) is null))));
     }
 
     private static ManagementCompanyStatsDto ToDto(string key, string name, ManagementCompanyRow r) => new(

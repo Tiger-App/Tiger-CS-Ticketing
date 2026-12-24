@@ -10,7 +10,7 @@ using TigerCS.Infrastructure.Persistence;
 namespace TigerCS.Infrastructure.Modules.ManagementDashboard;
 
 /// <summary>
-/// The Management Dashboard read model: every figure is a SQL-side count grouped by <see cref="ManagementGrouping"/> (by current department only: CS+COL, FM, LCS), built from the same
+/// The Management Dashboard read model: every figure is a SQL-side count grouped by current department and recorded company, placed by the configured <see cref="ManagementStructure"/>, built from the same
 /// <see cref="TicketQueryFilters"/> predicates the operational Dashboard uses (<c>Active</c>, <c>LatestClosureBetween</c>, <c>InClosureCategory</c>) and the same
 /// review-of-the-current-cycle rule, so the two dashboards cannot define a figure differently. It reads every ticket: the callers it serves hold cross-department
 /// view, and the application service refuses everyone else before this runs.
@@ -18,27 +18,54 @@ namespace TigerCS.Infrastructure.Modules.ManagementDashboard;
 public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContext, IServiceIdentityRegistry? serviceIdentities = null)
     : IManagementDashboardQueryRepository
 {
-    private static int Key(ManagementGroup? group) => ManagementGrouping.KeyOf(group);
+    public Task<ManagementStructure> GetStructureAsync(CancellationToken cancellationToken = default) =>
+        dbContext.LoadStructureAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<ManagementDepartmentOptionDto>> GetDepartmentOptionsAsync(CancellationToken cancellationToken = default)
+    {
+        var structure = await dbContext.LoadStructureAsync(cancellationToken);
+        var departments = await dbContext.Departments.AsNoTracking().Where(d => d.IsActive).OrderBy(d => d.Name)
+            .Select(d => new { d.DepartmentId, d.Name }).ToListAsync(cancellationToken);
+        return departments.Select(d =>
+        {
+            var keys = structure.Companies.Where(c => c.Units.Any(u => u.DepartmentId == d.DepartmentId)).Select(c => c.Key).ToList();
+            if (!structure.Companies.Any(c => c.Units.Any(u => u.DepartmentId == d.DepartmentId && !u.RequiresTicketCompany)))
+            {
+                keys.Add(ManagementCompanyKeys.Unclassified);
+            }
+
+            return new ManagementDepartmentOptionDto(d.DepartmentId, d.Name, keys);
+        }).ToList();
+    }
 
     public async Task<IReadOnlyList<ManagementCompanyRow>> GetCompanyRowsAsync(
         ManagementDashboardQuery query, CancellationToken cancellationToken = default)
     {
-        var tickets = Scoped(query.Scope);
+        var structure = await dbContext.LoadStructureAsync(cancellationToken);
+        var tickets = Scoped(structure, query.Scope);
         var created = tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc);
         var backlog = tickets.Active();
         var closedInRange = tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc);
         var test = query.ReviewsAreTest;
-        var leasing = await ManagementGrouping.DepartmentGroupsAsync(dbContext, cancellationToken);
+        Unit Place(int departmentId, TicketCompany? company) => new(structure.CompanyIdOf(departmentId, company), departmentId);
 
-        Task<Dictionary<int, int>> Count(IQueryable<Ticket> source) => ManagementGrouping.CountByGroupAsync(source, leasing, cancellationToken);
+        // Grouped in SQL by department and recorded company, then folded into company departments here.
+        async Task<Dictionary<Unit, int>> Count(IQueryable<Ticket> source)
+        {
+            var found = await source.GroupBy(t => new { t.CurrentDepartmentId, t.Company })
+                .Select(g => new { g.Key.CurrentDepartmentId, g.Key.Company, Count = g.Count() })
+                .ToListAsync(cancellationToken);
+            return found.GroupBy(r => Place(r.CurrentDepartmentId, r.Company)).ToDictionary(g => g.Key, g => g.Sum(r => r.Count));
+        }
+
         var total = await Count(created);
         var open = await Count(backlog);
         var closed = await Count(closedInRange);
         var slaBreached = await Count(backlog.Where(t => t.SlaState == SlaState.Breached));
         var closures = await ClosuresAsync(closedInRange, cancellationToken);
-        Dictionary<int, int> CountActor(ClosureActor actor) => closures
+        Dictionary<Unit, int> CountActor(ClosureActor actor) => closures
             .Where(c => c.Actor == actor)
-            .GroupBy(c => Key(ManagementGrouping.GroupOf(c.DepartmentId, leasing)))
+            .GroupBy(c => Place(c.DepartmentId, c.Company))
             .ToDictionary(g => g.Key, g => g.Count());
         var byHuman = CountActor(ClosureActor.Human);
         var byAi = CountActor(ClosureActor.Ai);
@@ -52,43 +79,44 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             .Select(t => new
             {
                 t.CurrentDepartmentId,
+                t.Company,
                 Rating = dbContext.TicketReviews
                     .Where(r => r.TicketId == t.TicketId && r.ReopenCycle == t.ReopenCount && r.IsTest == test)
                     .Select(r => (double?)r.Rating).FirstOrDefault()
             })
             .ToListAsync(cancellationToken);
-        var ratingByCompany = ratings
+        var ratingByUnit = ratings
             .Where(r => r.Rating is not null)
-            .GroupBy(r => Key(ManagementGrouping.GroupOf(r.CurrentDepartmentId, leasing)))
+            .GroupBy(r => Place(r.CurrentDepartmentId, r.Company))
             .ToDictionary(g => g.Key, g => (Sum: g.Sum(x => x.Rating!.Value), Count: g.Count()));
 
-        static int Get(Dictionary<int, int> map, int key) => map.GetValueOrDefault(key);
+        static int Get(Dictionary<Unit, int> map, Unit key) => map.GetValueOrDefault(key);
 
-        var keys = new List<ManagementGroup?> { null };
-        keys.AddRange(ManagementGroupRules.All.Select(c => (ManagementGroup?)c));
-        return keys.Select(company =>
+        return total.Keys.Concat(open.Keys).Concat(closed.Keys).Distinct().Select(unit =>
         {
-            var key = Key(company);
-            var rating = ratingByCompany.GetValueOrDefault(key);
+            var rating = ratingByUnit.GetValueOrDefault(unit);
             return new ManagementCompanyRow(
-                company, Get(total, key), Get(open, key), Get(closed, key), Get(slaBreached, key), 0,
-                0, Get(byHuman, key), Get(byAi, key), rating.Sum, rating.Count, Get(reviewed, key), Get(notReviewed, key),
-                Get(createdThenClosed, key));
+                unit.CompanyId, Get(total, unit), Get(open, unit), Get(closed, unit), Get(slaBreached, unit), 0,
+                0, Get(byHuman, unit), Get(byAi, unit), rating.Sum, rating.Count, Get(reviewed, unit), Get(notReviewed, unit),
+                Get(createdThenClosed, unit), unit.DepartmentId);
         }).ToList();
     }
 
-    public async Task<IReadOnlyDictionary<long, ManagementGroup?>> GetTicketGroupsAsync(
+    public async Task<IReadOnlyDictionary<long, ManagementPlacement>> GetPlacementsAsync(
         IReadOnlyCollection<long> ticketIds, CancellationToken cancellationToken = default, int? departmentId = null)
     {
-        var result = new Dictionary<long, ManagementGroup?>();
-        var leasing = await ManagementGrouping.DepartmentGroupsAsync(dbContext, cancellationToken);
+        var result = new Dictionary<long, ManagementPlacement>();
+        var structure = await dbContext.LoadStructureAsync(cancellationToken);
         foreach (var chunk in ticketIds.Distinct().Chunk(1000))
         {
             var ids = chunk;
             var rows = await dbContext.Tickets.AsNoTracking()
                 .Where(t => ids.Contains(t.TicketId) && (departmentId == null || t.CurrentDepartmentId == departmentId))
-                .Select(t => new { t.TicketId, t.CurrentDepartmentId }).ToListAsync(cancellationToken);
-            foreach (var row in rows) result[row.TicketId] = ManagementGrouping.GroupOf(row.CurrentDepartmentId, leasing);
+                .Select(t => new { t.TicketId, t.CurrentDepartmentId, t.Company }).ToListAsync(cancellationToken);
+            foreach (var row in rows)
+            {
+                result[row.TicketId] = new ManagementPlacement(structure.CompanyIdOf(row.CurrentDepartmentId, row.Company), row.CurrentDepartmentId);
+            }
         }
 
         return result;
@@ -97,7 +125,8 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
     public async Task<ManagementTicketsPage> GetTicketsAsync(
         ManagementTicketsQuery query, CancellationToken cancellationToken = default)
     {
-        var tickets = Scoped(new ManagementTicketScope(query.Filtered, query.Company, query.DepartmentId));
+        var structure = await dbContext.LoadStructureAsync(cancellationToken);
+        var tickets = Scoped(structure, new ManagementTicketScope(query.Filtered, query.CompanyId, query.DepartmentId));
         if (query.FilterSource)
         {
             var channel = query.SourceChannelId;
@@ -140,7 +169,6 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         }
 
         var withReview = query.Metric is ManagementMetric.Reviewed or ManagementMetric.ReviewScore;
-        var leasing = await ManagementGrouping.DepartmentGroupsAsync(dbContext, cancellationToken);
         var totalCount = await filtered.CountAsync(cancellationToken);
 
         // The mean score of the whole Reviewed set (not just the page): each ticket contributes its one current-cycle review, exactly as the dashboard's average.
@@ -160,7 +188,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             .Select(t => new
             {
                 t.TicketId, t.TicketNumber, t.TicketStatus, t.SlaState, t.PriorityId, t.RequestSummary, t.CreatedAtUtc,
-                t.CurrentDepartmentId, t.ReopenCount, t.CrmBuyerCustomerName,
+                t.CurrentDepartmentId, t.Company, t.ReopenCount, t.CrmBuyerCustomerName,
                 DepartmentName = dbContext.Departments.Where(d => d.DepartmentId == t.CurrentDepartmentId).Select(d => d.Name).FirstOrDefault(),
                 // Closure clears the owner, so a closed ticket is attributed to its last assignee (as the operational Dashboard's Reviewed list does).
                 AgentId = t.CurrentOwnerEmployeeId
@@ -216,7 +244,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             {
                 var closure = pageClosures.GetValueOrDefault(r.TicketId);
                 return new ManagementTicketRow(
-                    r.TicketId, r.TicketNumber, ManagementGrouping.GroupOf(r.CurrentDepartmentId, leasing), r.DepartmentName, r.TicketStatus, r.SlaState,
+                    r.TicketId, r.TicketNumber, structure.CompanyIdOf(r.CurrentDepartmentId, r.Company), r.DepartmentName, r.TicketStatus, r.SlaState,
                     r.PriorityId, r.RequestSummary, r.CreatedAtUtc, reviews.GetValueOrDefault(r.TicketId),
                     withReview && r.AgentId is { } agent ? agentNames.GetValueOrDefault(agent) : null,
                     sources.GetValueOrDefault(r.TicketId, NotRecorded),
@@ -230,7 +258,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
 
     public async Task<ManagementInsights> GetInsightsAsync(ManagementDashboardQuery query, CancellationToken cancellationToken = default)
     {
-        var tickets = Scoped(query.Scope);
+        var tickets = Scoped(await dbContext.LoadStructureAsync(cancellationToken), query.Scope);
         var created = tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc);
 
         // One row per created ticket: the channel of its originating interaction, or null.
@@ -257,22 +285,21 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             .Select(g => new ManagementEmployeeClosureDto(g.Key, names.GetValueOrDefault(g.Key, UnknownEmployee), g.Count()))
             .OrderByDescending(e => e.Tickets).ThenBy(e => e.EmployeeName, StringComparer.OrdinalIgnoreCase).ToList();
 
-        var departments = await dbContext.Departments.AsNoTracking().Where(d => d.IsActive).OrderBy(d => d.Name)
-            .Select(d => new ManagementDepartmentOptionDto(d.DepartmentId, d.Name)).ToListAsync(cancellationToken);
-
-        return new ManagementInsights(sources, closedBy, employees, departments);
+        return new ManagementInsights(sources, closedBy, employees, await GetDepartmentOptionsAsync(cancellationToken));
     }
 
     public const string NotRecorded = "Not recorded";
     public const string UnknownEmployee = "Unknown employee";
 
-    private sealed record Closure(long TicketId, int DepartmentId, DateTime? ClosedAtUtc, ClosureActor Actor, Guid? EmployeeId, string Detail);
+    private sealed record Unit(int? CompanyId, int DepartmentId);
 
-    private IQueryable<Ticket> Scoped(ManagementTicketScope? scope)
+    private sealed record Closure(long TicketId, int DepartmentId, TicketCompany? Company, DateTime? ClosedAtUtc, ClosureActor Actor, Guid? EmployeeId, string Detail);
+
+    private IQueryable<Ticket> Scoped(ManagementStructure structure, ManagementTicketScope? scope)
     {
         var tickets = dbContext.Tickets.AsNoTracking();
         if (scope is null) return tickets;
-        if (scope.Filtered) tickets = tickets.InGroup(dbContext, scope.Company);
+        if (scope.Filtered) tickets = tickets.InCompany(structure, scope.CompanyId);
         if (scope.DepartmentId is { } department) tickets = tickets.Where(t => t.CurrentDepartmentId == department);
         return tickets;
     }
@@ -289,7 +316,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
     /// <summary>One entry per Closed ticket of <paramref name="closed"/>: its latest closing audit entry, judged by <see cref="ClosureAttribution"/>.</summary>
     private async Task<List<Closure>> ClosuresAsync(IQueryable<Ticket> closed, CancellationToken cancellationToken)
     {
-        var tickets = await closed.Select(t => new { t.TicketId, t.CurrentDepartmentId }).ToListAsync(cancellationToken);
+        var tickets = await closed.Select(t => new { t.TicketId, t.CurrentDepartmentId, t.Company }).ToListAsync(cancellationToken);
         var actions = TicketClosureAuditActions.AllClosures.ToList();
         var result = new List<Closure>(tickets.Count);
         bool NonHuman(Guid id) => serviceIdentities?.IsAssignmentExcluded(id) == true;
@@ -319,7 +346,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
                 var reopenedAt = own.Where(h => h.NewValue != (byte)TicketStatus.Closed).Max(h => (DateTime?)h.OccurredAtUtc);
                 var verdict = ClosureAttribution.Attribute(
                     audit?.Action, audit?.ActorEmployeeId, audit?.AfterValue, audit?.OccurredAtUtc, reopenedAt, NonHuman);
-                result.Add(new Closure(ticket.TicketId, ticket.CurrentDepartmentId, closedAt, verdict.Actor, verdict.EmployeeId, verdict.Detail));
+                result.Add(new Closure(ticket.TicketId, ticket.CurrentDepartmentId, ticket.Company, closedAt, verdict.Actor, verdict.EmployeeId, verdict.Detail));
             }
         }
 

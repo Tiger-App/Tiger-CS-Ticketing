@@ -38,9 +38,9 @@
                     <label class="field-label" for="company">Company</label>
                     <select class="field-input" id="company" name="company">
                         <option value="">All</option>
-                        @foreach (var group in ManagementGroupRules.All)
+                        @foreach (var option in data.CompanyOptions ?? [])
                         {
-                            <option value="@group" selected="@(Model.Company == group.ToString())">@ManagementGroupRules.DisplayName(group)</option>
+                            <option value="@option.Key" selected="@string.Equals(Model.Company, option.Key, StringComparison.OrdinalIgnoreCase)">@option.Name</option>
                         }
                         <option value="@ManagementCompanyKeys.Unclassified" selected="@(Model.Company == ManagementCompanyKeys.Unclassified)">Unclassified</option>
                     </select>
@@ -61,7 +61,7 @@
                         <option value="">All</option>
                         @foreach (var department in data.Departments ?? [])
                         {
-                            <option value="@department.DepartmentId" selected="@(Model.DepartmentId == department.DepartmentId)">@department.Name</option>
+                            <option value="@department.DepartmentId" data-companies="@string.Join(' ', department.CompanyKeys ?? [])" selected="@(Model.DepartmentId == department.DepartmentId)">@department.Name</option>
                         }
                     </select>
                 </div>
@@ -96,18 +96,18 @@
 
         @* ---- Overall: every company together (or the filtered company). ---- *@
         <section class="mgmt-kpis" aria-label="Overall summary" data-mgmt="overall">
-            @await Html.PartialAsync("_ManagementKpiStrip", new ManagementStatsView(data.Overall, "all", Model.Company, Model.TicketsHref))
+            @await Html.PartialAsync("_ManagementKpiStrip", new ManagementStatsView(Model.Company is null ? data.Overall : data.Overall with { CompanyName = Model.CompanyName }, "all", Model.Company, Model.TicketsHref))
         </section>
 
-        @* ---- The three groups: Tiger Properties, Tasleeh, Leasing (Sabeel & Hirmas). ---- *@
-        <section class="mgmt-company-grid" aria-label="Company group summaries">
+        @* ---- One card per configured company, each split by its departments. ---- *@
+        <section class="mgmt-company-grid" aria-label="Company summaries">
             @foreach (var company in data.Companies)
             {
-                @await Html.PartialAsync("_ManagementCompanyCard", new ManagementStatsView(company, company.CompanyKey, company.CompanyKey, Model.TicketsHref, Model.CompanyHref(company.CompanyKey)))
+                @await Html.PartialAsync("_ManagementCompanyCard", new ManagementStatsView(company, company.CompanyKey, company.CompanyKey, Model.TicketsHref, Model.CompanyHref(company.CompanyKey), Model.DepartmentHref))
             }
         </section>
 
-        @* ---- Reconciliation: the three groups + Unclassified = All Companies. Unclassified never holds a Leasing (LCS) ticket; a compact, actionable warning while any ticket has no group. ---- *@
+        @* ---- Reconciliation: the companies + Unclassified = All Companies. A compact, actionable warning while any ticket has no company. ---- *@
         var unclassified = data.Unclassified.TotalTickets;
         if (Model.Company is null || Model.Company == ManagementCompanyKeys.Unclassified)
         {
@@ -117,14 +117,17 @@
             {
                 <p class="mgmt-unclassified__text">
                     <strong><a data-stat="unclassified" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">@IndexModel.Count(unclassified) Unclassified</a> · @IndexModel.Percent(Model.UnclassifiedShare) of received</strong>
-                    <span>have a missing or unknown department, so no company group. Counted in All Companies, never assigned by guess. Leasing (LCS) tickets are never listed here.</span>
+                    <span>have no company that can be determined. Counted in All Companies, never assigned by guess.@if (data.UnclassifiedNeedingCompany > 0)
+                    {
+                        <span data-stat="unclassified-needing-company"> @IndexModel.Count(data.UnclassifiedNeedingCompany) of them are in a shared Leasing department with no Hirmas or Sabeel company recorded.</span>
+                    }</span>
                 </p>
                 <a class="btn btn-sm mgmt-unclassified__action" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">Review tickets</a>
                 <a class="mgmt-co__details" href="@Model.CompanyHref(ManagementCompanyKeys.Unclassified)">View Details <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">@Html.Raw(ManagementIcons.Arrow)</svg></a>
             }
             else
             {
-                <p class="mgmt-unclassified__text"><strong data-stat="unclassified">0 Unclassified</strong><span>Every ticket received in the period belongs to Tiger Properties, Tasleeh or Leasing.</span></p>
+                <p class="mgmt-unclassified__text"><strong data-stat="unclassified">0 Unclassified</strong><span>Every ticket received in the period belongs to a company.</span></p>
             }
         </section>
         }

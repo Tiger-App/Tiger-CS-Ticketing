@@ -157,10 +157,9 @@ public sealed class ManagementDashboardSlaTests : IDisposable
         var byKey = dashboard.Companies.ToDictionary(c => c.CompanyKey);
 
         Assert.Equal((0, 1, 0.0), (byKey["TigerProperties"].SlaMet, byKey["TigerProperties"].SlaEvaluated, byKey["TigerProperties"].SlaCompliancePercent));
-        // Sabeel (1 of 1) and Hirmas (1 of 2) are one Leasing group: 2 met of 3 evaluated.
-        Assert.Equal((2, 3, 66.7), (byKey["Leasing"].SlaMet, byKey["Leasing"].SlaEvaluated, byKey["Leasing"].SlaCompliancePercent));
-        Assert.DoesNotContain("Sabeel", byKey.Keys);
-        Assert.DoesNotContain("Hirmas", byKey.Keys);
+        // Separate companies sharing the Leasing department.
+        Assert.Equal((1, 1, 100.0), (byKey["Sabeel"].SlaMet, byKey["Sabeel"].SlaEvaluated, byKey["Sabeel"].SlaCompliancePercent));
+        Assert.Equal((1, 2, 50.0), (byKey["Hirmas"].SlaMet, byKey["Hirmas"].SlaEvaluated, byKey["Hirmas"].SlaCompliancePercent));
         // Nothing the report would count for Tasleeh (its only breach had no holder), so there is no verdict - not a zero.
         Assert.Equal((0, 0, (double?)null), (byKey["Tasleeh"].SlaMet, byKey["Tasleeh"].SlaEvaluated, byKey["Tasleeh"].SlaCompliancePercent));
         Assert.Equal((1, 1, 100.0), (dashboard.Unclassified.SlaMet, dashboard.Unclassified.SlaEvaluated, dashboard.Unclassified.SlaCompliancePercent));

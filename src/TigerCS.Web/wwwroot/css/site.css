@@ -3979,7 +3979,7 @@ a.mgmt-stat__value:hover, a.mgmt-stat__value:focus-visible { color: var(--color-
 .mgmt-sla-bar--na { background: var(--color-neutral-tint); }
 
 /* Group cards: three across (Tiger Properties, Tasleeh, Leasing). */
-.mgmt-company-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
+.mgmt-company-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
 .mgmt-co {
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 10px 14px 12px;
   background: var(--color-surface); border: 1px solid var(--color-border); border-top: 3px solid var(--tone, var(--color-border-strong));
@@ -4283,3 +4283,10 @@ a.mgmt-score__link:focus-visible { outline: 2px solid var(--color-accent-ink); o
 .mgmt-page .mgmt-breakdowns { margin-top: var(--space-3); }
 .mgmt-breakdowns > *, .mgmt-campaigns { min-width: 0; }
 .mgmt-campaigns a { font-weight: 600; color: var(--color-accent-ink); text-decoration: underline; }
+.mgmt-co__location { font-weight: 400; color: var(--color-text-secondary); }
+.mgmt-depts { font-size: var(--text-sm); margin-top: var(--space-2); }
+.mgmt-depts summary { cursor: pointer; color: var(--color-text-secondary); }
+.mgmt-depts table { width: 100%; border-collapse: collapse; }
+.mgmt-depts th, .mgmt-depts td { padding: 2px 0 2px var(--space-2); text-align: right; font-weight: 400; }
+.mgmt-depts th:first-child { text-align: left; padding-left: 0; }
+.mgmt-depts a { font-weight: 600; color: var(--color-accent-ink); text-decoration: underline; }

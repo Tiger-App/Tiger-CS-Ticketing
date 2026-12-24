@@ -70,7 +70,7 @@
                         {
                             <tr>
                                 <td><a href="/Tickets/@t.TicketId">@t.TicketNumber</a></td>
-                                <td>@TicketsModel.GroupLabel(t.Company)</td>
+                                <td>@(t.CompanyName ?? t.Company)</td>
                                 <td>@(t.DepartmentName ?? "—")</td>
                                 @if (Model.ShowsReviews)
                                 {

@@ -306,8 +306,8 @@ public sealed class DashboardQueryRepository(TigerCsDbContext dbContext, ReopenP
         if (query.CompanyFilter is { } companyFilter)
         {
             // Management Dashboard company detail only; null for the operational Dashboard, so its queries are unchanged.
-            scoped = scoped.InGroup(dbContext, companyFilter.Group);
-            closureBase = closureBase.InGroup(dbContext, companyFilter.Group);
+            scoped = scoped.InCompany(companyFilter.Structure, companyFilter.CompanyId);
+            closureBase = closureBase.InCompany(companyFilter.Structure, companyFilter.CompanyId);
         }
 
         if (query.DepartmentId is { } departmentFilterId)

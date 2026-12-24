@@ -24,9 +24,8 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
 
     public string Title => $"{CompanyLabel} · {MetricLabel(Result?.Metric ?? Metric)}";
 
-    public string CompanyLabel => Company is null || string.Equals(Company, ManagementCompanyKeys.All, StringComparison.OrdinalIgnoreCase)
-        ? "All Companies"
-        : ManagementCompanyKeys.TryParse(Company, out var parsed) && parsed is { } g ? Domain.Modules.Ticketing.ManagementGroupRules.DisplayName(g) : "Unclassified";
+    public string CompanyLabel => Result?.CompanyName
+        ?? (Company is null || string.Equals(Company, ManagementCompanyKeys.All, StringComparison.OrdinalIgnoreCase) ? "All Companies" : Company);
 
     /// <summary>The review drill-downs (Reviewed, Average Review Score) list each ticket's score and review.</summary>
     public bool ShowsReviews => string.Equals(Result?.Metric ?? Metric, nameof(ManagementMetric.Reviewed), StringComparison.OrdinalIgnoreCase)
@@ -83,10 +82,6 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
             return parts.Count == 0 ? null : string.Join(" · ", parts);
         }
     }
-
-    /// <summary>A row's group key as the label shown in the table.</summary>
-    public static string GroupLabel(string key) =>
-        ManagementCompanyKeys.TryParse(key, out var parsed) && parsed is { } g ? Domain.Modules.Ticketing.ManagementGroupRules.DisplayName(g) : key;
 
     public static string MetricLabel(string? metric) => metric switch
     {

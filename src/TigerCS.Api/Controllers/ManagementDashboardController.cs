@@ -20,8 +20,8 @@ namespace TigerCS.Api.Controllers;
 [NoPermissionRequired("Role-gated by design: CS Manager, General Manager, Chairman/CEO and System Administrator only (the ManagementDashboard policy); a per-user permission grant must never widen it.")]
 public class ManagementDashboardController(ManagementDashboardAppService service) : ControllerBase
 {
-    /// <summary>The overall summary and the three group summaries (Tiger Properties, Tasleeh, Leasing) for a UAE date range (default: the last 30 days).</summary>
-    /// <response code="200">The summary. Overall equals the three groups plus Unclassified (a department with no group - never a Leasing ticket).</response>
+    /// <summary>The overall summary and one summary per configured company, split by department, for a UAE date range (default: the last 30 days).</summary>
+    /// <response code="200">The summary. Overall equals the companies plus Unclassified.</response>
     /// <response code="403">The caller is not CS Manager, General Manager, Chairman/CEO or System Administrator.</response>
     /// <response code="422">The company is not valid.</response>
     [HttpGet]
@@ -42,7 +42,15 @@ public class ManagementDashboardController(ManagementDashboardAppService service
     public async Task<IActionResult> GetTickets([FromQuery] ManagementTicketsRequestDto request, CancellationToken cancellationToken) =>
         ToActionResult(await service.GetTicketsAsync(GetRoles(), request, cancellationToken));
 
-    /// <summary>One group's detailed dashboard: the operational dashboard's figures and breakdowns narrowed to that group (or Unclassified).</summary>
+    /// <summary>The configured companies and the departments that can be filtered on.</summary>
+    /// <response code="200">The filter options.</response>
+    /// <response code="403">The caller is not a management role.</response>
+    [HttpGet("structure")]
+    [ProducesResponseType<ManagementStructureDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetStructure(CancellationToken cancellationToken) =>
+        ToActionResult(await service.GetStructureAsync(GetRoles(), cancellationToken));
+
+    /// <summary>One company's detailed dashboard: the operational dashboard's figures and breakdowns narrowed to that company (or Unclassified).</summary>
     /// <response code="200">The company overview.</response>
     /// <response code="403">Not a management caller.</response>
     /// <response code="422">The company is not valid.</response>
@@ -68,7 +76,7 @@ public class ManagementDashboardController(ManagementDashboardAppService service
         _ => Problem(
             type: "https://tigercs.internal/problems/management-dashboard-invalid-request",
             title: "Invalid Management Dashboard request",
-            detail: "The company must be TigerProperties, Tasleeh, Leasing (Sabeel and Hirmas are reported together as Leasing) or Unclassified, the metric one of Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi, CreatedThenClosed, Reviewed, NotReviewed, ReviewScore, the source a channel id or 'none', and closedBy one of Human, Ai, Customer, System, Unknown.",
+            detail: "The company must be a configured company key or Unclassified, the metric one of Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi, CreatedThenClosed, Reviewed, NotReviewed, ReviewScore, the source a channel id or 'none', and closedBy one of Human, Ai, Customer, System, Unknown.",
             statusCode: StatusCodes.Status422UnprocessableEntity)
     };
 

@@ -5,7 +5,7 @@
 @{
     var s = Model.Stats;
     var key = Model.CompanyKey ?? ManagementCompanyKeys.All;
-    var scope = Model.CompanyKey is null ? "All companies" : TicketsModel.GroupLabel(Model.CompanyKey);
+    var scope = Model.CompanyKey is null ? "All companies" : s.CompanyName;
     var breachTone = IndexModel.BreachTone(s.SlaBreachedTickets);
     var slaText = s.SlaCompliancePercent is null
         ? "No SLA was evaluated in this period."
