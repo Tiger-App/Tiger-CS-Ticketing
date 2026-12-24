@@ -210,6 +210,29 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
         return rows;
     }
 
+    public async Task<IReadOnlyList<CrmContactUnit>> FindUnitsByContactAsync(IReadOnlyList<string> phones, IReadOnlyList<string> emails, CancellationToken cancellationToken)
+    {
+        var rows = new List<CrmContactUnit>();
+        if (phones.Count == 0 && emails.Count == 0) return rows;
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new SqlCommand(
+            """
+            SELECT DISTINCT o.PhoneNorm, o.EmailNorm, o.CrmCustomerId, o.CrmUnitId, o.ProjectCode, o.ProjectName, o.UnitNumber
+              FROM dbo.CollectionsCrmOwnerState s
+              JOIN dbo.CollectionsCrmUnitOwner o ON o.RunId = s.CurrentRunId
+             WHERE s.Id = 1 AND o.LeadStatus IN (8, 9)
+               AND ((o.PhoneNorm <> N'' AND o.PhoneNorm IN (SELECT value FROM OPENJSON(@Phones)))
+                 OR (o.EmailNorm <> N'' AND o.EmailNorm IN (SELECT value FROM OPENJSON(@Emails))))
+            """, connection) { CommandTimeout = 60 };
+        command.Parameters.Add("@Phones", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(phones);
+        command.Parameters.Add("@Emails", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(emails);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+            rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetString(4), reader.GetString(5), reader.GetString(6)));
+        return rows;
+    }
+
     private static CrmCustomerUnitRow ReadUnitRow(SqlDataReader r) =>
         new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetString(5), r.GetString(6), r.GetInt32(7), r.GetString(8), r.GetString(9), r.GetInt32(10));
 

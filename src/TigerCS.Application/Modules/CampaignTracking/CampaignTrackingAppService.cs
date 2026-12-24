@@ -25,7 +25,7 @@ public sealed record CampaignConversationsResult(CampaignReportOutcome Outcome, 
 /// <summary>The read-only Campaign Tracking report: Genesys figures for a UAE date range, joined to the company mapping and limited to the viewer's companies.</summary>
 public sealed class CampaignTrackingAppService(
     ICampaignTrackingRepository repository, IGenesysCampaignReader genesys, CampaignDiscovery discovery, CampaignSnapshotCache cache,
-    CampaignTrackingOptions options, TimeProvider time)
+    CampaignTrackingOptions options, TimeProvider time, CampaignUnitResolver units)
 {
     public const string AllChannels = "All";
     public const string UnassignedLabel = "Unassigned";
@@ -40,11 +40,13 @@ public sealed class CampaignTrackingAppService(
     /// (<paramref name="snapshotId"/>) so the count matches the number clicked; if that read is gone, Genesys is read again.
     /// </summary>
     public async Task<CampaignConversationsResult> GetConversationsAsync(int campaignId, DateOnly? from, DateOnly? to, string? outcome, int page,
-        Guid? snapshotId, CampaignViewer viewer, CancellationToken cancellationToken)
+        Guid? snapshotId, CampaignViewer viewer, CancellationToken cancellationToken, string? search = null, bool all = false)
     {
         var filter = string.IsNullOrWhiteSpace(outcome) ? "all" : outcome.Trim().ToLowerInvariant();
         if (!CampaignOutcomeClassifier.Filters.Contains(filter))
             return new(CampaignReportOutcome.InvalidRequest, Error: $"Outcome must be one of: {string.Join(", ", CampaignOutcomeClassifier.Filters)}.");
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (term?.Length > MaxSearchLength) return new(CampaignReportOutcome.InvalidRequest, Error: $"Search for at most {MaxSearchLength} characters.");
 
         var request = new CampaignTrackingRequestDto(from, to, CampaignId: campaignId, SnapshotId: snapshotId);
         var result = await GetReportAsync(request, viewer, cancellationToken);
@@ -54,48 +56,97 @@ public sealed class CampaignTrackingAppService(
         if (report.Rows.SingleOrDefault(r => r.CampaignId == campaignId) is not { } row || cache.Find(report.SnapshotId) is not { } snapshot)
             return new(CampaignReportOutcome.NotFound, Error: "No such campaign.");
 
-        var matches = row.Breakdown is null ? [] : snapshot.Conversations
-            .Where(c => string.Equals(c.CampaignId, row.GenesysCampaignId, StringComparison.OrdinalIgnoreCase) && CampaignOutcomeClassifier.Matches(filter, c))
+        var attempts = row.Breakdown is null ? [] : snapshot.Conversations
+            .Where(c => string.Equals(c.CampaignId, row.GenesysCampaignId, StringComparison.OrdinalIgnoreCase) && CampaignOutcomeClassifier.Matches("all", c))
             .OrderByDescending(c => c.StartUtc).ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
-        var number = Math.Clamp(page, 1, Math.Max(1, (matches.Count + ConversationPageSize - 1) / ConversationPageSize));
-        var shown = matches.Skip((number - 1) * ConversationPageSize).Take(ConversationPageSize).ToList();
 
-        var (contacts, note) = await ContactsAsync(shown, cancellationToken);
-        var records = shown.Select(c =>
+        // Search and export need every record's contact and unit; a page without a search needs only its own.
+        var narrowed = attempts.Where(c => CampaignOutcomeClassifier.Matches(filter, c)).ToList();
+        var pages = Math.Max(1, (narrowed.Count + ConversationPageSize - 1) / ConversationPageSize);
+        var number = all ? 1 : Math.Clamp(page, 1, pages);
+        var needed = term is not null || all ? attempts : narrowed.Skip((number - 1) * ConversationPageSize).Take(ConversationPageSize).ToList();
+        var (records, note, unitNote) = await RecordsAsync(snapshot, needed, cancellationToken);
+
+        if (term is not null)
         {
-            var contact = c.ContactId is null ? null : contacts.GetValueOrDefault(c.ContactId);
-            var voice = c.MediaType == "voice";
-            var address = c.Address;
-            return new CampaignConversationDto(c.Id, c.StartUtc, contact?.Name,
-                contact?.Phone ?? (address?.Contains('@') == false ? address : null),
-                contact?.Email ?? (address?.Contains('@') == true ? address : null),
-                CampaignOutcomeClassifier.Label(CampaignOutcomeClassifier.Classify(c), c.MediaType), c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : null,
-                voice ? c.Disposition : null, voice ? null : c.DeliveryStatus, c.Error, voice ? c.DurationSeconds : null);
-        }).ToList();
-        var reasons = matches.GroupBy(c => (Outcome: CampaignOutcomeClassifier.Label(CampaignOutcomeClassifier.Classify(c), c.MediaType),
+            var found = records.Where(r => MatchesSearch(r, term)).Select(r => r.ConversationId).ToHashSet(StringComparer.Ordinal);
+            attempts = attempts.Where(c => found.Contains(c.Id)).ToList();
+            narrowed = narrowed.Where(c => found.Contains(c.Id)).ToList();
+            number = all ? 1 : Math.Clamp(page, 1, Math.Max(1, (narrowed.Count + ConversationPageSize - 1) / ConversationPageSize));
+        }
+
+        var byId = records.ToDictionary(r => r.ConversationId, StringComparer.Ordinal);
+        var shown = (all ? narrowed : narrowed.Skip((number - 1) * ConversationPageSize).Take(ConversationPageSize)).Select(c => byId[c.Id]).ToList();
+        var reasons = narrowed.GroupBy(c => (Outcome: CampaignOutcomeClassifier.Label(CampaignOutcomeClassifier.Classify(c), c.MediaType),
                 Code: c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : null, Analysis: c.MediaType == "voice" ? c.Disposition : null,
                 Delivery: c.MediaType == "voice" ? null : c.DeliveryStatus))
             .Select(g => new CampaignReasonDto(g.Key.Outcome, g.Key.Code, g.Key.Analysis, g.Key.Delivery, g.Count()))
             .OrderByDescending(r => r.Count).ToList();
+        var counts = CampaignOutcomeClassifier.Filters.Where(f => f is not ("failed" or "open"))
+            .Select(f => new CampaignOutcomeTotalDto(f, attempts.Count(c => CampaignOutcomeClassifier.Matches(f, c)))).ToList();
 
         return new(CampaignReportOutcome.Success, new(campaignId, row.CampaignName, row.Company, row.Channel, filter, report.From, report.To,
-            report.SnapshotId, report.FetchedAtUtc, row.Breakdown is not null, note, matches.Count, number, ConversationPageSize, reasons, records));
+            report.SnapshotId, report.FetchedAtUtc, row.Breakdown is not null, note, narrowed.Count, number,
+            all ? Math.Max(1, shown.Count) : ConversationPageSize, reasons, shown, counts, term, row.Emirate, row.Department, unitNote));
     }
 
-    private async Task<(Dictionary<string, GenesysContact> Contacts, string? Note)> ContactsAsync(List<GenesysConversation> shown,
-        CancellationToken cancellationToken)
+    private async Task<(List<CampaignConversationDto> Records, string? ContactNote, string? UnitNote)> RecordsAsync(
+        CampaignSnapshot snapshot, List<GenesysConversation> conversations, CancellationToken cancellationToken)
     {
-        var found = new Dictionary<string, GenesysContact>(StringComparer.OrdinalIgnoreCase);
-        string? note = null;
-        foreach (var list in shown.Where(c => c.ContactId is not null && c.ContactListId is not null).GroupBy(c => c.ContactListId!))
+        var note = await LoadContactsAsync(snapshot, conversations, cancellationToken);
+        var subjects = conversations.Select(c =>
         {
-            var answer = await genesys.GetContactsAsync(list.Key, list.Select(c => c.ContactId!).Distinct().ToList(), cancellationToken);
-            if (!answer.IsOk) { note = answer.Detail; continue; }
-            foreach (var contact in answer.Items) found[contact.Id] = contact;
+            var contact = c.ContactId is null ? null : snapshot.Contacts.GetValueOrDefault(c.ContactId);
+            var phone = contact?.Phone ?? (c.Address?.Contains('@') == false ? c.Address : null);
+            var email = contact?.Email ?? (c.Address?.Contains('@') == true ? c.Address : null);
+            return new UnitSubject(c.Id, contact, c.ContactId, phone, email);
+        }).ToList();
+        var resolved = await units.ResolveAsync(subjects, cancellationToken);
+
+        var records = conversations.Zip(subjects, (c, s) =>
+        {
+            var voice = c.MediaType == "voice";
+            return new CampaignConversationDto(c.Id, c.StartUtc, s.Contact?.Name, s.Phone, s.Email,
+                CampaignOutcomeClassifier.Label(CampaignOutcomeClassifier.Classify(c), c.MediaType), c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : null,
+                voice ? c.Disposition : null, voice ? null : c.DeliveryStatus, c.Error, voice ? c.DurationSeconds : null,
+                CampaignOutcomeClassifier.Reason(c), voice ? c.Analyzer : null, voice ? c.SipCode : null, resolved.Units.GetValueOrDefault(c.Id));
+        }).ToList();
+        return (records, note, resolved.Note);
+    }
+
+    private static bool MatchesSearch(CampaignConversationDto r, string term)
+    {
+        bool Has(string? value) => value?.Contains(term, StringComparison.OrdinalIgnoreCase) == true;
+        if (Has(r.CustomerName) || Has(r.Phone) || Has(r.Email) || Has(r.Unit?.Project) || Has(r.Unit?.UnitCode)
+            || r.Unit?.RelatedUnits?.Any(u => Has(u.UnitCode) || Has(u.Project)) == true) return true;
+        // A phone typed with spaces or a leading 0 still finds the stored international number.
+        var digits = new string(term.Where(char.IsAsciiDigit).ToArray()).TrimStart('0');
+        return digits.Length >= 6 && term.All(c => char.IsAsciiDigit(c) || c is ' ' or '+' or '-' or '(' or ')')
+            && r.Phone is not null && new string(r.Phone.Where(char.IsAsciiDigit).ToArray()).Contains(digits, StringComparison.Ordinal);
+    }
+
+    /// <summary>Reads the contacts not already held for this snapshot, per list, 50 at a time. Returns why some could not be read.</summary>
+    private async Task<string?> LoadContactsAsync(CampaignSnapshot snapshot, List<GenesysConversation> conversations, CancellationToken cancellationToken)
+    {
+        string? note = null;
+        foreach (var list in conversations.Where(c => c.ContactId is not null && c.ContactListId is not null && !snapshot.Contacts.ContainsKey(c.ContactId))
+                     .GroupBy(c => c.ContactListId!))
+        {
+            foreach (var chunk in list.Select(c => c.ContactId!).Distinct(StringComparer.OrdinalIgnoreCase).Chunk(ContactsPerRequest))
+            {
+                var answer = await genesys.GetContactsAsync(list.Key, chunk, cancellationToken);
+                // One refusal or outage would repeat for every further chunk: stop asking for this list, and do not cache the miss.
+                if (!answer.IsOk) { note = answer.Detail; break; }
+                var found = answer.Items.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
+                foreach (var id in chunk) snapshot.Contacts[id] = found.GetValueOrDefault(id);
+            }
         }
 
-        return (found, note);
+        return note;
     }
+
+    private const int ContactsPerRequest = 50;
+    private const int MaxSearchLength = 100;
 
     public async Task<CampaignReportResult> GetReportAsync(CampaignTrackingRequestDto request, CampaignViewer viewer, CancellationToken cancellationToken)
     {
@@ -156,7 +207,12 @@ public sealed class CampaignTrackingAppService(
             var voice = await genesys.ListVoiceCampaignsAsync(cancellationToken);
             var messaging = await genesys.ListMessagingCampaignsAsync(cancellationToken);
             var activity = await genesys.QueryAggregatesAsync(fromUtc, toUtc, ActivityMetrics, cancellationToken);
-            var conversations = await genesys.ListCampaignConversationsAsync(fromUtc, toUtc, cancellationToken);
+            var read = await genesys.ListCampaignConversationsAsync(fromUtc, toUtc, cancellationToken);
+            // A conversation still open long after it started is not in progress any more: it has no result, which is Unknown, not Pending.
+            var conversations = read with
+            {
+                Items = read.Items.Select(c => !c.Ended && now - c.StartUtc > PendingWindow ? c with { Stale = true } : c).ToList()
+            };
 
             await discovery.SyncAsync(voice, messaging, activity.Items, now, cancellationToken);
 
@@ -172,6 +228,8 @@ public sealed class CampaignTrackingAppService(
             cache.Gate.Release();
         }
     }
+
+    private static readonly TimeSpan PendingWindow = TimeSpan.FromHours(24);
 
     internal static CampaignSourceStatusDto Source(string name, GenesysReadStatus status, string? detail) => new(name, status.ToString(), detail);
 
@@ -219,7 +277,9 @@ public sealed class CampaignTrackingAppService(
             Card(CampaignChannel.Voice, channel, snapshot, rows),
             Card(CampaignChannel.Email, channel, snapshot, rows),
             WhatsAppCard(channel, snapshot, rows, all),
-            rows.Count);
+            rows.Count,
+            // Every channel's attempts together; unknown when any part of it is.
+            Total(snapshot, rows).Total);
 
         var companyOptions = companies
             .Where(c => viewer.SeesAllCompanies ? c.IsActive || visible.Any(v => v.CampaignCompanyId == c.CampaignCompanyId) : granted.Contains(c.CampaignCompanyId))
@@ -276,7 +336,8 @@ public sealed class CampaignTrackingAppService(
         return new(c.GenesysCampaignRecordId, c.GenesysCampaignId, c.CampaignCompanyId, company, c.Emirate, department, NameOf(c), ChannelLabel(c.Channel),
             // The last status Genesys reported; a campaign it no longer lists has no current one.
             c.IsMissingFromGenesys ? null : c.Status, c.IsMissingFromGenesys,
-            unmatched ? Missing(MetricStates.NotDetermined) : counts is null ? Unread(snapshot) : Summarise(counts.Total, counts.Success, counts.Failed, counts.Pending + counts.Unknown),
+            unmatched ? Missing(MetricStates.NotDetermined) : counts is null ? Unread(snapshot)
+                : Summarise(counts.Total, counts.Success, counts.Failed, counts.Pending + counts.Unknown, counts.Pending, counts.Delivered),
             counts, Activity(Attempted), Activity(Connected),
             counts is null ? null : executions?.Max(e => e.LastUtc), counts is null ? null : executions ?? []);
     }
@@ -287,7 +348,10 @@ public sealed class CampaignTrackingAppService(
     private static OutcomeSummaryDto Unread(CampaignSnapshot snapshot) =>
         Missing(Enum.TryParse<GenesysReadStatus>(snapshot.OutcomeSource.Status, out var status) ? StateOf(status) : MetricStates.Unavailable);
 
-    internal static OutcomeSummaryDto Summarise(long total, long success, long failed, long unclassified)
+    internal static OutcomeSummaryDto Summarise(long total, long success, long failed, long unclassified, long pending = 0, long delivered = 0) =>
+        Rated(total, success, failed, unclassified) with { Pending = (int)pending, Delivered = (int)delivered };
+
+    private static OutcomeSummaryDto Rated(long total, long success, long failed, long unclassified)
     {
         // With attempts and not one recognised outcome, "0 succeeded, 0 failed" would be a claim nothing supports.
         if (total > 0 && success + failed == 0)
@@ -309,7 +373,8 @@ public sealed class CampaignTrackingAppService(
             // A total with an unknown part is unknown.
             : rows.Any(r => r.Breakdown is null) ? Missing(MetricStates.NotDetermined)
             : Summarise(rows.Sum(r => (long)r.Breakdown!.Total), rows.Sum(r => (long)r.Breakdown!.Success), rows.Sum(r => (long)r.Breakdown!.Failed),
-                rows.Sum(r => (long)(r.Breakdown!.Pending + r.Breakdown.Unknown)));
+                rows.Sum(r => (long)(r.Breakdown!.Pending + r.Breakdown.Unknown)), rows.Sum(r => (long)r.Breakdown!.Pending),
+                rows.Sum(r => (long)r.Breakdown!.Delivered));
 
     private static OutcomeSummaryDto Card(CampaignChannel card, CampaignChannel? filter, CampaignSnapshot snapshot, List<CampaignRowDto> rows) =>
         filter is { } only && only != card ? Missing(MetricStates.FilteredOut) : Total(snapshot, rows.Where(r => r.Channel == card.ToString()).ToList());

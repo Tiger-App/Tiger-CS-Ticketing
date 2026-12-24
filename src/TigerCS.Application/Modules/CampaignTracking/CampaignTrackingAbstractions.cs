@@ -33,10 +33,11 @@ public sealed record GenesysMetricRow(string CampaignId, string MediaType, strin
 /// </summary>
 public sealed record GenesysConversation(string Id, string CampaignId, string MediaType, bool Ended, IReadOnlyList<string> WrapUpCodes,
     string? Disposition, string? DeliveryStatus, DateTime StartUtc = default, string? Analyzer = null, string? ContactId = null,
-    string? ContactListId = null, string? Address = null, int? DurationSeconds = null, string? Error = null);
+    string? ContactListId = null, string? Address = null, int? DurationSeconds = null, string? Error = null, int? SipCode = null,
+    bool Stale = false);
 
-/// <summary>A dialer contact's name, number and e-mail, as far as its contact list has such columns.</summary>
-public sealed record GenesysContact(string Id, string? Name, string? Phone, string? Email);
+/// <summary>A dialer contact's name, number, e-mail, project and unit, as far as its contact list has such columns.</summary>
+public sealed record GenesysContact(string Id, string? Name, string? Phone, string? Email, string? Project = null, string? UnitCode = null);
 
 /// <summary>Read-only access to Genesys Cloud outbound campaigns and conversation aggregates. No member of this interface changes anything in Genesys.</summary>
 public interface IGenesysCampaignReader
@@ -56,6 +57,9 @@ public interface IGenesysCampaignReader
     Task<GenesysReadResult<GenesysContact>> GetContactsAsync(string contactListId, IReadOnlyList<string> contactIds, CancellationToken cancellationToken);
 }
 
+/// <summary>The unit a TigerCS Collections upload recorded for one Genesys contact.</summary>
+public sealed record DispatchedUnit(string GenesysContactId, string ProjectName, string UnitCode);
+
 public interface ICampaignTrackingRepository
 {
     Task<List<GenesysCampaign>> ListCampaignsAsync(CancellationToken cancellationToken);
@@ -64,6 +68,8 @@ public interface ICampaignTrackingRepository
     Task<List<CampaignCompanyAccess>> ListAccessAsync(Guid? employeeId, CancellationToken cancellationToken);
     Task<List<(int DepartmentId, string Name, bool IsActive, string Code)>> ListDepartmentsAsync(CancellationToken cancellationToken);
     Task<List<(Guid EmployeeId, string Name)>> ListActiveEmployeesAsync(CancellationToken cancellationToken);
+    /// <summary>The project and unit TigerCS itself uploaded with each of these dialer contacts (Collections campaigns only).</summary>
+    Task<List<DispatchedUnit>> ListDispatchedUnitsAsync(IReadOnlyList<string> genesysContactIds, CancellationToken cancellationToken);
     void Add(GenesysCampaign campaign);
     void Add(CampaignCompany company);
     void Add(CampaignCompanyAccess access);

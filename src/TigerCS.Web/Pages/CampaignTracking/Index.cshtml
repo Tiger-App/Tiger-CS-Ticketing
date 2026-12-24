@@ -147,28 +147,55 @@
             <div class="alert alert-info" role="status">No company has been assigned to you yet, so no campaigns are shown. Ask a System Administrator to add company access.</div>
         }
 
+        <div class="ct-kpis">
+            <div class="panel ct-kpi"><span class="ct-card__label">Total Campaigns</span><span class="ct-card__value">@report.Summary.TotalCampaigns</span></div>
+            <div class="panel ct-kpi"><span class="ct-card__label">Total Attempts</span><span class="ct-card__value">@(report.Summary.TotalAttempts is { } all ? IndexModel.Text(all) : "—")</span></div>
+        </div>
+
         <div class="ct-cards">
-            @foreach (var (label, outcome, hint) in new[]
+            @foreach (var (label, outcome, voice) in new[] { ("Voice", report.Summary.Voice, true), ("Email", report.Summary.Email, false), ("WhatsApp", report.Summary.WhatsApp, false) })
             {
-                ("Voice: answered by a person", report.Summary.Voice, "of voice attempts"),
-                ("Email: sent", report.Summary.Email, "of email attempts"),
-                ("WhatsApp: sent", report.Summary.WhatsApp, "of WhatsApp attempts")
-            })
-            {
-                <div class="panel ct-card">
-                    <div class="ct-card__label">@label</div>
-                    <div class="ct-card__value @(outcome.Success.Value is null ? "ct-unknown" : "")">@IndexModel.Text(outcome.Success)</div>
-                    @if (outcome.Total.Value is not null)
+                <section class="panel ct-card" aria-label="@label summary">
+                    <h2 class="ct-card__title">@label</h2>
+                    @if (outcome.Total.Value is not { } total)
                     {
-                        <div class="ct-card__hint">@IndexModel.Text(outcome.Total) @hint · @IndexModel.Rate(outcome)</div>
+                        <p class="ct-card__state">@MetricStates.Label(outcome.Total.State)</p>
                     }
-                </div>
+                    else
+                    {
+                        <dl class="ct-figures">
+                            <div><dt>Total Attempts</dt><dd>@IndexModel.Text(outcome.Total)</dd></div>
+                            <div><dt>@(voice ? "Answered" : "Sent")</dt><dd class="@(outcome.Success.Value is null ? "ct-unknown" : "")">@IndexModel.Text(outcome.Success)</dd></div>
+                            <div><dt>Failed</dt><dd class="@(outcome.Failed.Value is null ? "ct-unknown" : "")">@IndexModel.Text(outcome.Failed)</dd></div>
+                            @if (voice)
+                            {
+                                <div><dt>Unknown</dt><dd>@outcome.Unknown.ToString("N0", CultureInfo.InvariantCulture)</dd></div>
+                            }
+                            <div><dt>@(voice ? "Success Rate" : "Send Rate")</dt><dd class="@(outcome.SuccessRate is null ? "ct-unknown" : "")">@(outcome.SuccessRate is null ? "Not calculable" : IndexModel.Rate(outcome))</dd></div>
+                        </dl>
+                        @if (total > 0)
+                        {
+                            var segments = IndexModel.Segments(outcome, voice);
+                            <svg class="ct-bar" role="img" aria-label="@label: @string.Join(", ", segments.Select(s => $"{s.Label} {s.Count}"))" preserveAspectRatio="none">
+                                @foreach (var s in segments)
+                                {
+                                    <rect class="ct-fill--@s.Kind" x="@s.Offset" y="0" width="@s.Width" height="100%"><title>@s.Label: @s.Count.ToString("N0", CultureInfo.InvariantCulture)</title></rect>
+                                }
+                            </svg>
+                            <ul class="ct-legend">
+                                @foreach (var s in segments)
+                                {
+                                    <li><svg class="ct-dot" aria-hidden="true"><rect class="ct-fill--@s.Kind" width="100%" height="100%" /></svg>@s.Label @s.Count.ToString("N0", CultureInfo.InvariantCulture)</li>
+                                }
+                            </ul>
+                        }
+                        @if (!voice && outcome.Success.Value > 0)
+                        {
+                            <p class="ct-card__hint">Delivery confirmed: @outcome.Delivered.ToString("N0", CultureInfo.InvariantCulture). Sent does not mean delivered.</p>
+                        }
+                    }
+                </section>
             }
-            <div class="panel ct-card">
-                <div class="ct-card__label">Total Campaigns</div>
-                <div class="ct-card__value">@report.Summary.TotalCampaigns</div>
-                <div class="ct-card__hint">matching the filters</div>
-            </div>
         </div>
 
         @if (Model.Selected is { } selected)
@@ -184,7 +211,7 @@
                     {
                         <div class="table-scroll">
                             <table class="data-table ct-breakdown">
-                                <thead><tr><th scope="col">Sending date</th><th scope="col">First – last (UAE)</th><th scope="col" class="cell-num">Attempts</th><th scope="col" class="cell-num">Success</th><th scope="col" class="cell-num">Failed</th><th scope="col" class="cell-num">Pending / Unknown</th></tr></thead>
+                                <thead><tr><th scope="col">Sending date</th><th scope="col">First – last (UAE)</th><th scope="col" class="cell-num">Attempts</th><th scope="col" class="cell-num">@(selected.Channel == "Voice" ? "Answered" : "Sent")</th><th scope="col" class="cell-num">Failed</th><th scope="col" class="cell-num">Pending / Unknown</th></tr></thead>
                                 <tbody>
                                     @foreach (var e in selected.Executions ?? [])
                                     {
@@ -204,6 +231,8 @@
                                 </tbody>
                             </table>
                         </div>
+                        <details class="ct-tech">
+                        <summary>Technical details (Genesys codes)</summary>
                         <div class="table-scroll">
                             <table class="data-table ct-breakdown">
                                 <thead><tr><th scope="col">Recorded by Genesys</th><th scope="col">Value</th><th scope="col" class="cell-num">Conversations</th></tr></thead>
@@ -215,12 +244,13 @@
                                 </tbody>
                             </table>
                         </div>
+                        <p class="ct-note">Genesys campaign metrics for comparison: attempted @IndexModel.Text(selected.Attempted), connected @IndexModel.Text(selected.Connected).</p>
+                        </details>
                     }
                     else
                     {
                         <p>Outcomes: @MetricStates.Label(selected.Outcome.Total.State).</p>
                     }
-                    <p class="ct-note">Genesys campaign metrics for comparison: attempted @IndexModel.Text(selected.Attempted), connected @IndexModel.Text(selected.Connected).</p>
                 </div>
             </div>
         }
@@ -244,10 +274,11 @@
                                 <th scope="col">Channel</th>
                                 <th scope="col">Status</th>
                                 <th scope="col">Sending Date</th>
-                                <th scope="col" class="cell-num">Total Attempts</th>
-                                <th scope="col" class="cell-num">Success</th>
+                                <th scope="col" class="cell-num">Attempts</th>
+                                <th scope="col" class="cell-num">Answered / Sent</th>
                                 <th scope="col" class="cell-num">Failed</th>
-                                <th scope="col" class="cell-num">Pending / Unknown</th>
+                                <th scope="col" class="cell-num">Unknown</th>
+                                <th scope="col" class="cell-num">Pending</th>
                                 <th scope="col" class="cell-num">Success Rate</th>
                             </tr>
                         </thead>
@@ -255,7 +286,13 @@
                             @foreach (var row in report.Rows)
                             {
                                 <tr>
-                                    <td class="@(row.CompanyId is null ? "ct-unknown" : "")">@row.Company</td>
+                                    <td class="@(row.CompanyId is null ? "ct-unknown" : "")">
+                                        @row.Company
+                                        @if (row.Emirate is not null || row.Department is not null)
+                                        {
+                                            <span class="ct-sub">@string.Join(" · ", new[] { row.Emirate, row.Department }.Where(v => v is not null))</span>
+                                        }
+                                    </td>
                                     <td class="cell-primary">
                                         <a href="@Model.ShowHref(row.CampaignId)">@row.CampaignName</a>
                                         @if (row.MissingFromGenesys)
@@ -267,7 +304,7 @@
                                     <td>@IndexModel.StatusText(row.Status)</td>
                                     <td class="ct-nowrap">@IndexModel.SentAt(row.LastSentUtc)</td>
                                     @foreach (var (cell, filter) in new[]
-                                        { (row.Outcome.Total, "all"), (row.Outcome.Success, "success"), (row.Outcome.Failed, "failed"), (IndexModel.Open(row.Outcome), "open") })
+                                        { (row.Outcome.Total, "all"), (row.Outcome.Success, "success"), (row.Outcome.Failed, "failed"), (IndexModel.Unknown(row.Outcome), "unknown"), (IndexModel.Pending(row.Outcome), "pending") })
                                     {
                                         <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">
                                             @if (cell.Value > 0)
@@ -292,7 +329,7 @@
                                     <td>@total.Channel</td>
                                     <td></td>
                                     <td></td>
-                                    @foreach (var cell in new[] { total.Outcome.Total, total.Outcome.Success, total.Outcome.Failed, IndexModel.Open(total.Outcome) })
+                                    @foreach (var cell in new[] { total.Outcome.Total, total.Outcome.Success, total.Outcome.Failed, IndexModel.Unknown(total.Outcome), IndexModel.Pending(total.Outcome) })
                                     {
                                         <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@IndexModel.Text(cell)</td>
                                     }
@@ -304,10 +341,10 @@
                 </div>
             }
         </div>
-        <p class="ct-note">Success means a person answered (voice) or the message was sent (email, WhatsApp); sent is not the same as delivered. Click a campaign for its breakdown and sending history, or a number for the records behind it. Sending Date is the latest conversation in the selected period, UAE time.
+        <p class="ct-note">Answered means a person picked up; Sent is not the same as delivered. Select a number to see its records.
             @if (report.Rows.Any(r => r.Outcome.Unclassified > 0))
             {
-                <text>* Some attempts are still pending or have no recognised outcome: they count in Total Attempts but not as Success or Failed.</text>
+                <text>* Unknown and pending attempts are never counted as answered.</text>
             }
         </p>
     }

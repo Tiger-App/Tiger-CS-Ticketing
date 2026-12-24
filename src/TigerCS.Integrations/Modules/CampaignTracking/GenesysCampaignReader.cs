@@ -247,16 +247,17 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
         var address = media == "voice" ? First("dnis") : First("addressTo");
         if (address is not null && address.StartsWith("tel:", StringComparison.OrdinalIgnoreCase)) address = address[4..];
 
+        var sip = segments.SelectMany(s => Array(s, "sipResponseCodes")).Where(v => v.ValueKind == JsonValueKind.Number && v.GetInt32() >= 400)
+            .Select(v => (int?)v.GetInt32()).LastOrDefault();
         var error = First("errorCodeDescription")
             ?? segments.Select(s => Str(s, "errorCode")).LastOrDefault(v => v is { Length: > 0 })
-            ?? segments.SelectMany(s => Array(s, "sipResponseCodes")).Where(v => v.ValueKind == JsonValueKind.Number && v.GetInt32() >= 400)
-                .Select(v => $"SIP {v.GetInt32()}").LastOrDefault();
+            ?? (sip is { } code ? $"SIP {code}" : null);
 
         var startUtc = DateTimeOffset.Parse(started, CultureInfo.InvariantCulture).UtcDateTime;
         return (startUtc, new GenesysConversation(id, Str(mine[0], "outboundCampaignId")!.ToLowerInvariant(), media,
             Str(c, "conversationEnd") is not null, codes, First("dispositionName"), First("deliveryStatus"), startUtc, First("dispositionAnalyzer"),
             First("outboundContactId"), First("outboundContactListId"), address,
-            talk.Count > 0 ? (int)Math.Round(talk.Sum(s => (s.To!.Value - s.From!.Value).TotalSeconds)) : null, error));
+            talk.Count > 0 ? (int)Math.Round(talk.Sum(s => (s.To!.Value - s.From!.Value).TotalSeconds)) : null, error, sip));
     }
 
     public async Task<GenesysReadResult<GenesysContact>> GetContactsAsync(string contactListId, IReadOnlyList<string> contactIds,
@@ -284,7 +285,8 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
 
                 string? Column(params string[] names) => names.Select(n => columns.GetValueOrDefault(n)).FirstOrDefault(v => v is not null);
                 contacts.Add(new(id, Column("CustomerName", "Name", "FullName", "ContactName"), Column("Phone", "PhoneNumber", "Mobile", "MobileNumber"),
-                    Column("Email", "EmailAddress")));
+                    Column("Email", "EmailAddress"), Column("ProjectName", "Project"),
+                    Column("UnitCode", "UnitNumber", "UnitNo", "Unit", "ApartmentNumber", "ApartmentNo", "Apartment")));
             }
 
             return GenesysReadResult<GenesysContact>.Ok(contacts);

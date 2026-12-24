@@ -48,10 +48,11 @@ public class CampaignTrackingController(CampaignTrackingAppService reports, Camp
         };
     }
 
-    /// <summary>The conversations behind one campaign's numbers, 50 per page, with customer details where Genesys still has them.</summary>
+    /// <summary>The conversations behind one campaign's numbers, 50 per page, with customer, project and unit details where known.</summary>
     /// <remarks>
     /// <c>outcome</c> is all, success, failed, open (pending or unknown), machine, busy, noanswer, technical, sendfailed, pending, unknown,
-    /// delivered or deliveryfailed. Dates and company isolation are those of the report. Contains personal data.
+    /// delivered or deliveryfailed. <c>search</c> matches customer name, phone, e-mail, project or unit; <c>all=true</c> returns every
+    /// match unpaged (the Excel export). Dates and company isolation are those of the report. Contains personal data.
     /// </remarks>
     /// <response code="200">The records. <c>available=false</c> means they could not be read.</response>
     /// <response code="400">Invalid dates or outcome.</response>
@@ -63,10 +64,11 @@ public class CampaignTrackingController(CampaignTrackingAppService reports, Camp
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Conversations(int campaignId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? outcome,
-        [FromQuery] Guid? snapshotId, CancellationToken cancellationToken, [FromQuery] int page = 1)
+        [FromQuery] Guid? snapshotId, CancellationToken cancellationToken, [FromQuery] int page = 1, [FromQuery] string? search = null,
+        [FromQuery] bool all = false)
     {
         var result = await reports.GetConversationsAsync(campaignId, from, to, outcome, page, snapshotId,
-            new CampaignViewer(currentUser.EmployeeId, currentUser.Roles), cancellationToken);
+            new CampaignViewer(currentUser.EmployeeId, currentUser.Roles), cancellationToken, search, all);
         return result.Outcome switch
         {
             CampaignReportOutcome.Success => Ok(result.Page),

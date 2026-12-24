@@ -47,13 +47,31 @@
         }
 
         <div class="panel ct-gap">
-            <div class="panel__header"><span class="panel__title">Campaigns (@data.Campaigns.Count)</span></div>
+            <div class="panel__header"><span class="panel__title">Campaigns (@data.Campaigns.Count) · @data.Campaigns.Count(c => c.CompanyId is null) unassigned</span></div>
             @if (data.Campaigns.Count == 0)
             {
                 <div class="empty-state"><p>No campaign has been discovered yet.</p></div>
             }
             else
             {
+                <div class="ct-inline" data-mapping-filter>
+                    <div class="field-group">
+                        <label class="field-label" for="find">Find campaign</label>
+                        <input class="field-input" type="search" id="find" data-find placeholder="Name or division" />
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="findChannel">Channel</label>
+                        <select class="field-select" id="findChannel" data-find-channel>
+                            <option value="">All channels</option>
+                            @foreach (var o in data.Campaigns.Select(c => c.Channel).Distinct().Order())
+                            {
+                                <option value="@o">@o</option>
+                            }
+                        </select>
+                    </div>
+                    <label class="ct-check"><input type="checkbox" data-find-unassigned /> Unassigned only</label>
+                    <span class="ct-note" data-find-status aria-live="polite"></span>
+                </div>
                 <div class="ct-inline">
                     <form method="post" id="bulk-assign" asp-page-handler="Assign">
                         <div class="field-group">
@@ -66,6 +84,26 @@
                                 }
                             </select>
                         </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bulkEmirate">Emirate</label>
+                            <select class="field-select" id="bulkEmirate" name="emirate">
+                                <option value="">Keep current</option>
+                                @foreach (var o in data.Emirates)
+                                {
+                                    <option value="@o">@o</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bulkDepartment">Department</label>
+                            <select class="field-select" id="bulkDepartment" name="departmentId">
+                                <option value="">Keep current</option>
+                                @foreach (var o in data.Departments)
+                                {
+                                    <option value="@o.Id">@o.Name</option>
+                                }
+                            </select>
+                        </div>
                         <button type="submit" class="btn btn-sm btn-primary">Assign to ticked</button>
                     </form>
                 </div>
@@ -73,7 +111,7 @@
                     <table class="data-table ct-table">
                         <thead>
                             <tr>
-                                <th scope="col"><input type="checkbox" data-tick-unassigned aria-label="Tick all unassigned campaigns" title="Tick all unassigned" /></th>
+                                <th scope="col"><input type="checkbox" data-tick-unassigned aria-label="Tick all shown unassigned campaigns" title="Tick all shown unassigned" /></th>
                                 <th scope="col">Campaign Name</th>
                                 <th scope="col">Channel</th>
                                 <th scope="col">Genesys Division</th>
@@ -87,7 +125,7 @@
                             @foreach (var c in data.Campaigns)
                             {
                                 var formId = $"map-{c.CampaignId}";
-                                <tr>
+                                <tr data-campaign="@($"{c.CampaignName} {c.DivisionName}".ToLowerInvariant())" data-channel="@c.Channel">
                                     <td><input type="checkbox" name="campaignIds" value="@c.CampaignId" form="bulk-assign" data-unassigned="@(c.CompanyId is null ? "true" : "false")" aria-label="Select @c.CampaignName" /></td>
                                     <td class="cell-primary" title="@c.GenesysCampaignId">
                                         @c.CampaignName

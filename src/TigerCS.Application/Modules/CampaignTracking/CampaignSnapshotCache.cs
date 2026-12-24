@@ -7,6 +7,9 @@ public sealed record CampaignSnapshot(
     GenesysReadResult<GenesysMetricRow> Activity, CampaignSourceStatusDto OutcomeSource, IReadOnlyDictionary<string, CampaignOutcomeCounts>? Outcomes,
     IReadOnlyList<GenesysConversation> Conversations)
 {
+    /// <summary>Dialer contacts already read for this snapshot (null: no longer in its list), so search and export do not fetch them again.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, GenesysContact?> Contacts { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public bool AllOk => VoiceCatalog.Status == nameof(GenesysReadStatus.Ok) && MessagingCatalog.Status == nameof(GenesysReadStatus.Ok)
         && Activity.IsOk && Outcomes is not null;
 }

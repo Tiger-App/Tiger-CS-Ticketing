@@ -9,7 +9,7 @@
 
 <link rel="stylesheet" href="~/css/campaign-tracking.css" asp-append-version="true" />
 
-<div class="page">
+<div class="page campaign-tracking">
     @if (Model.Records is not { } r)
     {
         <div class="panel"><div class="empty-state"><p class="empty-state__title">These records could not be shown.</p><p>@Model.Error</p></div></div>
@@ -19,102 +19,162 @@
     {
         var voice = r.Channel == "Voice";
         var pages = Math.Max(1, (r.Total + r.PageSize - 1) / r.PageSize);
+        var counts = (r.Counts ?? []).ToDictionary(c => c.Filter, c => c.Count);
         <div class="page-header">
             <div>
-                <h1>@r.CampaignName · @DetailsModel.Title(r.Filter)</h1>
-                <p class="ct-note">@r.Company · @r.Channel · @r.From.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) – @r.To.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) (UAE) · Genesys read @IndexModel.SentAt(r.FetchedAtUtc)</p>
+                <h1 class="page-title">@r.CampaignName</h1>
+                <p class="page-subtitle">@string.Join(" · ", new[] { r.Company, r.Emirate, r.Department, r.Channel }.Where(v => v is not null)) · @r.From.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) – @r.To.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) (UAE)</p>
             </div>
-            <a class="btn btn-ghost" href="/CampaignTracking?from=@r.From.ToString("yyyy-MM-dd")&to=@r.To.ToString("yyyy-MM-dd")">Back to report</a>
+            <div class="page-header__actions">
+                @if (r.Available)
+                {
+                    <a class="btn btn-sm" href="@Model.ExportHref()">Export Excel</a>
+                }
+                <a class="btn btn-ghost btn-sm" href="@Model.BackHref()">Back to report</a>
+            </div>
         </div>
-
-        <nav class="ct-chips" aria-label="Outcome">
-            @foreach (var (filter, label) in voice ? DetailsModel.VoiceFilters : DetailsModel.MessageFilters)
-            {
-                <a class="btn btn-sm @(filter == r.Filter ? "btn-primary" : "btn-ghost")" href="@Model.Href(filter)">@label</a>
-            }
-        </nav>
 
         @if (!r.Available)
         {
             <div class="panel"><div class="empty-state"><p class="empty-state__title">Not available.</p><p>The conversations of this campaign could not be read from Genesys, so it is not known which records there are.</p></div></div>
         }
-        else if (r.Total == 0)
-        {
-            <div class="panel"><div class="empty-state"><p class="empty-state__title">No records.</p></div></div>
-        }
         else
         {
+            <nav class="ct-outcomes" aria-label="Outcome">
+                @foreach (var (filter, label) in voice ? DetailsModel.VoiceFilters : DetailsModel.MessageFilters)
+                {
+                    <a class="panel ct-outcome @(filter == r.Filter ? "ct-outcome--active" : "")" href="@Model.Href(filter)" aria-current="@(filter == r.Filter ? "true" : null)">
+                        <span class="ct-card__label">@label</span>
+                        <span class="ct-outcome__value">@counts.GetValueOrDefault(filter).ToString("N0", CultureInfo.InvariantCulture)</span>
+                    </a>
+                }
+            </nav>
+
+            <form class="ct-search" method="get" action="/CampaignTracking/Details" role="search">
+                <input type="hidden" name="campaignId" value="@r.CampaignId" />
+                <input type="hidden" name="outcome" value="@r.Filter" />
+                <input type="hidden" name="from" value="@r.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" />
+                <input type="hidden" name="to" value="@r.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" />
+                <input type="hidden" name="snapshotId" value="@r.SnapshotId" />
+                @if (Model.Back is not null)
+                {
+                    <input type="hidden" name="back" value="@Model.Back" />
+                }
+                <label class="visually-hidden" for="q">Search records</label>
+                <input class="field-input" type="search" id="q" name="q" value="@r.Search" maxlength="100" placeholder="Name, phone, e-mail, project or unit code" />
+                <button type="submit" class="btn btn-sm btn-primary">Search</button>
+                @if (r.Search is not null)
+                {
+                    <span class="ct-note">Counts and records match “@r.Search”.</span>
+                }
+            </form>
+
             @if (r.ContactNote is not null)
             {
-                <p class="ct-note">Customer names could not be read: @r.ContactNote</p>
+                <p class="ct-note">Some customer details could not be read: @r.ContactNote</p>
             }
-            <div class="panel">
-                <div class="table-scroll">
-                    <table class="data-table ct-breakdown">
-                        <thead><tr><th scope="col">Outcome</th><th scope="col">Wrap-up code</th><th scope="col">@(voice ? "Call analysis" : "Delivery status")</th><th scope="col" class="cell-num">Records</th></tr></thead>
-                        <tbody>
-                            @foreach (var reason in r.Reasons)
-                            {
-                                <tr><td>@reason.Outcome</td><td>@(reason.WrapUpCode ?? "(none)")</td><td>@((voice ? reason.CallAnalysis : reason.DeliveryStatus) ?? "(none)")</td><td class="cell-num">@reason.Count</td></tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-            <div class="panel">
-                <div class="table-scroll">
-                    <table class="data-table ct-records">
-                        <thead>
-                            <tr>
-                                <th scope="col">Customer</th>
-                                <th scope="col">Phone / Email</th>
-                                <th scope="col">Sent (UAE)</th>
-                                <th scope="col">Outcome</th>
-                                <th scope="col">Reason / Wrap-up</th>
-                                @if (voice)
-                                {
-                                    <th scope="col" class="cell-num">Duration</th>
-                                }
-                                <th scope="col">Conversation ID</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var record in r.Records)
-                            {
+            @if (r.UnitDataNote is not null)
+            {
+                <p class="ct-note">@r.UnitDataNote</p>
+            }
+
+            @if (r.Total == 0)
+            {
+                <div class="panel"><div class="empty-state"><p class="empty-state__title">No records.</p></div></div>
+            }
+            else
+            {
+                <div class="panel">
+                    <div class="table-scroll">
+                        <table class="data-table ct-records">
+                            <thead>
                                 <tr>
-                                    <td>@(record.CustomerName ?? "Not available")</td>
-                                    <td>@((voice ? record.Phone ?? record.Email : r.Channel == "Email" ? record.Email ?? record.Phone : record.Phone ?? record.Email) ?? "Not available")</td>
-                                    <td class="ct-nowrap">@IndexModel.SentAt(record.StartUtc)</td>
-                                    <td>@record.Outcome</td>
-                                    <td>
-                                        @(record.WrapUpCode ?? "(no wrap-up code)")
-                                        @if ((record.Error ?? record.CallAnalysis ?? record.DeliveryStatus) is { } detail)
-                                        {
-                                            <span class="ct-sub">@detail</span>
-                                        }
-                                    </td>
-                                    @if (voice)
-                                    {
-                                        <td class="cell-num">@DetailsModel.Duration(record.DurationSeconds)</td>
-                                    }
-                                    <td class="ct-id">@record.ConversationId</td>
+                                    <th scope="col">Customer Name</th>
+                                    <th scope="col">Project</th>
+                                    <th scope="col">Unit Code</th>
+                                    <th scope="col">Phone / Email</th>
+                                    <th scope="col">Date</th>
+                                    <th scope="col">Outcome</th>
+                                    <th scope="col">Reason</th>
+                                    <th scope="col" class="cell-num">Duration</th>
+                                    <th scope="col">View Details</th>
                                 </tr>
-                            }
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody>
+                                @foreach (var record in r.Records)
+                                {
+                                    var unit = record.Unit;
+                                    <tr>
+                                        <td>@(record.CustomerName ?? "Not available")</td>
+                                        <td>@(unit?.Project ?? "—")</td>
+                                        <td>
+                                            @if (unit?.UnitCode is { } code)
+                                            {
+                                                @code
+                                            }
+                                            else if (unit?.RelatedUnits is { Count: > 0 } related)
+                                            {
+                                                <details class="ct-units">
+                                                    <summary>@related.Count units, campaign unit unknown</summary>
+                                                    <ul>
+                                                        @foreach (var u in related)
+                                                        {
+                                                            <li>@u.Project · @u.UnitCode</li>
+                                                        }
+                                                    </ul>
+                                                </details>
+                                            }
+                                            else
+                                            {
+                                                <span class="ct-unknown" title="@unit?.Note">Unavailable</span>
+                                            }
+                                        </td>
+                                        <td>@((voice ? record.Phone ?? record.Email : r.Channel == "Email" ? record.Email ?? record.Phone : record.Phone ?? record.Email) ?? "Not available")</td>
+                                        <td class="ct-nowrap">@IndexModel.SentAt(record.StartUtc)</td>
+                                        <td>@record.Outcome</td>
+                                        <td class="ct-reason">@record.Reason</td>
+                                        <td class="cell-num">@DetailsModel.Duration(record.DurationSeconds)</td>
+                                        <td>
+                                            <details class="ct-tech">
+                                                <summary>View</summary>
+                                                <dl>
+                                                    <dt>Conversation ID</dt><dd class="ct-id">@record.ConversationId</dd>
+                                                    <dt>Wrap-up code</dt><dd>@(record.WrapUpCode ?? "(none)")</dd>
+                                                    @if (voice)
+                                                    {
+                                                        <dt>Call analysis</dt><dd>@(record.CallAnalysis ?? "(none)")@(record.Analyzer is null ? "" : $" · {record.Analyzer}")</dd>
+                                                        <dt>SIP code</dt><dd>@(record.SipCode?.ToString(CultureInfo.InvariantCulture) ?? "(none)")</dd>
+                                                    }
+                                                    else
+                                                    {
+                                                        <dt>Delivery status</dt><dd>@(record.DeliveryStatus ?? "(none)")</dd>
+                                                    }
+                                                    @if (record.Error is not null)
+                                                    {
+                                                        <dt>Error</dt><dd>@record.Error</dd>
+                                                    }
+                                                    <dt>Unit source</dt><dd>@(unit?.Source ?? unit?.Note ?? "(none)")</dd>
+                                                </dl>
+                                            </details>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
-            </div>
-            <p class="ct-note">
-                @r.Total.ToString("N0", CultureInfo.InvariantCulture) record(s) · page @r.Page of @pages
-                @if (r.Page > 1)
-                {
-                    <a href="@Model.Href(r.Filter, r.Page - 1)">Previous</a>
-                }
-                @if (r.Page < pages)
-                {
-                    <a href="@Model.Href(r.Filter, r.Page + 1)">Next</a>
-                }
-            </p>
+                <p class="ct-note">
+                    @r.Total.ToString("N0", CultureInfo.InvariantCulture) record(s) · page @r.Page of @pages
+                    @if (r.Page > 1)
+                    {
+                        <a href="@Model.Href(r.Filter, r.Page - 1)">Previous</a>
+                    }
+                    @if (r.Page < pages)
+                    {
+                        <a href="@Model.Href(r.Filter, r.Page + 1)">Next</a>
+                    }
+                </p>
+            }
         }
     }
 </div>
