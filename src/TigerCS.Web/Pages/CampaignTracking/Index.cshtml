@@ -21,13 +21,19 @@
             <h1 class="page-title">Campaign Tracking</h1>
             @if (report is not null)
             {
-                <p class="page-subtitle">@report.From.ToString("MMM d", CultureInfo.InvariantCulture) – @report.To.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) (UAE time) · Genesys figures read @UaeCalendar.ToUae(report.FetchedAtUtc).ToString("MMM d, HH:mm", CultureInfo.InvariantCulture)</p>
+                <p class="page-subtitle">
+                    @report.From.ToString("MMM d", CultureInfo.InvariantCulture) – @report.To.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) (UAE) · updated @UaeCalendar.ToUae(report.FetchedAtUtc).ToString("MMM d, HH:mm", CultureInfo.InvariantCulture)
+                    @if (report.Summary.WhatsApp.Total.Value is null)
+                    {
+                        <span class="ct-whatsapp">WhatsApp: @MetricStates.Label(report.Summary.WhatsApp.Total.State)</span>
+                    }
+                </p>
             }
         </div>
         <div class="page-header__actions">
             @if (Model.CanManage)
             {
-                <a class="btn btn-sm" href="/CampaignTracking/Mapping">Campaign Mapping</a>
+                <a class="btn btn-ghost btn-sm" href="/CampaignTracking/Mapping">Campaign Mapping</a>
             }
             @if (report is not null)
             {
@@ -41,74 +47,87 @@
         <div class="alert alert-error" role="alert">@exportError</div>
     }
 
-    <form class="filter-bar" method="get" action="/CampaignTracking" aria-label="Campaign filters">
-        <div class="field-group">
-            <label class="field-label" for="from">From Date</label>
-            <input class="field-input" type="date" id="from" name="from" value="@Date(f.From ?? report?.From)" />
-        </div>
-        <div class="field-group">
-            <label class="field-label" for="to">To Date</label>
-            <input class="field-input" type="date" id="to" name="to" value="@Date(f.To ?? report?.To)" />
-        </div>
-        <div class="field-group">
-            <label class="field-label" for="companyId">Company</label>
-            <select class="field-select" id="companyId" name="companyId">
-                <option value="">All companies</option>
-                @if (report?.Options.CanSeeUnassigned == true)
-                {
-                    <option value="0" selected="@(f.CompanyId == 0)">Unassigned</option>
-                }
-                @foreach (var o in report?.Options.Companies ?? [])
-                {
-                    <option value="@o.Id" selected="@(f.CompanyId == o.Id)">@o.Name</option>
-                }
-            </select>
-        </div>
-        <div class="field-group">
-            <label class="field-label" for="emirate">Emirate</label>
-            <select class="field-select" id="emirate" name="emirate">
-                <option value="">All emirates</option>
-                @foreach (var o in report?.Options.Emirates ?? [])
-                {
-                    <option value="@o" selected="@(f.Emirate == o)">@o</option>
-                }
-            </select>
-        </div>
-        <div class="field-group">
-            <label class="field-label" for="departmentId">Department</label>
-            <select class="field-select" id="departmentId" name="departmentId">
-                <option value="">All departments</option>
-                @foreach (var o in report?.Options.Departments ?? [])
-                {
-                    <option value="@o.Id" selected="@(f.DepartmentId == o.Id)">@o.Name</option>
-                }
-            </select>
-        </div>
-        <div class="field-group">
-            <label class="field-label" for="campaignId">Campaign</label>
-            <select class="field-select" id="campaignId" name="campaignId">
-                <option value="">All campaigns</option>
-                @foreach (var o in report?.Options.Campaigns ?? [])
-                {
-                    <option value="@o.Id" selected="@(f.CampaignId == o.Id)">@o.Name</option>
-                }
-            </select>
-        </div>
-        <div class="field-group">
-            <label class="field-label" for="channel">Channel</label>
-            <select class="field-select" id="channel" name="channel">
-                @foreach (var o in new[] { "All", "Email", "Voice", "WhatsApp" })
-                {
-                    <option value="@o" selected="@(string.Equals(f.Channel, o, StringComparison.OrdinalIgnoreCase))">@o</option>
-                }
-            </select>
-        </div>
-        <div class="filter-bar__submit">
-            <button type="submit" class="btn btn-sm btn-primary">Apply</button>
-            <button type="submit" class="btn btn-sm" name="refresh" value="true">Refresh</button>
-            <a class="btn btn-ghost btn-sm" href="/CampaignTracking">Clear</a>
-        </div>
-    </form>
+    @if (Model.Selected is null)
+    {
+        var advanced = !string.IsNullOrWhiteSpace(f.Emirate) || f.DepartmentId is not null || f.CampaignId is not null;
+        <form class="filter-bar ct-filters" method="get" action="/CampaignTracking" aria-label="Campaign filters">
+            @if (Model.ShowInactive)
+            {
+                <input type="hidden" name="inactive" value="true" />
+            }
+            <div class="field-group">
+                <label class="field-label" for="from">From</label>
+                <input class="field-input" type="date" id="from" name="from" value="@Date(f.From ?? report?.From)" />
+            </div>
+            <div class="field-group">
+                <label class="field-label" for="to">To</label>
+                <input class="field-input" type="date" id="to" name="to" value="@Date(f.To ?? report?.To)" />
+            </div>
+            <div class="field-group">
+                <label class="field-label" for="companyId">Company</label>
+                <select class="field-select" id="companyId" name="companyId">
+                    <option value="">All companies</option>
+                    @if (report?.Options.CanSeeUnassigned == true)
+                    {
+                        <option value="0" selected="@(f.CompanyId == 0)">Unassigned</option>
+                    }
+                    @foreach (var o in report?.Options.Companies ?? [])
+                    {
+                        <option value="@o.Id" selected="@(f.CompanyId == o.Id)">@o.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="field-group">
+                <label class="field-label" for="channel">Channel</label>
+                <select class="field-select" id="channel" name="channel">
+                    @foreach (var o in new[] { "All", "Email", "Voice", "WhatsApp" })
+                    {
+                        <option value="@o" selected="@(string.Equals(f.Channel, o, StringComparison.OrdinalIgnoreCase))">@o</option>
+                    }
+                </select>
+            </div>
+            <div class="filter-bar__submit">
+                <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+                <button type="submit" class="btn btn-sm" name="refresh" value="true">Refresh</button>
+                <a class="btn btn-ghost btn-sm" href="/CampaignTracking">Clear</a>
+            </div>
+            <details class="ct-advanced" open="@advanced">
+                <summary>Advanced Filters</summary>
+                <div class="ct-advanced__fields">
+                    <div class="field-group">
+                        <label class="field-label" for="emirate">Emirate</label>
+                        <select class="field-select" id="emirate" name="emirate">
+                            <option value="">All emirates</option>
+                            @foreach (var o in report?.Options.Emirates ?? [])
+                            {
+                                <option value="@o" selected="@(f.Emirate == o)">@o</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="departmentId">Department</label>
+                        <select class="field-select" id="departmentId" name="departmentId">
+                            <option value="">All departments</option>
+                            @foreach (var o in report?.Options.Departments ?? [])
+                            {
+                                <option value="@o.Id" selected="@(f.DepartmentId == o.Id)">@o.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="campaignId">Campaign</label>
+                        <select class="field-select" id="campaignId" name="campaignId">
+                            <option value="">All campaigns</option>
+                            @foreach (var o in report?.Options.Campaigns ?? [])
+                            {
+                                <option value="@o.Id" selected="@(f.CampaignId == o.Id)">@o.Name</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            </details>
+        </form>
+    }
 
     @if (report is null)
     {
@@ -147,92 +166,92 @@
             <div class="alert alert-info" role="status">No company has been assigned to you yet, so no campaigns are shown. Ask a System Administrator to add company access.</div>
         }
 
-        <div class="ct-kpis">
-            <div class="panel ct-kpi"><span class="ct-card__label">Total Campaigns</span><span class="ct-card__value">@report.Summary.TotalCampaigns</span></div>
-            <div class="panel ct-kpi"><span class="ct-card__label">Total Attempts</span><span class="ct-card__value">@(report.Summary.TotalAttempts is { } all ? IndexModel.Text(all) : "—")</span></div>
-        </div>
-
-        <div class="ct-cards">
-            @foreach (var (label, outcome, voice) in new[] { ("Voice", report.Summary.Voice, true), ("Email", report.Summary.Email, false), ("WhatsApp", report.Summary.WhatsApp, false) })
-            {
-                <section class="panel ct-card" aria-label="@label summary">
-                    <h2 class="ct-card__title">@label</h2>
-                    @if (outcome.Total.Value is not { } total)
-                    {
-                        <p class="ct-card__state">@MetricStates.Label(outcome.Total.State)</p>
-                    }
-                    else
-                    {
-                        <dl class="ct-figures">
-                            <div><dt>Total Attempts</dt><dd>@IndexModel.Text(outcome.Total)</dd></div>
-                            <div><dt>@(voice ? "Answered" : "Sent")</dt><dd class="@(outcome.Success.Value is null ? "ct-unknown" : "")">@IndexModel.Text(outcome.Success)</dd></div>
-                            <div><dt>Failed</dt><dd class="@(outcome.Failed.Value is null ? "ct-unknown" : "")">@IndexModel.Text(outcome.Failed)</dd></div>
-                            @if (voice)
-                            {
-                                <div><dt>Unknown</dt><dd>@outcome.Unknown.ToString("N0", CultureInfo.InvariantCulture)</dd></div>
-                            }
-                            <div><dt>@(voice ? "Success Rate" : "Send Rate")</dt><dd class="@(outcome.SuccessRate is null ? "ct-unknown" : "")">@(outcome.SuccessRate is null ? "Not calculable" : IndexModel.Rate(outcome))</dd></div>
-                        </dl>
-                        @if (total > 0)
-                        {
-                            var segments = IndexModel.Segments(outcome, voice);
-                            <svg class="ct-bar" role="img" aria-label="@label: @string.Join(", ", segments.Select(s => $"{s.Label} {s.Count}"))" preserveAspectRatio="none">
-                                @foreach (var s in segments)
-                                {
-                                    <rect class="ct-fill--@s.Kind" x="@s.Offset" y="0" width="@s.Width" height="100%"><title>@s.Label: @s.Count.ToString("N0", CultureInfo.InvariantCulture)</title></rect>
-                                }
-                            </svg>
-                            <ul class="ct-legend">
-                                @foreach (var s in segments)
-                                {
-                                    <li><svg class="ct-dot" aria-hidden="true"><rect class="ct-fill--@s.Kind" width="100%" height="100%" /></svg>@s.Label @s.Count.ToString("N0", CultureInfo.InvariantCulture)</li>
-                                }
-                            </ul>
-                        }
-                        @if (!voice && outcome.Success.Value > 0)
-                        {
-                            <p class="ct-card__hint">Delivery confirmed: @outcome.Delivered.ToString("N0", CultureInfo.InvariantCulture). Sent does not mean delivered.</p>
-                        }
-                    }
-                </section>
-            }
-        </div>
-
         @if (Model.Selected is { } selected)
         {
-            <div class="panel ct-detail" id="campaign-detail">
-                <div class="panel__header">
-                    <span class="panel__title">@selected.CampaignName</span>
-                    <a class="btn btn-ghost btn-sm" href="@Model.ShowHref(null)">Close</a>
-                </div>
-                <div class="ct-detail__body">
-                    <p>@selected.Company · @selected.Channel · Emirate: @(selected.Emirate ?? "not set") · Department: @(selected.Department ?? "not set")</p>
-                    @if (selected.Breakdown is { } b)
+            var o = selected.Outcome;
+            var voice = selected.Channel == "Voice";
+            var figures = new List<(string Label, MetricCellDto Cell, string Filter)>
+            {
+                ("Total", o.Total, "all"), (voice ? "Answered" : "Sent", o.Success, "success"), ("Failed", o.Failed, "failed"),
+                ("Unknown", IndexModel.Unknown(o), "unknown"), ("Pending", IndexModel.Pending(o), "pending")
+            };
+            if (!voice && selected.Breakdown is { } delivery)
+            {
+                figures.Add(("Delivered", MetricCellDto.Of(delivery.Delivered), "delivered"));
+                figures.Add(("Delivery failed", MetricCellDto.Of(delivery.DeliveryFailed), "deliveryfailed"));
+            }
+
+            <section class="ct-view" aria-labelledby="campaign-name">
+                <p class="ct-back"><a href="@Model.ShowHref(null)">← All campaigns</a></p>
+                <h2 class="ct-view__title" id="campaign-name">@selected.CampaignName</h2>
+                <p class="ct-view__meta">@selected.Company · @selected.Channel · Emirate: @(selected.Emirate ?? "not set") · Department: @(selected.Department ?? "not set")</p>
+                <p class="ct-view__meta">
+                    Status: @IndexModel.StatusText(selected.Status) · Sending date: @IndexModel.SentAt(selected.LastSentUtc)
+                    @if (selected.MissingFromGenesys)
                     {
+                        <span class="badge badge-sla-na">No longer in Genesys</span>
+                    }
+                </p>
+
+                <dl class="panel ct-strip">
+                    @foreach (var (label, cell, filter) in figures)
+                    {
+                        <div>
+                            <dt>@label</dt>
+                            <dd class="@(cell.Value is null ? "ct-unknown" : "")">
+                                @if (Model.FigureHref(selected, cell, filter) is { } href)
+                                {
+                                    <a href="@href">@IndexModel.Text(cell)</a>
+                                }
+                                else
+                                {
+                                    @IndexModel.Text(cell)
+                                }
+                            </dd>
+                        </div>
+                    }
+                    <div>
+                        <dt>Success rate</dt>
+                        <dd class="@(o.SuccessRate is null ? "ct-unknown" : "")">@(o.SuccessRate is null ? "Not calculable" : IndexModel.Rate(o))</dd>
+                    </div>
+                </dl>
+                @if (o.Unclassified > 0)
+                {
+                    <p class="ct-note">Unknown and pending attempts are never counted as successful.@(o.SuccessRate is null ? "" : " * marks a rate that has some.")</p>
+                }
+                @if (!voice)
+                {
+                    <p class="ct-note">Sent does not mean delivered.</p>
+                }
+
+                @if (selected.Breakdown is { } b)
+                {
+                    <div class="panel ct-panel">
                         <div class="table-scroll">
-                            <table class="data-table ct-breakdown">
-                                <thead><tr><th scope="col">Sending date</th><th scope="col">First – last (UAE)</th><th scope="col" class="cell-num">Attempts</th><th scope="col" class="cell-num">@(selected.Channel == "Voice" ? "Answered" : "Sent")</th><th scope="col" class="cell-num">Failed</th><th scope="col" class="cell-num">Pending / Unknown</th></tr></thead>
+                            <table class="data-table ct-table">
+                                <thead><tr><th scope="col">Sending date</th><th scope="col">First – last (UAE)</th><th scope="col" class="cell-num">Total</th><th scope="col" class="cell-num">Success</th><th scope="col" class="cell-num">Failed</th><th scope="col" class="cell-num">Pending / Unknown</th></tr></thead>
                                 <tbody>
                                     @foreach (var e in selected.Executions ?? [])
                                     {
-                                        <tr><td>@e.Date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</td><td>@IndexModel.Clock(e.FirstUtc) – @IndexModel.Clock(e.LastUtc)</td><td class="cell-num">@e.Attempts</td><td class="cell-num">@e.Success</td><td class="cell-num">@e.Failed</td><td class="cell-num">@e.Unclassified</td></tr>
+                                        <tr><td>@e.Date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</td><td>@IndexModel.Clock(e.FirstUtc) – @IndexModel.Clock(e.LastUtc)</td><td class="cell-num">@e.Attempts</td><td class="cell-num">@IndexModel.Verified(e.Success, e.Unclassified)</td><td class="cell-num">@IndexModel.Verified(e.Failed, e.Success == 0 && e.Failed == 0 ? e.Unclassified : 0)</td><td class="cell-num">@e.Unclassified</td></tr>
                                     }
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                    <details class="ct-tech ct-tech--block">
+                        <summary>Technical details</summary>
                         <div class="table-scroll">
                             <table class="data-table ct-breakdown">
                                 <thead><tr><th scope="col">Outcome</th><th scope="col" class="cell-num">Conversations</th></tr></thead>
                                 <tbody>
                                     @foreach (var (name, value) in IndexModel.Breakdown(selected.Channel, b))
                                     {
-                                        <tr><td>@name</td><td class="cell-num">@value.ToString("N0", CultureInfo.InvariantCulture)</td></tr>
+                                        <tr><td>@name</td><td class="cell-num">@(name.EndsWith("(success)", StringComparison.Ordinal) && o.Success.Value is null ? MetricStates.Label(o.Success.State) : value.ToString("N0", CultureInfo.InvariantCulture))</td></tr>
                                     }
                                 </tbody>
                             </table>
                         </div>
-                        <details class="ct-tech">
-                        <summary>Technical details (Genesys codes)</summary>
                         <div class="table-scroll">
                             <table class="data-table ct-breakdown">
                                 <thead><tr><th scope="col">Recorded by Genesys</th><th scope="col">Value</th><th scope="col" class="cell-num">Conversations</th></tr></thead>
@@ -245,107 +264,111 @@
                             </table>
                         </div>
                         <p class="ct-note">Genesys campaign metrics for comparison: attempted @IndexModel.Text(selected.Attempted), connected @IndexModel.Text(selected.Connected).</p>
-                        </details>
-                    }
-                    else
-                    {
-                        <p>Outcomes: @MetricStates.Label(selected.Outcome.Total.State).</p>
-                    }
-                </div>
-            </div>
+                    </details>
+                }
+                else
+                {
+                    <p>Outcomes: @MetricStates.Label(o.Total.State).</p>
+                }
+            </section>
         }
+        else
+        {
+            <div class="ct-summary">
+                <section class="panel ct-stat" aria-label="Total Campaigns summary">
+                    <h2 class="ct-stat__title">Total Campaigns</h2>
+                    <a class="ct-stat__big" href="@Model.InactiveHref(true)">@report.Summary.TotalCampaigns.ToString("N0", CultureInfo.InvariantCulture)</a>
+                </section>
+                @foreach (var (label, outcome) in new[] { ("Email", report.Summary.Email), ("Voice", report.Summary.Voice), ("WhatsApp", report.Summary.WhatsApp) })
+                {
+                    if (label == "WhatsApp" && outcome.Total.Value is null)
+                    {
+                        continue;
+                    }
 
-        <div class="panel">
-            @if (report.Rows.Count == 0)
-            {
-                <div class="empty-state">
-                    <p class="empty-state__title">No campaigns match.</p>
-                    <p>No campaign is visible to you for these filters.</p>
-                </div>
-            }
-            else
-            {
-                <div class="table-scroll">
-                    <table class="data-table ct-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">Company</th>
-                                <th scope="col">Campaign Name</th>
-                                <th scope="col">Channel</th>
-                                <th scope="col">Status</th>
-                                <th scope="col">Sending Date</th>
-                                <th scope="col" class="cell-num">Attempts</th>
-                                <th scope="col" class="cell-num">Answered / Sent</th>
-                                <th scope="col" class="cell-num">Failed</th>
-                                <th scope="col" class="cell-num">Unknown</th>
-                                <th scope="col" class="cell-num">Pending</th>
-                                <th scope="col" class="cell-num">Success Rate</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var row in report.Rows)
-                            {
+                    <section class="panel ct-stat" aria-label="@label summary">
+                        <h2 class="ct-stat__title">@label</h2>
+                        @if (outcome.Total.Value is null)
+                        {
+                            <p class="ct-unknown">@MetricStates.Label(outcome.Total.State)</p>
+                        }
+                        else
+                        {
+                            <dl class="ct-figures">
+                                @foreach (var (name, cell) in new[] { ("Total", outcome.Total), ("Success", outcome.Success), ("Failed", outcome.Failed) })
+                                {
+                                    <div>
+                                        <dt>@name</dt>
+                                        <dd class="@(cell.Value is null ? "ct-unknown" : "")"><a href="@Model.ChannelHref(label)">@IndexModel.Text(cell)</a></dd>
+                                    </div>
+                                }
+                            </dl>
+                        }
+                    </section>
+                }
+            </div>
+
+            <div class="panel ct-panel">
+                @if (Model.Visible.Count == 0)
+                {
+                    <div class="empty-state">
+                        <p class="empty-state__title">@(Model.Hidden > 0 ? "No campaign had activity in this period." : "No campaigns match.")</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-scroll">
+                        <table class="data-table ct-table ct-list">
+                            <thead>
                                 <tr>
-                                    <td class="@(row.CompanyId is null ? "ct-unknown" : "")">
-                                        @row.Company
-                                        @if (row.Emirate is not null || row.Department is not null)
-                                        {
-                                            <span class="ct-sub">@string.Join(" · ", new[] { row.Emirate, row.Department }.Where(v => v is not null))</span>
-                                        }
-                                    </td>
-                                    <td class="cell-primary">
-                                        <a href="@Model.ShowHref(row.CampaignId)">@row.CampaignName</a>
-                                        @if (row.MissingFromGenesys)
-                                        {
-                                            <span class="badge badge-sla-na">No longer in Genesys</span>
-                                        }
-                                    </td>
-                                    <td>@row.Channel</td>
-                                    <td>@IndexModel.StatusText(row.Status)</td>
-                                    <td class="ct-nowrap">@IndexModel.SentAt(row.LastSentUtc)</td>
-                                    @foreach (var (cell, filter) in new[]
-                                        { (row.Outcome.Total, "all"), (row.Outcome.Success, "success"), (row.Outcome.Failed, "failed"), (IndexModel.Unknown(row.Outcome), "unknown"), (IndexModel.Pending(row.Outcome), "pending") })
-                                    {
-                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">
-                                            @if (cell.Value > 0)
-                                            {
-                                                <a href="@Model.RecordsHref(row.CampaignId, filter)">@IndexModel.Text(cell)</a>
-                                            }
-                                            else
-                                            {
-                                                @IndexModel.Text(cell)
-                                            }
+                                    <th scope="col">Company</th>
+                                    <th scope="col">Campaign Name</th>
+                                    <th scope="col">Sending Date</th>
+                                    <th scope="col" class="cell-num">Total</th>
+                                    <th scope="col" class="cell-num">Success</th>
+                                    <th scope="col" class="cell-num">Failed</th>
+                                    <th scope="col" class="cell-num">Details</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in Model.Visible)
+                                {
+                                    <tr>
+                                        <td class="@(row.CompanyId is null ? "ct-unknown" : "")">@row.Company</td>
+                                        <td class="ct-name">
+                                            <a href="@Model.ShowHref(row.CampaignId)">@row.CampaignName</a>
+                                            <span class="ct-sub">@row.Channel</span>
                                         </td>
-                                    }
-                                    <td class="cell-num">@IndexModel.Rate(row.Outcome)</td>
-                                </tr>
-                            }
-                        </tbody>
-                        <tfoot>
-                            @foreach (var total in report.Totals)
-                            {
-                                <tr class="ct-total">
-                                    <td colspan="2">Total @total.Channel · @total.Campaigns campaign(s)</td>
-                                    <td>@total.Channel</td>
-                                    <td></td>
-                                    <td></td>
-                                    @foreach (var cell in new[] { total.Outcome.Total, total.Outcome.Success, total.Outcome.Failed, IndexModel.Unknown(total.Outcome), IndexModel.Pending(total.Outcome) })
-                                    {
-                                        <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">@IndexModel.Text(cell)</td>
-                                    }
-                                    <td class="cell-num">@IndexModel.Rate(total.Outcome)</td>
-                                </tr>
-                            }
-                        </tfoot>
-                    </table>
-                </div>
-            }
-        </div>
-        <p class="ct-note">Answered means a person picked up; Sent is not the same as delivered. Select a number to see its records.
-            @if (report.Rows.Any(r => r.Outcome.Unclassified > 0))
+                                        <td class="ct-nowrap">@IndexModel.SentAt(row.LastSentUtc)</td>
+                                        @foreach (var (cell, filter) in new[] { (row.Outcome.Total, "all"), (row.Outcome.Success, "success"), (row.Outcome.Failed, "failed") })
+                                        {
+                                            <td class="cell-num @(cell.Value is null ? "ct-unknown" : "")">
+                                                @if (Model.FigureHref(row, cell, filter) is { } href)
+                                                {
+                                                    <a href="@href">@IndexModel.Text(cell)</a>
+                                                }
+                                                else
+                                                {
+                                                    @IndexModel.Text(cell)
+                                                }
+                                            </td>
+                                        }
+                                        <td class="cell-num"><a href="@Model.ShowHref(row.CampaignId)" aria-label="Details of @row.CampaignName">Details</a></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+            @if (Model.Hidden > 0)
             {
-                <text>* Unknown and pending attempts are never counted as answered.</text>
+                <p class="ct-note">@Model.Hidden campaign(s) with no activity are hidden. <a href="@Model.InactiveHref(true)">Show them</a></p>
             }
-        </p>
+            else if (Model.ShowInactive)
+            {
+                <p class="ct-note">Campaigns with no activity are shown. <a href="@Model.InactiveHref(false)">Hide them</a></p>
+            }
+        }
     }
 </div>
