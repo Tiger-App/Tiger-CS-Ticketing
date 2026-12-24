@@ -62,7 +62,7 @@ public interface ICampaignTrackingRepository
     Task<GenesysCampaign?> FindCampaignAsync(int recordId, CancellationToken cancellationToken);
     Task<List<CampaignCompany>> ListCompaniesAsync(CancellationToken cancellationToken);
     Task<List<CampaignCompanyAccess>> ListAccessAsync(Guid? employeeId, CancellationToken cancellationToken);
-    Task<List<(int DepartmentId, string Name, bool IsActive)>> ListDepartmentsAsync(CancellationToken cancellationToken);
+    Task<List<(int DepartmentId, string Name, bool IsActive, string Code)>> ListDepartmentsAsync(CancellationToken cancellationToken);
     Task<List<(Guid EmployeeId, string Name)>> ListActiveEmployeesAsync(CancellationToken cancellationToken);
     void Add(GenesysCampaign campaign);
     void Add(CampaignCompany company);

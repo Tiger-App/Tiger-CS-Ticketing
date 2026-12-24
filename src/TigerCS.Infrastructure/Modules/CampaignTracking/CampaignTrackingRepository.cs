@@ -17,9 +17,9 @@ public sealed class CampaignTrackingRepository(TigerCsDbContext db) : ICampaignT
     public Task<List<CampaignCompanyAccess>> ListAccessAsync(Guid? employeeId, CancellationToken cancellationToken) =>
         db.CampaignCompanyAccess.Where(a => employeeId == null || a.EmployeeId == employeeId).ToListAsync(cancellationToken);
 
-    public async Task<List<(int DepartmentId, string Name, bool IsActive)>> ListDepartmentsAsync(CancellationToken cancellationToken) =>
-        (await db.Departments.AsNoTracking().Select(d => new { d.DepartmentId, d.Name, d.IsActive }).ToListAsync(cancellationToken))
-        .Select(d => (d.DepartmentId, d.Name, d.IsActive)).ToList();
+    public async Task<List<(int DepartmentId, string Name, bool IsActive, string Code)>> ListDepartmentsAsync(CancellationToken cancellationToken) =>
+        (await db.Departments.AsNoTracking().Select(d => new { d.DepartmentId, d.Name, d.IsActive, d.Code }).ToListAsync(cancellationToken))
+        .Select(d => (d.DepartmentId, d.Name, d.IsActive, d.Code)).ToList();
 
     public async Task<List<(Guid EmployeeId, string Name)>> ListActiveEmployeesAsync(CancellationToken cancellationToken) =>
         (await db.Employees.AsNoTracking().Where(e => e.DeactivatedAtUtc == null).Select(e => new { e.EmployeeId, e.DisplayName }).ToListAsync(cancellationToken))

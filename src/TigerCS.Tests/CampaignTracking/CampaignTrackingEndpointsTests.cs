@@ -294,6 +294,26 @@ public sealed class CampaignTrackingEndpointsTests
     }
 
     [Fact]
+    public async Task ACampaign_IsNeverMappedToAnotherCompanysCustomerServices()
+    {
+        using var factory = Factory();
+        var (manager, _) = await SignInAsync(factory, Roles.CsManager);
+        var hirmasDepartment = await factory.CreateDepartmentAsync("Hirmas Customer Services", "HCS");
+        var page = await MappingsAsync(manager);
+        var campaigns = page.Campaigns.Select(c => c.CampaignId).ToArray();
+        var hirmas = page.Companies.Single(c => c.Name == "Hirmas").CompanyId;
+        var sabeel = page.Companies.Single(c => c.Name == "Sabeel").CompanyId;
+
+        var wrong = await manager.PutAsJsonAsync($"{Report}/mappings/{campaigns[0]}", new UpdateCampaignMappingDto(sabeel, null, hirmasDepartment));
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+
+        await MapAsync(manager, campaigns[0], hirmas, departmentId: hirmasDepartment);
+        var bulk = await manager.PutAsJsonAsync($"{Report}/mappings/company", new BulkCampaignCompanyDto([campaigns[0]], sabeel));
+        Assert.Equal(HttpStatusCode.BadRequest, bulk.StatusCode);
+        Assert.Equal(hirmas, (await MappingsAsync(manager)).Campaigns.Single(c => c.CampaignId == campaigns[0]).CompanyId);
+    }
+
+    [Fact]
     public async Task ACompanyUser_SeesOnlyTheirCompanies_InRowsTotalsAndFilterLists()
     {
         using var factory = Factory();

@@ -25,6 +25,7 @@ public enum LeasingLocation : byte
 /// <item><description>Customer Services (<c>CS</c>) and Collections (<c>COL</c>) → Tiger Properties.</description></item>
 /// <item><description>Facilities Management (<c>FM</c>, the Maintenance business) → Tasleeh.</description></item>
 /// <item><description>Leasing Customer Services (<c>LCS</c>): Sharjah → Sabeel, Dubai → Hirmas, by the Leasing Location chosen on the ticket.</description></item>
+/// <item><description>Hirmas Customer Services (<c>HCS</c>) → Hirmas; Sabeel Customer Services (<c>SCS</c>) → Sabeel.</description></item>
 /// <item><description>Any other department has no company: the ticket stays Unclassified rather than being given a wrong one.</description></item>
 /// </list>
 /// </summary>
@@ -45,6 +46,18 @@ public static class TicketCompanyRules
             "CS" => TicketCompany.TigerProperties,
             "COL" => TicketCompany.TigerProperties,
             "FM" => TicketCompany.Tasleeh,
+            _ => CustomerServicesCompany(departmentCode)
+        };
+
+    public const string HirmasCustomerServicesCode = "HCS";
+    public const string SabeelCustomerServicesCode = "SCS";
+
+    /// <summary>The company that owns a Customer Services department of its own (<c>HCS</c>, <c>SCS</c>); null for every other department.</summary>
+    public static TicketCompany? CustomerServicesCompany(string? departmentCode) =>
+        departmentCode?.Trim().ToUpperInvariant() switch
+        {
+            HirmasCustomerServicesCode => TicketCompany.Hermas,
+            SabeelCustomerServicesCode => TicketCompany.Sabeel,
             _ => null
         };
 

@@ -26,6 +26,9 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         var structure = await dbContext.LoadStructureAsync(cancellationToken);
         var departments = await dbContext.Departments.AsNoTracking().Where(d => d.IsActive).OrderBy(d => d.Name)
             .Select(d => new { d.DepartmentId, d.Name }).ToListAsync(cancellationToken);
+        // A company with its own recorded tickets is also offered every department those tickets currently sit in (the Call Center, say).
+        var held = await dbContext.Tickets.AsNoTracking().Where(t => t.Company != null)
+            .Select(t => new { t.CurrentDepartmentId, t.Company }).Distinct().ToListAsync(cancellationToken);
         return departments.Select(d =>
         {
             var keys = structure.Companies.Where(c => c.Units.Any(u => u.DepartmentId == d.DepartmentId)).Select(c => c.Key).ToList();
@@ -33,6 +36,10 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             {
                 keys.Add(ManagementCompanyKeys.Unclassified);
             }
+
+            keys.AddRange(held.Where(h => h.CurrentDepartmentId == d.DepartmentId)
+                .Select(h => structure.Find(structure.CompanyIdOf(h.CurrentDepartmentId, h.Company))?.Key)
+                .OfType<string>().Where(k => !keys.Contains(k)).ToList());
 
             return new ManagementDepartmentOptionDto(d.DepartmentId, d.Name, keys);
         }).ToList();
