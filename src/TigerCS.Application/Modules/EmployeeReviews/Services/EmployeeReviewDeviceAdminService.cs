@@ -7,7 +7,7 @@ using TigerCS.Domain.Modules.EmployeeReviews;
 namespace TigerCS.Application.Modules.EmployeeReviews.Services;
 
 /// <summary>
-/// Administration of review tablets: register, assign to an existing Customer Service employee, rename, switch on/off, issue a new
+/// Administration of review tablets: register, assign to any existing active employee, rename, switch on/off, issue a new
 /// activation code (an already-activated tablet only after an explicit confirmation) or revoke the credential. A tablet starts with no credential: the administrator receives an 8-character activation code
 /// (valid 24 hours, one use), returned exactly once and never stored, logged or audited — only a salted hash is stored. The tablet trades the
 /// code for its own long device token (see <see cref="EmployeeReviewActivationService"/>); the administrator never sees that token.
@@ -122,8 +122,8 @@ public sealed class EmployeeReviewDeviceAdminService(
     /// Issues a new 8-character activation code (valid 24 hours, one use), returned once.
     /// <list type="bullet">
     /// <item>A tablet with <b>no credential</b> (never activated, code expired, revoked) simply gets a fresh code and is switched on; nothing is lost.</item>
-    /// <item>A tablet that is <b>already activated</b> is a different matter: its current device token stops working the moment the new code is issued,
-    /// so the tablet stops collecting reviews until someone redeems the code. That is only done when the administrator explicitly confirms it
+    /// <item>A tablet that is <b>already activated</b> keeps working: its current device token is replaced only when the new code is redeemed. Because
+    /// whoever enters the code takes the tablet's credential over, the administrator must confirm
     /// (<paramref name="confirmReplaceActiveCredential"/>); without it the request is refused with a conflict and nothing changes.</item>
     /// </list>
     /// </summary>
@@ -140,8 +140,8 @@ public sealed class EmployeeReviewDeviceAdminService(
         if (replacesActiveCredential && !confirmReplaceActiveCredential)
         {
             return AdminResult<EmployeeReviewActivationCodeDto>.Conflict(
-                "This tablet is already activated. Issuing a new activation code switches its current credential off immediately, and it will stop "
-                + "collecting reviews until the new code is entered on it. Confirm the re-activation to continue.");
+                "This tablet is already activated. It keeps working until the new code is entered; the device that enters it then takes over. "
+                + "Confirm the re-activation to continue.");
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -153,7 +153,7 @@ public sealed class EmployeeReviewDeviceAdminService(
             replacesActiveCredential ? "AdminReactivateReviewDevice" : "AdminIssueReviewDeviceActivationCode",
             EntityType, device.Id.ToString(),
             replacesActiveCredential ? "credential active" : null,
-            replacesActiveCredential ? $"credential switched off (confirmed);activationExpires={expiresAt:O}" : $"activationExpires={expiresAt:O}",
+            replacesActiveCredential ? $"replacement confirmed (current credential kept until redeemed);activationExpires={expiresAt:O}" : $"activationExpires={expiresAt:O}",
             Guid.NewGuid(), cancellationToken);
         await repository.SaveChangesAsync(cancellationToken);
         return AdminResult<EmployeeReviewActivationCodeDto>.Success(
@@ -177,22 +177,8 @@ public sealed class EmployeeReviewDeviceAdminService(
         return AdminResult<EmployeeReviewDeviceDto>.Success(await ToDtoAsync(device, cancellationToken));
     }
 
-    /// <summary>A fresh code with its salt and hash. Re-draws in the (≈ 1 in 10^11) case that it equals the code of another tablet still waiting to be activated.</summary>
-    private async Task<(string Code, byte[] Salt, byte[] Hash)> NewActivationCodeAsync(DateTime nowUtc, CancellationToken cancellationToken)
-    {
-        var pending = await repository.ListRedeemableActivationDevicesAsync(nowUtc, cancellationToken);
-        while (true)
-        {
-            var code = ActivationCode.Generate();
-            if (pending.Any(p => ActivationCode.Matches(code, p.ActivationCodeSalt!, p.ActivationCodeHash!)))
-            {
-                continue;
-            }
-
-            var salt = ActivationCode.NewSalt();
-            return (code, salt, ActivationCode.Hash(code, salt));
-        }
-    }
+    private Task<(string Code, byte[] Salt, byte[] Hash)> NewActivationCodeAsync(DateTime nowUtc, CancellationToken cancellationToken) =>
+        ActivationCodeIssuer.NewAsync(repository, nowUtc, cancellationToken);
 
     private async Task<List<string>> ValidateAsync(
         string? name, Guid employeeId, bool checkEmployee, Guid? excludeDeviceId, CancellationToken cancellationToken)
@@ -221,7 +207,7 @@ public sealed class EmployeeReviewDeviceAdminService(
             var eligible = await repository.ListEligibleEmployeesAsync(cancellationToken);
             if (employeeId == Guid.Empty || eligible.All(e => e.EmployeeId != employeeId))
             {
-                errors.Add("Choose an active Customer Service employee.");
+                errors.Add("Choose an active employee.");
             }
         }
 

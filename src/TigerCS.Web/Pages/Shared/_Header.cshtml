@@ -1,3 +1,4 @@
+@inject ViewerAccessService ViewerAccess
 @{
     var currentUser = CurrentUser.FromPrincipal(User);
     // CompactShell: pages that want the one-row header (brand · navigation · search · account), e.g. Ticket Details.
@@ -25,6 +26,9 @@
 
     @if (currentUser is not null)
     {
+        // Shown to Customer Service employees only; the Api checks membership again on the page it opens.
+        var me = await ViewerAccess.GetMeAsync(Context.RequestAborted);
+        var canActivateTablet = me.IsSuccess && me.Value is { CanActivateOwnReviewTablet: true };
         <div class="app-header__actions">
             <span class="header-divider" aria-hidden="true"></span>
 
@@ -34,6 +38,10 @@
                     <div class="disclosure__panel__header">@currentUser.DisplayName</div>
                     <div class="menu-item"><small>@string.Join(", ", currentUser.Roles)</small></div>
                     <div class="menu-divider"></div>
+                    @if (canActivateTablet)
+                    {
+                        <a class="menu-item" href="/Account/RatingActivation">Rating Activation</a>
+                    }
                     <a class="menu-item" href="/Account/ChangePassword">Change my password</a>
                     <div class="menu-divider"></div>
                     <form method="post" asp-page="/Logout">

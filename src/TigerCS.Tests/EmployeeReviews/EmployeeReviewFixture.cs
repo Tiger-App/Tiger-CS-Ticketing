@@ -101,6 +101,9 @@ public sealed class EmployeeReviewFixture : IDisposable
     public EmployeeReviewDeviceAdminService CreateAdminService(TigerCsDbContext context) =>
         new(CreateRepository(context), new DbAuditWriter(context), Time);
 
+    public EmployeeReviewSelfActivationService CreateSelfActivationService(TigerCsDbContext context) =>
+        new(CreateRepository(context), new DbAuditWriter(context), Time);
+
     public EmployeeReviewQueryAppService CreateQueryService(TigerCsDbContext context) =>
         new(CreateRepository(context), new UserDepartmentAssignmentRepository(context), Time);
 
