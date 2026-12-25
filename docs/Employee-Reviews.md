@@ -62,6 +62,12 @@ approve replacing an activated tablet's credential.
    type the code. The server checks it and answers with the tablet's **own device token**; only that token is stored, in an HttpOnly,
    SameSite=Strict cookie, and the tablet goes to `/EmployeeReviews/Tablet`. Put the browser in kiosk / full-screen mode on that URL.
 
+**Staying activated.** The credential is a persistent `HttpOnly`, `SameSite=Lax` cookie (`Secure` over HTTPS), re-sent on every load of the review
+page and never deleted by the Web. Opening the Activation page on an activated tablet goes to the reviews; to enter a new code there, open the new
+activation link, or `/EmployeeReviews/Activate?replace=true`. A tablet still needs a new code if the browser discards cookies (private or kiosk
+modes that clear data), if it is opened under a different host name, or if its credential was replaced or revoked. In Production the site must be
+opened over HTTPS. The Web log says why a tablet was sent to activation (no cookie, or a cookie the Api does not recognise).
+
 Other actions per tablet: **Edit** (rename, assign another employee), **Deactivate / Activate**, **Issue activation code** (for a tablet with no
 credential: never activated, code expired, revoked), **Re-activate…** (for a tablet that is already activated and collecting reviews), **Revoke**
 (removes the credential and any pending code and switches the tablet off). Every change is audited (no codes or tokens in the audit).
