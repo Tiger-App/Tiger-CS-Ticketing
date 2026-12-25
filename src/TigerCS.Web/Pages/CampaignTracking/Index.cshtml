@@ -272,9 +272,12 @@
         else
         {
             <div class="ct-summary">
-                <section class="panel ct-stat" aria-label="Total Campaigns summary">
-                    <h2 class="ct-stat__title">Total Campaigns</h2>
-                    <a class="ct-stat__big" href="@Model.InactiveHref(true)">@report.Summary.TotalCampaigns.ToString("N0", CultureInfo.InvariantCulture)</a>
+                <section class="ct-card ct-card--campaigns" aria-label="Total Campaigns summary">
+                    <h2 class="ct-card__title">
+                        <span class="ct-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M3 10v4h4l9 5V5l-9 5H3zM19 9a4 4 0 0 1 0 6M7 14l1 6h3l-1-5"/></svg></span>
+                        Total Campaigns
+                    </h2>
+                    <a class="ct-card__total" href="@Model.InactiveHref(true)">@report.Summary.TotalCampaigns.ToString("N0", CultureInfo.InvariantCulture)</a>
                 </section>
                 @foreach (var (label, outcome) in new[] { ("Email", report.Summary.Email), ("Voice", report.Summary.Voice), ("WhatsApp", report.Summary.WhatsApp) })
                 {
@@ -283,20 +286,68 @@
                         continue;
                     }
 
-                    <section class="panel ct-stat" aria-label="@label summary">
-                        <h2 class="ct-stat__title">@label</h2>
-                        @if (outcome.Total.Value is null)
+                    <section class="ct-card ct-card--@label.ToLowerInvariant()" aria-label="@label summary">
+                        <h2 class="ct-card__title">
+                            <span class="ct-card__icon" aria-hidden="true">
+                                @if (label == "Email")
+                                {
+                                    <svg viewBox="0 0 24 24" width="16" height="16"><path d="M3 6h18v12H3zM3 7l9 7 9-7"/></svg>
+                                }
+                                else if (label == "Voice")
+                                {
+                                    <svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 4h4l2 5-2.5 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>
+                                }
+                                else
+                                {
+                                    <svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 20l1.500-4A8 8 0 1 1 8 18.500z"/></svg>
+                                }
+                            </span>
+                            @label
+                        </h2>
+                        @if (outcome.Total.Value is not { } total)
                         {
                             <p class="ct-unknown">@MetricStates.Label(outcome.Total.State)</p>
                         }
                         else
                         {
-                            <dl class="ct-figures">
-                                @foreach (var (name, cell) in new[] { ("Total", outcome.Total), ("Success", outcome.Success), ("Failed", outcome.Failed) })
+                            <p class="ct-card__headline">
+                                @if (Model.CardHref(label, "all") is { } all)
                                 {
-                                    <div>
+                                    <a class="ct-card__total" href="@all">@IndexModel.Text(outcome.Total)</a>
+                                }
+                                else
+                                {
+                                    <span class="ct-card__total">@IndexModel.Text(outcome.Total)</span>
+                                }
+                                <span class="ct-card__rate">Success rate <strong>@(outcome.SuccessRate is { } rate ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" : "—")</strong></span>
+                            </p>
+                            @if (total > 0 && outcome.Success.Value is { } success && outcome.Failed.Value is { } failed)
+                            {
+                                // Widths are SVG attributes: the content security policy allows no inline style.
+                                var green = 100m * success / total;
+                                var red = 100m * failed / total;
+                                <svg class="ct-bar" viewBox="0 0 100 6" preserveAspectRatio="none" role="img" aria-label="@success success and @failed failed of @total">
+                                    <rect class="ct-bar__open" x="0" y="0" width="100" height="6" />
+                                    <rect class="ct-bar__success" x="0" y="0" width="@green.ToString("0.###", CultureInfo.InvariantCulture)" height="6" />
+                                    <rect class="ct-bar__failed" x="@green.ToString("0.###", CultureInfo.InvariantCulture)" y="0" width="@red.ToString("0.###", CultureInfo.InvariantCulture)" height="6" />
+                                </svg>
+                            }
+                            <dl class="ct-figures">
+                                @foreach (var (name, cell, filter) in new[] { ("Success", outcome.Success, "success"), ("Failed", outcome.Failed, "failed"),
+                                    ("Unknown", IndexModel.Unknown(outcome), "unknown"), ("Pending", IndexModel.Pending(outcome), "pending") })
+                                {
+                                    <div class="ct-figure--@filter">
                                         <dt>@name</dt>
-                                        <dd class="@(cell.Value is null ? "ct-unknown" : "")"><a href="@Model.ChannelHref(label)">@IndexModel.Text(cell)</a></dd>
+                                        <dd class="@(cell.Value is null ? "ct-unknown" : "")">
+                                            @if (Model.CardHref(label, filter) is { } href)
+                                            {
+                                                <a href="@href">@IndexModel.Text(cell)</a>
+                                            }
+                                            else
+                                            {
+                                                @IndexModel.Text(cell)
+                                            }
+                                        </dd>
                                     </div>
                                 }
                             </dl>
@@ -304,6 +355,18 @@
                     </section>
                 }
             </div>
+
+            @if (Model.Card is { } opened)
+            {
+                <p class="ct-note ct-card-open" role="status">
+                    <strong>@opened.Channel · @opened.Label:</strong>
+                    @foreach (var (part, count) in opened.Parts)
+                    {
+                        <a href="@Model.RecordsHref(part.CampaignId, HttpContext.Request.Query["figure"].ToString())">@part.CampaignName (@count.ToString("N0", CultureInfo.InvariantCulture))</a>
+                    }
+                    <a href="@Model.ShowHref(null)">Show all campaigns</a>
+                </p>
+            }
 
             <div class="panel ct-panel">
                 @if (Model.Visible.Count == 0)
