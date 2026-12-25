@@ -147,7 +147,7 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
 
     /// <summary>Success / Total; an asterisk when some attempts have no outcome yet.</summary>
     public static string Rate(OutcomeSummaryDto outcome) => outcome.SuccessRate is { } rate
-        ? rate.ToString("0.0", CultureInfo.InvariantCulture) + "%" + (outcome.Unclassified > 0 ? " *" : "")
+        ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" + (outcome.Unclassified > 0 ? " *" : "")
         : "—";
 
     public static IEnumerable<(string Name, int Count)> Breakdown(string channel, CampaignOutcomeCounts b) => channel == "Voice"

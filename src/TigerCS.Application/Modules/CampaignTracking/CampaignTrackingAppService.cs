@@ -365,7 +365,7 @@ public sealed class CampaignTrackingAppService(
             return new(MetricCellDto.Of(total), MetricCellDto.Missing(MetricStates.NotDetermined), MetricCellDto.Of(failed), null, (int)unclassified);
 
         return new(MetricCellDto.Of(total), MetricCellDto.Of(success), MetricCellDto.Of(failed),
-            total == 0 ? null : Math.Round(success * 100m / total, 1), (int)unclassified);
+            total == 0 ? null : Math.Round(success * 100m / total, 2), (int)unclassified);
     }
 
     private static OutcomeSummaryDto Total(CampaignSnapshot snapshot, List<CampaignRowDto> rows) =>
