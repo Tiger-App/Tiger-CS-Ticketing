@@ -101,6 +101,20 @@ recorded. It prints no phone numbers, names or conversation ids. Set `from`, `to
 The client needs `analytics:conversationDetail:view`, `routing:wrapupCode:view`, `architect:flowOutcome:view` and, for 6,
 `outbound:wrapUpCodeMapping:view`.
 
+Request 5 ends with `REPORT COMPLETE` only when every page announced the same `totalHits` and that many different conversations arrived;
+otherwise it prints `INCOMPLETE`. The app likewise shows *Unavailable* when a window returns fewer conversations than announced.
+
+**November 2026 acceptance** (Tiger Properties voice campaigns, 1–30 November, UAE). These are results read from Genesys on 25 December 2026
+with a corrected copy of request 5, to compare against; nothing in the application contains them.
+
+| Total Attempts | Success | Failed | Unknown | Pending | Success Rate |
+|---|---|---|---|---|---|
+| 3,306 | 1,154 | 2,152 | 0 | 0 | 34.91% |
+
+Check them on the Campaign Tracking **Voice** card with From 1 Nov, To 30 Nov and Company *Tiger Properties*, on each campaign's row and view,
+and in the Excel export. The Management Dashboard shows only each company's latest sending day, so compare it with that day's row in the
+campaign view.
+
 ## Access and company isolation
 
 | Who | Sees | Can map |

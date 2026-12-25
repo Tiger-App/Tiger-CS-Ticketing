@@ -174,6 +174,11 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
             if (rest.FirstOrDefault(r => r.Failure is not null).Failure is { } failed)
                 return GenesysReadResult<GenesysConversation>.Failed(failed.Status, failed.Detail!);
 
+            // Fewer conversations than the first page announced means some were missed between pages: that is a partial count too.
+            if (rest.Prepend(first).SelectMany(r => r.Ids).Distinct(StringComparer.Ordinal).Count() < first.TotalHits)
+                return GenesysReadResult<GenesysConversation>.Failed(GenesysReadStatus.Unavailable,
+                    "Genesys did not return every conversation of this period. Refresh to read it again.");
+
             // Genesys answers by day, so a window can return conversations of its neighbours: keep those that started in the range, once.
             foreach (var (startedAt, conversation) in rest.Prepend(first).SelectMany(r => r.Items))
             {
@@ -184,7 +189,7 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
         return GenesysReadResult<GenesysConversation>.Ok([.. found.Values]);
     }
 
-    private readonly record struct DetailPage(Answer? Failure, int TotalHits, List<(DateTime, GenesysConversation)> Items);
+    private readonly record struct DetailPage(Answer? Failure, int TotalHits, List<(DateTime, GenesysConversation)> Items, List<string> Ids);
 
     private async Task<DetailPage> DetailPageAsync(DateTime start, DateTime end, int page, CancellationToken ct, CancellationToken caller)
     {
@@ -197,25 +202,27 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
             paging = new { pageSize = PageSize, pageNumber = page }
         });
         var answer = await SendAsync(HttpMethod.Post, DetailsPath, body, DetailPermissions, ct, caller);
-        if (answer.Status != GenesysReadStatus.Ok) return new(answer, 0, []);
+        if (answer.Status != GenesysReadStatus.Ok) return new(answer, 0, [], []);
         try
         {
             using var doc = JsonDocument.Parse(answer.Body!);
             var items = new List<(DateTime, GenesysConversation)>();
+            var ids = new List<string>();
             if (doc.RootElement.TryGetProperty("conversations", out var conversations))
             {
                 foreach (var c in conversations.EnumerateArray())
                 {
+                    if (Str(c, "conversationId") is { } id) ids.Add(id);
                     if (Conversation(c) is { } read) items.Add(read);
                 }
             }
 
             var total = doc.RootElement.TryGetProperty("totalHits", out var hits) && hits.TryGetInt32(out var n) ? n : items.Count;
-            return new(null, total, items);
+            return new(null, total, items, ids);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
-            return new(new(GenesysReadStatus.Unavailable, null, "Genesys returned an unreadable answer."), 0, []);
+            return new(new(GenesysReadStatus.Unavailable, null, "Genesys returned an unreadable answer."), 0, [], []);
         }
     }
 

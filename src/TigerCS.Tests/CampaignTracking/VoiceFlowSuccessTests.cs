@@ -45,7 +45,7 @@ public sealed class VoiceFlowSuccessTests
     private static async Task<IReadOnlyList<GenesysConversation>> ReadAsync(params object[] conversations)
     {
         var genesys = new FakeGenesys();
-        var body = JsonSerializer.Serialize(new { conversations, totalHits = conversations.Length });
+        var body = JsonSerializer.Serialize(new { conversations, totalHits = conversations.Select(c => JsonSerializer.Serialize(c)).Distinct().Count() });
         genesys.Override = r => r.RequestUri!.AbsolutePath.EndsWith("/details/query", StringComparison.Ordinal)
             ? new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") } : null;
         var clock = new FakeTimeProvider(new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc));

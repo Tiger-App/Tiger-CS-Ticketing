@@ -111,6 +111,22 @@ public sealed class GenesysCampaignReaderTests
         Assert.Contains("analytics:conversationDetail:view", result.Detail);
     }
 
+    [Fact]
+    public async Task APageThatRepeatsInsteadOfContinuing_FailsTheRead_RatherThanCountingShort()
+    {
+        _genesys.Override = r => r.RequestUri!.AbsolutePath.EndsWith("/details/query", StringComparison.Ordinal)
+            ? new(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"totalHits\":2,\"conversations\":[{\"conversationId\":\"same\"},{\"conversationId\":\"same\"}]}")
+            }
+            : null;
+
+        var result = await Reader().ListCampaignConversationsAsync(From, From.AddDays(7), default);
+
+        Assert.Equal(GenesysReadStatus.Unavailable, result.Status);
+        Assert.Empty(result.Items);
+    }
+
     [Theory]
     [InlineData("voice", "ININ-OUTBOUND-LIVE-VOICE", null, null, CampaignOutcome.Success)]
     [InlineData("voice", "ININ-OUTBOUND-MACHINE", "disposition.classification.callable.person", null, CampaignOutcome.Machine)]
