@@ -1,6 +1,6 @@
 # Management Dashboard and ticket company
 
-A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Collections Campaigns are untouched) summarising tickets per company and department. **Hirmas (Dubai) and Sabeel (Sharjah) are separate companies.**
+A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Collections Campaigns are untouched) summarising tickets per company and department. Hirmas (Dubai) and Sabeel (Sharjah) are separate configured companies; **for now all Leasing is reported under Sabeel** (below).
 
 ## Who can use it
 
@@ -27,6 +27,18 @@ The companies are the `CampaignCompanies` rows; `CompanyDepartments` says which 
 | Unclassified | - | anything else, including an LCS ticket with neither company recorded |
 
 A company card lists its configured departments, then any other department currently holding its tickets (for example the Call Center), so the rows add up to the card. To add a department to a company, insert a `CompanyDepartments` row (`RequiresTicketCompany = 0` for a department that belongs to that company alone). There is no admin screen for this.
+
+## All Leasing is reported under Sabeel (for now)
+
+This rule is applied on top of the table above, on every read: cards, departments, drill-downs, company filter, company dashboard and Excel export.
+
+* A **Leasing ticket** is one whose originating or current department is `LCS`, or whose request type belongs to `LCS`. It is reported under Sabeel, whatever its emirate or recorded company, historical tickets included.
+* Every ticket the table above would give Hirmas (a recorded Hirmas company, or the HCS department) is also reported under Sabeel. Hirmas stays configured and shows zero.
+* Each ticket is in exactly one company, so overall totals do not change.
+* Nothing stored changes: not `Tickets.Company`, ownership, routing, transfers, departments or workflows. Campaign Tracking is not affected.
+* To restore the split, set `TicketCompanyRules.LeasingReportingCompany` to null.
+
+`Review_TigerCS_PROD_UnclassifiedLeasing_ReadOnly.sql` lists the previously Unclassified tickets and which of them the rule now counts.
 
 ## Hirmas and Sabeel Customer Services (HCS, SCS)
 
@@ -83,7 +95,6 @@ Rollback: deactivate the two departments. Delete rows only while no ticket or us
 
 ### Open items
 
-* **Historical LCS tickets** with no company stay Unclassified. `Set Leasing Location` can classify open ones; it refuses closed ones. Nothing is backfilled.
 * **Transfers into LCS** keep the company the ticket already has (for example Tiger Properties). Asking for the location on transfer would be a workflow change.
 
 Check before release: how many tickets become Unclassified.
@@ -121,8 +132,8 @@ UI only: no calculation, classification, authorization, filter, export or drill-
 * An overall KPI strip splits **Selected period** (Tickets Received, Tickets Closed, SLA Compliance with a bar, Average Review Score, and the Human / AI closure split) from **Current backlog** (Open Tickets, SLA Breached - not limited to the period).
 * Three group cards side by side (one accent each: gold, teal, indigo - never a status colour; originally four cards in a 2 x 2 grid, since reduced to three): Received / Closed | Open / SLA Breached, an SLA Compliance bar, gold horizontal stars with the score out of 5, and one row of Closed by Human Agent / AI Agent (count and share). **View Details** opens the company dashboard.
 * **N/A** (never 0% or 0.0) when no SLA was evaluated or no review is eligible. SLA Breached is green at 0 and red above 0.
-* Closed can exceed Received because Closed counts every ticket closed in the period, including ones received earlier; an info marker appears on Closed when that happens and the legend explains it.
-* Unclassified (no configured company, including a Leasing ticket with neither company recorded) is a compact warning with its count, its share of tickets received and a Review tickets action (a calm green line at 0).
+* Closed can exceed Received because Closed counts every ticket closed in the period, including ones received earlier; the Closed column header says so in its tooltip.
+* No alert banners or footnotes. SLA breaches and Unclassified tickets are reached through their numbers (Unclassified is a table row); explanations are tooltips.
 * The stars were stacked vertically because their styles lived only under `.dashboard-workspace`; they are now styled for the Management pages.
 * Screenshots: `docs/images/management-dashboard-redesign/`. It fits 1920x1080 and 1440x900 without scrolling.
 

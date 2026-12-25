@@ -33,6 +33,12 @@ public static class TicketCompanyRules
 {
     public const string LeasingDepartmentCode = "LCS";
 
+    /// <summary>
+    /// Management Dashboard reporting only, for now: every Leasing ticket, whatever its emirate, is reported under this company. Nothing stored changes.
+    /// Null restores the Sharjah (Sabeel) / Dubai (Hirmas) split.
+    /// </summary>
+    public static readonly TicketCompany? LeasingReportingCompany = TicketCompany.Sabeel;
+
     public static readonly IReadOnlyList<TicketCompany> All =
         [TicketCompany.TigerProperties, TicketCompany.Tasleeh, TicketCompany.Sabeel, TicketCompany.Hermas];
 
