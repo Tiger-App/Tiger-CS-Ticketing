@@ -147,14 +147,17 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
 
     /// <summary>Success / Total; an asterisk when some attempts have no outcome yet.</summary>
     public static string Rate(OutcomeSummaryDto outcome) => outcome.SuccessRate is { } rate
-        ? rate.ToString("0.0", CultureInfo.InvariantCulture) + "%" + (outcome.Unclassified > 0 ? " *" : "")
+        ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" + (outcome.Unclassified > 0 ? " *" : "")
         : "—";
 
     public static IEnumerable<(string Name, int Count)> Breakdown(string channel, CampaignOutcomeCounts b) => channel == "Voice"
-        ? [("Answered by a person (success)", b.Success), ("Answering machine", b.Machine), ("Busy", b.Busy), ("No answer", b.NoAnswer),
+        ? [("Connected to AI flow, person not confirmed (success)", b.Success - b.HumanConfirmed), ("Person confirmed (success)", b.HumanConfirmed), ("Answering machine", b.Machine), ("Busy", b.Busy), ("No answer", b.NoAnswer),
            ("Technical failure", b.TechnicalFailure), ("Pending", b.Pending), ("No recognised outcome", b.Unknown), ("Skipped, not attempted", b.Skipped)]
         : [("Sent (success)", b.Success), ("Sending failed", b.SendFailed), ("Delivery confirmed", b.Delivered), ("Delivery failed", b.DeliveryFailed),
            ("Pending", b.Pending), ("No recognised outcome", b.Unknown), ("Skipped, not attempted", b.Skipped)];
+
+    /// <summary>Shown wherever voice success is shown, so a connection is not read as a conversation with a person.</summary>
+    public const string VoiceSuccessNote = "Voice success means the call connected to the AI flow or a person answered; it does not confirm human contact.";
 
     /// <summary>Genesys's campaignStatus ("on", "forced_off", ...) as words.</summary>
     public static string StatusText(string? status) => string.IsNullOrWhiteSpace(status)

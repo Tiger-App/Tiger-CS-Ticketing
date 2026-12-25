@@ -74,10 +74,10 @@ public sealed class CampaignTrackingWebTests
         var opened = await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&show=1");
         Assert.Contains("OUTBOUND-MESSAGE-SENT", opened);
         Assert.Contains("Sending failed", opened);
-        foreach (var text in new[] { "Status: Forced off", "Success rate", "99.7%", "Delivery failed", "Sent does not mean delivered", "All campaigns" })
+        foreach (var text in new[] { "Status: Forced off", "Success rate", "99.70%", "Delivery failed", "Sent does not mean delivered", "All campaigns" })
             Assert.Contains(text, opened);
         // The list itself carries none of the details-only figures.
-        foreach (var text in new[] { "99.7%", "Forced off", "Success rate", "Pending", "<progress", "<svg class=\"ct-" })
+        foreach (var text in new[] { "99.70%", "Forced off", "Success rate", "Pending", "<progress", "<svg class=\"ct-" })
             Assert.DoesNotContain(text, html);
         var records = Regex.Match(html, "href=\"(/CampaignTracking/Details\\?campaignId=1&outcome=success[^\"]*)\"").Groups[1].Value;
         var details = WebUtility.HtmlDecode(await client.GetStringAsync(records));

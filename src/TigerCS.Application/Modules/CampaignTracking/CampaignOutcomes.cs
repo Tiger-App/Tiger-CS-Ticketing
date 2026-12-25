@@ -9,7 +9,7 @@ public sealed record OutcomeCodeDto(string Kind, string Code, int Count);
 /// <summary>One campaign's conversations counted by outcome. <see cref="Total"/> leaves out contacts the dialer skipped without trying.</summary>
 public sealed record CampaignOutcomeCounts(
     int Success, int Machine, int Busy, int NoAnswer, int TechnicalFailure, int SendFailed, int Skipped, int Pending, int Unknown,
-    int Delivered, int DeliveryFailed, IReadOnlyList<OutcomeCodeDto> Codes)
+    int Delivered, int DeliveryFailed, IReadOnlyList<OutcomeCodeDto> Codes, int HumanConfirmed = 0)
 {
     public static readonly CampaignOutcomeCounts None = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, []);
 
@@ -18,7 +18,7 @@ public sealed record CampaignOutcomeCounts(
 }
 
 /// <summary>
-/// Voice succeeds only when a person answered. E-mail and WhatsApp succeed when the message left Genesys; delivery is counted separately.
+/// Voice succeeds when the call connected to the automated (AI) flow or a person answered; only the second is confirmed human contact. E-mail and WhatsApp succeed when the message left Genesys; delivery is counted separately.
 /// The codes are Genesys's documented outbound wrap-up codes.
 /// </summary>
 public static class CampaignOutcomeClassifier
@@ -31,6 +31,22 @@ public static class CampaignOutcomeClassifier
         if (!conversation.Ended) return conversation.Stale ? CampaignOutcome.Unknown : CampaignOutcome.Pending;
         return conversation.MediaType == "voice" ? FromSip(conversation) : CampaignOutcome.Unknown;
     }
+
+    /// <summary>
+    /// The operational definition of a successful voice connection: Genesys counted the line as connected (nConnected), call analysis said
+    /// "lineconnected" and the dialer handed the call to the flow. All three are needed; none of them says who was on the line.
+    /// </summary>
+    private static bool ConnectedToFlow(GenesysConversation c) =>
+        c.Connected
+        && c.Disposition?.EndsWith(".lineconnected", StringComparison.OrdinalIgnoreCase) == true
+        && c.WrapUpCodes.Any(w => w.Equals("ININ-OUTBOUND-TRANSFERRED-TO-FLOW", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>A voice success Genesys recorded a person for: the live-voice wrap-up code or a person detection.</summary>
+    public static bool HumanConfirmed(GenesysConversation c) =>
+        c.MediaType == "voice" && Classify(c) == CampaignOutcome.Success
+        && (c.WrapUpCodes.Any(w => w.Equals("ININ-OUTBOUND-LIVE-VOICE", StringComparison.OrdinalIgnoreCase))
+            || c.Disposition?.Split('.')[^1].ToLowerInvariant() is "person" or "human"
+            || string.Equals(c.Analyzer, "speech.person", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>For a call that never connected, the carrier's final SIP answer says why. It can only report a failure, never a success.</summary>
     private static CampaignOutcome FromSip(GenesysConversation c) => c.DurationSeconds is not null ? CampaignOutcome.Unknown : c.SipCode switch
@@ -48,7 +64,7 @@ public static class CampaignOutcomeClassifier
         switch (Classify(c))
         {
             case CampaignOutcome.Success:
-                return voice ? "A person answered the call"
+                return voice ? HumanConfirmed(c) ? "A person answered the call" : "Connected to the automated flow; human contact not confirmed"
                     : c.DeliveryStatus?.ToUpperInvariant() switch
                     {
                         "DELIVERYSUCCESS" or "READ" => "Sent and delivery confirmed",
@@ -105,8 +121,9 @@ public static class CampaignOutcomeClassifier
             _ => CampaignOutcome.Unknown
         };
         // "speech.person" is the analyzer that heard a person, for calls with no readable disposition.
-        return analysed == CampaignOutcome.Unknown && string.Equals(c.Analyzer, "speech.person", StringComparison.OrdinalIgnoreCase)
-            ? CampaignOutcome.Success : analysed;
+        if (analysed != CampaignOutcome.Unknown) return analysed;
+        return string.Equals(c.Analyzer, "speech.person", StringComparison.OrdinalIgnoreCase) || ConnectedToFlow(c)
+            ? CampaignOutcome.Success : CampaignOutcome.Unknown;
     }
 
     private static CampaignOutcome Message(GenesysConversation c)
@@ -166,7 +183,7 @@ public static class CampaignOutcomeClassifier
 
     public static string Label(CampaignOutcome outcome, string mediaType) => outcome switch
     {
-        CampaignOutcome.Success => mediaType == "voice" ? "Human answered" : "Sent",
+        CampaignOutcome.Success => mediaType == "voice" ? "Connected" : "Sent",
         CampaignOutcome.Machine => "Answering machine",
         CampaignOutcome.Busy => "Busy",
         CampaignOutcome.NoAnswer => "No answer",
@@ -176,6 +193,14 @@ public static class CampaignOutcomeClassifier
         CampaignOutcome.Skipped => "Skipped",
         _ => "Unknown"
     };
+
+    /// <summary>One record's outcome: a voice success says whether a person was confirmed.</summary>
+    public static string Label(GenesysConversation c)
+    {
+        var outcome = Classify(c);
+        if (outcome != CampaignOutcome.Success || c.MediaType != "voice") return Label(outcome, c.MediaType);
+        return HumanConfirmed(c) ? "Human answered" : "Connected to AI flow";
+    }
 
     /// <summary>One entry per UAE day a campaign had attempts, newest first.</summary>
     public static Dictionary<string, List<CampaignExecutionDto>> Executions(IEnumerable<GenesysConversation> conversations) =>
@@ -200,7 +225,7 @@ public static class CampaignOutcomeClassifier
                     // What unclassified calls carry, so the cause can be read off the report.
                     ("Unknown calls", c.MediaType == "voice" && Classify(c) == CampaignOutcome.Unknown
                         ? $"wrap-up {(c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : "(none)")}; analysis {c.Disposition ?? "(none)"}; "
-                            + $"{(c.DurationSeconds is null ? "not connected" : "connected")}; SIP {c.SipCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(none)"}"
+                            + $"{(c.DurationSeconds is null ? "not connected" : "connected")}; nConnected {(c.Connected ? "yes" : "no")}; SIP {c.SipCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(none)"}"
                         : null),
                     ("Delivery status", c.MediaType == "voice" ? null : c.DeliveryStatus ?? "(none)")
                 })
@@ -211,6 +236,6 @@ public static class CampaignOutcomeClassifier
                 N(CampaignOutcome.TechnicalFailure), N(CampaignOutcome.SendFailed), N(CampaignOutcome.Skipped), N(CampaignOutcome.Pending),
                 N(CampaignOutcome.Unknown),
                 g.Count(c => c.DeliveryStatus?.ToUpperInvariant() is "DELIVERYSUCCESS" or "READ"),
-                g.Count(c => c.DeliveryStatus?.ToUpperInvariant() is "DELIVERYFAILED"), codes);
+                g.Count(c => c.DeliveryStatus?.ToUpperInvariant() is "DELIVERYFAILED"), codes, g.Count(HumanConfirmed));
         }, StringComparer.OrdinalIgnoreCase);
 }

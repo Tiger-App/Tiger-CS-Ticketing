@@ -77,7 +77,7 @@ public sealed class CampaignTrackingAppService(
 
         var byId = records.ToDictionary(r => r.ConversationId, StringComparer.Ordinal);
         var shown = (all ? narrowed : narrowed.Skip((number - 1) * ConversationPageSize).Take(ConversationPageSize)).Select(c => byId[c.Id]).ToList();
-        var reasons = narrowed.GroupBy(c => (Outcome: CampaignOutcomeClassifier.Label(CampaignOutcomeClassifier.Classify(c), c.MediaType),
+        var reasons = narrowed.GroupBy(c => (Outcome: CampaignOutcomeClassifier.Label(c),
                 Code: c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : null, Analysis: c.MediaType == "voice" ? c.Disposition : null,
                 Delivery: c.MediaType == "voice" ? null : c.DeliveryStatus))
             .Select(g => new CampaignReasonDto(g.Key.Outcome, g.Key.Code, g.Key.Analysis, g.Key.Delivery, g.Count()))
@@ -107,7 +107,7 @@ public sealed class CampaignTrackingAppService(
         {
             var voice = c.MediaType == "voice";
             return new CampaignConversationDto(c.Id, c.StartUtc, s.Contact?.Name, s.Phone, s.Email,
-                CampaignOutcomeClassifier.Label(CampaignOutcomeClassifier.Classify(c), c.MediaType), c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : null,
+                CampaignOutcomeClassifier.Label(c), c.WrapUpCodes.Count > 0 ? c.WrapUpCodes[^1] : null,
                 voice ? c.Disposition : null, voice ? null : c.DeliveryStatus, c.Error, voice ? c.DurationSeconds : null,
                 CampaignOutcomeClassifier.Reason(c), voice ? c.Analyzer : null, voice ? c.SipCode : null, resolved.Units.GetValueOrDefault(c.Id));
         }).ToList();
@@ -365,7 +365,7 @@ public sealed class CampaignTrackingAppService(
             return new(MetricCellDto.Of(total), MetricCellDto.Missing(MetricStates.NotDetermined), MetricCellDto.Of(failed), null, (int)unclassified);
 
         return new(MetricCellDto.Of(total), MetricCellDto.Of(success), MetricCellDto.Of(failed),
-            total == 0 ? null : Math.Round(success * 100m / total, 1), (int)unclassified);
+            total == 0 ? null : Math.Round(success * 100m / total, 2), (int)unclassified);
     }
 
     private static OutcomeSummaryDto Total(CampaignSnapshot snapshot, List<CampaignRowDto> rows) =>

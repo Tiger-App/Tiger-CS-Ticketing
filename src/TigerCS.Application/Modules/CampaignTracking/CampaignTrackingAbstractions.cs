@@ -34,7 +34,7 @@ public sealed record GenesysMetricRow(string CampaignId, string MediaType, strin
 public sealed record GenesysConversation(string Id, string CampaignId, string MediaType, bool Ended, IReadOnlyList<string> WrapUpCodes,
     string? Disposition, string? DeliveryStatus, DateTime StartUtc = default, string? Analyzer = null, string? ContactId = null,
     string? ContactListId = null, string? Address = null, int? DurationSeconds = null, string? Error = null, int? SipCode = null,
-    bool Stale = false);
+    bool Stale = false, bool Connected = false);
 
 /// <summary>A dialer contact's name, number, e-mail, project and unit, as far as its contact list has such columns.</summary>
 public sealed record GenesysContact(string Id, string? Name, string? Phone, string? Email, string? Project = null, string? UnitCode = null);

@@ -327,7 +327,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
         var html = await HtmlAsync("/ManagementDashboard?handler=Campaigns&company=TigerProperties");
 
         Assert.Contains("08 Sep 2026", html, StringComparison.Ordinal);
-        Assert.Contains("75.0%", html, StringComparison.Ordinal);
+        Assert.Contains("75.00%", html, StringComparison.Ordinal);
         Assert.Contains("/CampaignTracking/Details?campaignId=11&outcome=failed&from=2026-09-08&to=2026-09-08", html, StringComparison.Ordinal);
         Assert.Contains("/CampaignTracking?from=2026-09-01&to=2026-09-10&companyId=1", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Reminder 12", html, StringComparison.Ordinal);

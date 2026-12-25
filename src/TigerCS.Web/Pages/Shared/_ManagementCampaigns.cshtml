@@ -51,12 +51,16 @@ else
                             <td>@if (o.Total.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "all")">@Text(o.Total)</a> } else { @Text(o.Total) }</td>
                             <td>@if (o.Success.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "success")">@Text(o.Success)</a> } else { @Text(o.Success) }</td>
                             <td>@if (o.Failed.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "failed")">@Text(o.Failed)</a> } else { @Text(o.Failed) }</td>
-                            <td>@(o.SuccessRate is { } rate ? rate.ToString("0.0", CultureInfo.InvariantCulture) + "%" + (o.Unclassified > 0 ? " *" : "") : "—")</td>
+                            <td>@(o.SuccessRate is { } rate ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" + (o.Unclassified > 0 ? " *" : "") : "—")</td>
                         </tr>
                     }
                 </tbody>
             </table>
         </div>
+        @if (Model.Latest.Any(x => x.Channel == "Voice"))
+        {
+            <p class="text-secondary">@TigerCS.Web.Pages.CampaignTracking.IndexModel.VoiceSuccessNote</p>
+        }
         @if (Model.Latest.Any(x => x.Outcome.Unclassified > 0))
         {
             <p class="text-secondary">* Some attempts are still pending or have no recognised outcome.</p>

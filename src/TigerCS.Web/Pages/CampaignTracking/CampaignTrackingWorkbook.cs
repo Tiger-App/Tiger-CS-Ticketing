@@ -14,13 +14,13 @@ namespace TigerCS.Web.Pages.CampaignTracking;
 public static class CampaignTrackingWorkbook
 {
     public static readonly IReadOnlyList<string> Headers =
-        ["Company", "Emirate", "Department", "Campaign Name", "Channel", "Status", "Sending Date", "Total Attempts", "Answered / Sent", "Failed", "Unknown",
+        ["Company", "Emirate", "Department", "Campaign Name", "Channel", "Status", "Sending Date", "Total Attempts", "Connected / Sent", "Failed", "Unknown",
          "Pending", "Success Rate"];
 
     public static readonly IReadOnlyList<string> DetailHeaders =
         ["Company", "Campaign Name", "Channel", "Emirate", "Department", "Genesys Campaign ID", "Answering machine", "Busy", "No answer",
          "Technical failure", "Sending failed", "Delivery confirmed", "Delivery failed", "Pending", "No recognised outcome", "Skipped",
-         "Genesys attempted", "Genesys connected"];
+         "Genesys attempted", "Genesys connected", "Person confirmed"];
 
     public static string FileName(CampaignTrackingReportDto report) =>
         $"campaign-tracking_{report.From:yyyy-MM-dd}_{report.To:yyyy-MM-dd}.xlsx";
@@ -66,7 +66,8 @@ public static class CampaignTrackingWorkbook
                 r.Company, r.CampaignName, r.Channel, r.Emirate ?? "", r.Department ?? "", r.GenesysCampaignId,
                 Count(b => b.Machine), Count(b => b.Busy), Count(b => b.NoAnswer), Count(b => b.TechnicalFailure), Count(b => b.SendFailed),
                 Count(b => b.Delivered), Count(b => b.DeliveryFailed), Count(b => b.Pending), Count(b => b.Unknown), Count(b => b.Skipped),
-                Cell(r.Attempted), Cell(r.Connected)
+                Cell(r.Attempted), Cell(r.Connected),
+                r.Channel != "Voice" ? "N/A" : Count(b => b.HumanConfirmed)
             };
         }));
 
@@ -79,7 +80,7 @@ public static class CampaignTrackingWorkbook
             new object[] { "Total Campaigns", (long)report.Summary.TotalCampaigns },
             new object[] { "Total Attempts", report.Summary.TotalAttempts is { } attempts ? Cell(attempts) : "" }
         };
-        foreach (var (label, o, success) in new[] { ("Voice", report.Summary.Voice, "answered"), ("Email", report.Summary.Email, "sent"), ("WhatsApp", report.Summary.WhatsApp, "sent") })
+        foreach (var (label, o, success) in new[] { ("Voice", report.Summary.Voice, "successful connections"), ("Email", report.Summary.Email, "sent"), ("WhatsApp", report.Summary.WhatsApp, "sent") })
         {
             summary.Add([$"{label} total attempts", Cell(o.Total)]);
             summary.Add([$"{label} {success}", Cell(o.Success)]);
@@ -89,12 +90,16 @@ public static class CampaignTrackingWorkbook
             summary.Add([$"{label} success rate", IndexModel.Rate(o)]);
         }
 
+        summary.Add(["Voice success definition", IndexModel.VoiceSuccessNote]);
+        var calls = report.Rows.Where(r => r.Channel == "Voice").ToList();
+        summary.Add(["Voice of which person confirmed", report.Summary.Voice.Total.Value is null || calls.Any(r => r.Breakdown is null)
+            ? Cell(report.Summary.Voice.Success) : (long)calls.Sum(r => r.Breakdown!.HumanConfirmed)]);
         summary.Add(["Email delivery confirmed", report.Summary.Email.Total.Value is null ? Cell(report.Summary.Email.Total) : (long)report.Summary.Email.Delivered]);
         summary.AddRange((filters ?? []).Select(f => new object[] { $"Filter: {f.Name}", f.Value }));
         summary.AddRange(report.Sources.Where(s => s.Status != "Ok").Select(s => new object[] { $"Not available: {s.Source}", s.Detail ?? s.Status }));
 
         return Package(("Campaigns", rows, [22, 14, 24, 44, 12, 16, 20, 16, 16, 12, 12, 12, 14]), ("Summary", summary, [34, 60]),
-            ("Details", details, [22, 44, 12, 14, 20, 40, 18, 10, 12, 18, 16, 18, 16, 10, 22, 10, 18, 18]));
+            ("Details", details, [22, 44, 12, 14, 20, 40, 18, 10, 12, 18, 16, 18, 16, 10, 22, 10, 18, 18, 18]));
     }
 
     private static byte[] Package(params (string Name, List<object[]> Rows, double[] Widths)[] sheets)
