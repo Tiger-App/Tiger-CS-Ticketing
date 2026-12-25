@@ -3,16 +3,35 @@
 .campaign-tracking .filter-bar .field-input,
 .campaign-tracking .filter-bar .field-select { max-width: 210px; }
 .ct-card__label { font-size: var(--text-sm); color: var(--color-text-secondary); }
-.ct-summary { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
-.campaign-tracking .ct-stat { margin: 0; padding: var(--space-2) var(--space-4); flex: 1 1 260px; box-shadow: none; }
-.campaign-tracking .ct-stat:first-child { flex: 0 1 180px; }
-.ct-stat__title { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); margin: 0 0 var(--space-1); }
-.ct-stat__big, .ct-figures dd { font-size: 20px; font-weight: 600; }
-.ct-figures { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); margin: 0; }
+/* Summary cards: white, one pastel accent each, figures coloured by meaning. */
+.ct-summary { display: grid; grid-template-columns: minmax(150px, 190px) repeat(auto-fit, minmax(270px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
+.ct-card { --ct-accent: #0F766E; --ct-tint: #E6F5F3; background: var(--color-surface); border: 1px solid var(--color-border); border-top: 3px solid var(--ct-tint); border-radius: 10px; padding: var(--space-3) var(--space-4); min-width: 0; }
+.ct-card--email { --ct-accent: #1D5FA8; --ct-tint: #D9E8FA; }
+.ct-card--voice { --ct-accent: #5B46B0; --ct-tint: #E5DEF8; }
+.ct-card--whatsapp { --ct-accent: #146C43; --ct-tint: #DCF1E5; }
+.ct-card__title { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--color-text-secondary); }
+.ct-card__icon { display: inline-flex; padding: 5px; border-radius: 8px; background: var(--ct-tint); color: var(--ct-accent); }
+.ct-card__icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ct-card__headline { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; margin: 0; }
+.campaign-tracking .ct-card__total { font-size: 26px; font-weight: 700; line-height: 1.2; color: #14284B; }
+.ct-card__rate { font-size: 12px; color: var(--color-text-secondary); }
+.ct-card__rate strong { font-size: 15px; color: #14284B; margin-left: var(--space-1); }
+.ct-bar { display: block; width: 100%; height: 6px; margin: var(--space-2) 0; border-radius: 3px; overflow: hidden; }
+.ct-bar__open { fill: #F2C14E; }
+.ct-bar__success { fill: #2E9E69; }
+.ct-bar__failed { fill: #D9544D; }
+.ct-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); margin: 0; }
 .ct-figures dt, .ct-strip dt { font-size: 12px; color: var(--color-text-secondary); }
 .ct-figures dd, .ct-strip dd { margin: 0; }
-.campaign-tracking .ct-figures dd a:hover, .campaign-tracking .ct-stat__big:hover, .campaign-tracking .ct-strip dd a:hover { text-decoration: underline; }
-.campaign-tracking .ct-figures dd.ct-unknown, .campaign-tracking .ct-strip dd.ct-unknown { font-size: 13px; font-weight: 500; line-height: 30px; }
+.ct-figures dd { font-size: 17px; font-weight: 600; }
+.campaign-tracking .ct-figure--success dd, .campaign-tracking .ct-figure--success dd a { color: #146C43; }
+.campaign-tracking .ct-figure--failed dd, .campaign-tracking .ct-figure--failed dd a { color: #B42318; }
+.campaign-tracking .ct-figure--unknown dd, .campaign-tracking .ct-figure--unknown dd a { color: #92600A; }
+.campaign-tracking .ct-figure--pending dd, .campaign-tracking .ct-figure--pending dd a { color: #52606D; }
+.campaign-tracking .ct-figures dd a:hover, .campaign-tracking .ct-card__total[href]:hover, .campaign-tracking .ct-strip dd a:hover { text-decoration: underline; }
+.campaign-tracking .ct-figures dd.ct-unknown, .campaign-tracking .ct-strip dd.ct-unknown { font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--color-text-secondary); }
+.ct-card-open a { margin-left: var(--space-2); }
+@media (max-width: 720px) { .ct-summary { grid-template-columns: 1fr; } }
 .ct-whatsapp { display: inline-block; margin-left: var(--space-2); padding: 0 var(--space-2); border: 1px solid var(--color-border-strong); border-radius: 10px; font-size: 12px; }
 .ct-advanced { flex-basis: 100%; font-size: var(--text-sm); }
 .ct-advanced > summary { cursor: pointer; color: var(--color-accent-ink); width: fit-content; }
@@ -52,7 +71,7 @@
 .ct-units ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
 .ct-check { display: flex; gap: var(--space-1); align-items: center; font-size: var(--text-sm); }
 /* Every figure and name that opens something is coloured as a link. */
-.campaign-tracking .ct-list a, .campaign-tracking .ct-figures dd a, .campaign-tracking .ct-strip dd a, .campaign-tracking .ct-stat__big, .campaign-tracking .ct-back a { color: var(--color-accent-ink); }
+.campaign-tracking .ct-list a, .campaign-tracking .ct-strip dd a, .campaign-tracking .ct-card-open a, .campaign-tracking .ct-back a { color: var(--color-accent-ink); }
 .campaign-tracking .ct-list a:hover { text-decoration: underline; }
 .campaign-tracking .ct-panel { padding: var(--space-1) var(--space-2); box-shadow: none; }
 .campaign-tracking .ct-panel + .ct-note { margin-top: var(--space-2); }
