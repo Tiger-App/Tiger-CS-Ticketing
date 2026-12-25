@@ -3885,8 +3885,9 @@ html.reviews-modal-open { overflow: hidden; scrollbar-gutter: stable; }
 @media (prefers-reduced-motion: reduce) { .reviews-modal__backdrop, .reviews-modal__dialog { animation: none; } }
 
 /* ---------- Management Dashboard ----------
-   One screen for the owner and Chairman: white, navy and a muted gold. Scoped to .mgmt-page; red is kept for SLA breaches and amber for Unclassified. */
-.mgmt-page { --mgmt-navy: #14243D; --mgmt-gold: #B39656; --mgmt-gold-pale: #FAF7EF; --mgmt-line: #E6E2D6; }
+   One screen for the owner and Chairman: soft pastels under dark navy text. Scoped to .mgmt-page; rose is kept for SLA breaches and peach for Unclassified. */
+.mgmt-page { --mgmt-navy: #2B3A55; --mgmt-gold: #E3CC99; --mgmt-gold-pale: #FDF8EC; --mgmt-line: #ECE8F0;
+  --pastel-blue: #E8F1FC; --pastel-mint: #E6F6EE; --pastel-lavender: #F0ECFB; --pastel-butter: #FDF5DC; --pastel-peach: #FDEEE4; --pastel-rose: #FCE9EC; }
 .mgmt-exec { padding-top: 12px; padding-bottom: 12px; color: var(--mgmt-navy); }
 .mgmt-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); flex-wrap: wrap; padding-bottom: var(--space-2); border-bottom: 2px solid var(--mgmt-gold); }
 .mgmt-head .page-title { font-size: 21px; color: var(--mgmt-navy); margin: 0; }
@@ -3901,43 +3902,51 @@ html.reviews-modal-open { overflow: hidden; scrollbar-gutter: stable; }
 .mgmt-status__updated { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .mgmt-status__problem { color: var(--color-critical); font-weight: 600; }
 .mgmt-status__problem[hidden] { display: none; }
-.mgmt-export { background: var(--mgmt-navy); border-color: var(--mgmt-navy); color: #fff; }
-.mgmt-export:hover, .mgmt-export:focus-visible { background: #23395C; color: #fff; }
+.mgmt-export { background: #D9E6F8; border-color: #C3D6F1; color: var(--mgmt-navy); font-weight: 600; }
+.mgmt-export:hover, .mgmt-export:focus-visible { background: #C9DBF5; color: var(--mgmt-navy); }
 
 .mgmt-kpis { display: grid; grid-template-columns: 4fr 3fr; gap: var(--space-3); }
-.mgmt-kpis__group { min-width: 0; background: var(--color-surface); border: 1px solid var(--mgmt-line); border-top: 3px solid var(--mgmt-navy); border-radius: 10px; padding: var(--space-2) var(--space-3) var(--space-3); }
-.mgmt-kpis__group--backlog { border-top-color: var(--mgmt-gold); background: var(--mgmt-gold-pale); }
-.mgmt-kpis__title, .mgmt-card__title, .mgmt-panel__title { margin: 0 0 var(--space-2); font-size: 0.72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #76602A; }
+.mgmt-kpis__group { min-width: 0; background: var(--color-surface); border: 1px solid var(--mgmt-line); border-top: 3px solid #BFD4F2; border-radius: 14px; padding: var(--space-2) var(--space-3) var(--space-3); }
+.mgmt-kpis__group--backlog { border-top-color: var(--mgmt-gold); }
+.mgmt-kpis__title, .mgmt-card__title, .mgmt-panel__title { margin: 0 0 var(--space-2); font-size: 0.72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6B5E8C; }
 .mgmt-kpis__row { display: grid; gap: var(--space-3); margin: 0; }
 .mgmt-kpis__row--period { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mgmt-kpis__row--backlog { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.mgmt-kpi { min-width: 0; }
-.mgmt-kpi dt { font-size: var(--text-sm); color: var(--color-text-secondary); }
+.mgmt-kpi { min-width: 0; padding: var(--space-2) var(--space-3); border-radius: 10px; background: var(--pastel-blue); }
+.mgmt-kpis__row--period .mgmt-kpi:nth-child(2) { background: var(--pastel-mint); }
+.mgmt-kpis__row--period .mgmt-kpi:nth-child(3) { background: var(--pastel-lavender); }
+.mgmt-kpis__row--period .mgmt-kpi:nth-child(4) { background: var(--pastel-butter); }
+.mgmt-kpis__row--backlog .mgmt-kpi:nth-child(1) { background: var(--pastel-peach); }
+.mgmt-kpis__row--backlog .mgmt-kpi:nth-child(2) { background: var(--pastel-butter); }
+.mgmt-kpis__row--backlog .mgmt-kpi:nth-child(3) { background: var(--pastel-mint); }
+.mgmt-kpis__row--backlog .mgmt-kpi.mgmt-kpi--critical { background: var(--pastel-rose); }
+.mgmt-kpi dt { font-size: var(--text-sm); color: #56607A; }
 .mgmt-kpi dd { margin: 0; }
 .mgmt-kpi__value { font-size: 30px; line-height: 1.25; font-weight: 700; color: var(--mgmt-navy); text-decoration: none; }
-.mgmt-kpi__value small { font-size: 14px; font-weight: 500; color: var(--color-text-secondary); }
+.mgmt-kpi__value small { font-size: 14px; font-weight: 500; color: #56607A; }
 a.mgmt-kpi__value:hover, a.mgmt-kpi__value:focus-visible { text-decoration: underline; }
-.mgmt-kpi__sub { font-size: var(--text-xs); color: var(--color-text-secondary); line-height: 1.45; }
+.mgmt-kpi__sub { font-size: var(--text-xs); color: #56607A; line-height: 1.45; }
 .mgmt-kpi__sub a { color: inherit; text-decoration: underline; text-decoration-color: var(--mgmt-gold); }
 .mgmt-kpi--critical .mgmt-kpi__value { color: var(--color-critical); }
 
 .mgmt-alerts { display: grid; gap: 6px; margin: var(--space-2) 0; }
 .mgmt-alert { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--space-2); margin: 0; padding: 7px var(--space-3); border: 1px solid; border-left-width: 4px; border-radius: 8px; font-size: var(--text-sm); }
 .mgmt-alert a { font-weight: 700; color: inherit; text-decoration: underline; }
-.mgmt-alert--critical { border-color: var(--color-critical); background: var(--color-critical-pale); color: #8F241D; }
-.mgmt-alert--warn { border-color: var(--color-warning); background: #FDF5EA; color: var(--color-warning-text); }
-.mgmt-alert--clear { border-color: var(--color-success-line); background: var(--color-success-pale); color: var(--color-success-text); }
+.mgmt-alert--critical { border-color: #EFAFB9; background: var(--pastel-rose); color: #8F2435; }
+.mgmt-alert--warn { border-color: #F3C6A5; background: var(--pastel-peach); color: #83461B; }
+.mgmt-alert--clear { border-color: #BFE3CF; background: var(--pastel-mint); color: var(--color-success-text); }
 
-.mgmt-card { background: var(--color-surface); border: 1px solid var(--mgmt-line); border-radius: 10px; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2); min-width: 0; }
+.mgmt-card { background: var(--color-surface); border: 1px solid var(--mgmt-line); border-radius: 14px; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2); min-width: 0; }
 .mgmt-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .mgmt-toggle { display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); cursor: pointer; }
 .mgmt-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .mgmt-table th, .mgmt-table td { padding: 5px 8px; text-align: right; white-space: nowrap; }
 .mgmt-table th[scope="row"], .mgmt-table th:first-child[scope="col"] { text-align: left; }
-.mgmt-table thead th { font-size: var(--text-xs); font-weight: 600; color: var(--color-text-secondary); border-bottom: 1px solid var(--mgmt-navy); }
+.mgmt-table thead th { font-size: var(--text-xs); font-weight: 600; color: #56607A; background: var(--pastel-lavender); border-bottom: 1px solid #D6CEF0; }
 .mgmt-table thead th[scope="colgroup"] { text-align: center; border-bottom: 1px solid var(--mgmt-line); }
 .mgmt-table tbody th, .mgmt-table tbody td { border-bottom: 1px solid var(--mgmt-line); }
-.mgmt-table tfoot th, .mgmt-table tfoot td { border-top: 2px solid var(--mgmt-navy); font-weight: 700; }
+.mgmt-table tfoot th, .mgmt-table tfoot td { border-top: 2px solid #BFD4F2; background: var(--pastel-blue); font-weight: 700; }
+.mgmt-table thead td { background: var(--pastel-lavender); }
 .mgmt-table a { color: inherit; text-decoration: none; }
 .mgmt-table a:hover, .mgmt-table a:focus-visible { text-decoration: underline; }
 .mgmt-table th[scope="row"] a { font-weight: 700; text-decoration: underline; text-decoration-color: var(--mgmt-gold); }
@@ -3950,6 +3959,7 @@ a.mgmt-kpi__value:hover, a.mgmt-kpi__value:focus-visible { text-decoration: unde
 .mgmt-note { margin: 6px 0 0; font-size: var(--text-xs); color: var(--color-text-secondary); }
 
 .mgmt-campaigns .data-table th, .mgmt-campaigns .data-table td { padding-top: 4px; padding-bottom: 4px; }
+.mgmt-campaigns .data-table thead th { background: var(--pastel-mint); }
 .mgmt-campaigns p { margin: 4px 0 0; font-size: var(--text-xs); }
 .mgmt-campaigns a { font-weight: 600; color: var(--mgmt-navy); text-decoration: underline; }
 .mgmt-panel__title span { margin-left: var(--space-2); font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--color-text-secondary); }
