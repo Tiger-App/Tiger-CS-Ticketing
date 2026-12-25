@@ -143,6 +143,7 @@ builder.Services.AddHttpClient<AdminApiClient>(client => client.BaseAddress = ne
     .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<ManagementDashboardApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
+builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<ReportsApiClient>(client => client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddHttpClient<CampaignTrackingApiClient>(client => { client.BaseAddress = new Uri(apiBaseUrl); client.Timeout = TimeSpan.FromSeconds(180); })

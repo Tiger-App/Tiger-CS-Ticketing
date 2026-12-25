@@ -76,7 +76,7 @@ public class ManagementDashboardController(ManagementDashboardAppService service
         _ => Problem(
             type: "https://tigercs.internal/problems/management-dashboard-invalid-request",
             title: "Invalid Management Dashboard request",
-            detail: "The company must be a configured company key or Unclassified, the metric one of Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi, CreatedThenClosed, Reviewed, NotReviewed, ReviewScore, the source a channel id or 'none', and closedBy one of Human, Ai, Customer, System, Unknown.",
+            detail: "The company must be a configured company key or Unclassified, the metric one of Total, Open, Closed, SlaBreached, ClosedByHuman, ClosedByAi, CreatedThenClosed, Reviewed, NotReviewed, ReviewScore, ClosedByOther, AwaitingClosure, the source a channel id or 'none', and closedBy one of Human, Ai, Customer, System, Unknown.",
             statusCode: StatusCodes.Status422UnprocessableEntity)
     };
 

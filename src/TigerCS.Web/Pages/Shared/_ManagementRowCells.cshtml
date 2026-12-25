@@ -1,0 +1,14 @@
+@using TigerCS.Application.Modules.ManagementDashboard
+@using TigerCS.Web.Pages.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.ManagementRowView
+@{ var s = Model.Stats; }
+<td><a data-stat="received" href="@Model.Href(ManagementMetric.Total)">@IndexModel.Count(s.TotalTickets)</a></td>
+<td><a data-stat="closed" href="@Model.Href(ManagementMetric.Closed)">@IndexModel.Count(s.ClosedTickets)</a></td>
+<td><a data-stat="closed-human" href="@Model.Href(ManagementMetric.ClosedByHuman)">@IndexModel.Count(s.ClosedByHumanAgent)</a></td>
+<td><a data-stat="closed-ai" href="@Model.Href(ManagementMetric.ClosedByAi)">@IndexModel.Count(s.ClosedByAiAgent)</a></td>
+<td><a data-stat="closed-other" href="@Model.Href(ManagementMetric.ClosedByOther)">@IndexModel.Count(s.ClosedByOther)</a></td>
+<td>@IndexModel.Percent(s.SlaCompliancePercent)</td>
+<td>@if (s.AverageReviewScore is not null) { <a data-stat="review-score" href="@Model.Href(ManagementMetric.ReviewScore)">@IndexModel.Score(s.AverageReviewScore)</a> } else { @IndexModel.NotAvailable }</td>
+<td class="mgmt-table__backlog"><a data-stat="open" href="@Model.Href(ManagementMetric.Open)">@IndexModel.Count(s.OpenTickets)</a></td>
+<td><a data-stat="awaiting" href="@Model.Href(ManagementMetric.AwaitingClosure)">@IndexModel.Count(s.AwaitingClosureTickets)</a></td>
+<td class="@(s.SlaBreachedTickets > 0 ? "mgmt-table__critical" : "")"><a data-stat="breached" href="@Model.Href(ManagementMetric.SlaBreached)">@IndexModel.Count(s.SlaBreachedTickets)</a></td>

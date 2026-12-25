@@ -1,16 +1,30 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Caching.Memory;
+using System.Security.Claims;
 using TigerCS.Application.Modules.CampaignTracking;
 using TigerCS.Application.Modules.ManagementDashboard;
 using TigerCS.Web.Services.Api;
 
 namespace TigerCS.Web.Pages.ManagementDashboard;
 
-/// <summary>One block of figures: the stats, an id prefix for unique SVG ids, the company key its links drill into (null = every company), the link builder and, for a company card, its View Details link.</summary>
-public sealed record ManagementStatsView(
-    ManagementCompanyStatsDto Stats, string IdPrefix, string? CompanyKey, Func<string, ManagementMetric, string> TicketsHref, string? DetailsHref = null,
-    Func<string, string, ManagementMetric, string>? DepartmentHref = null);
+/// <summary>One row of the company table: its figures and the drill-down link for each.</summary>
+public sealed record ManagementRowView(ManagementCompanyStatsDto Stats, Func<ManagementMetric, string> Href);
+
+/// <summary>
+/// The figures one rendering of the page showed, kept so Export Excel writes exactly those rather than reading the tickets again. Held for the
+/// viewer who saw them, for <see cref="Lifetime"/>.
+/// </summary>
+public sealed record ManagementSnapshot(string ViewerId, ManagementDashboardDto Data, string? Company, string? Emirate, int? DepartmentId)
+{
+    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
+
+    /// <summary>The campaign summary shown with these figures; set when the page loads it.</summary>
+    public ManagementCampaignsView? Campaigns { get; set; }
+
+    public static string CacheKey(Guid id) => "management-snapshot:" + id.ToString("N");
+}
 
 /// <summary>One company-and-channel row of the Latest Campaign Summary with its links into Campaign Tracking.</summary>
 public sealed record ManagementCampaignsView(
@@ -57,46 +71,15 @@ public sealed record ManagementCampaignsView(
     }
 }
 
-/// <summary>The Management Dashboard's small glyphs (24 x 24, stroke = currentColor), in the same line style as the operational Dashboard's.</summary>
-public static class ManagementIcons
-{
-    private const string Stroke = "stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"";
-
-    private static string P(string d) => $"<path d=\"{d}\" {Stroke}/>";
-
-    public static readonly string Received = P("M4 13l2.5-7h11L20 13v6H4v-6Z") + P("M4 13h4.5l1 2h5l1-2H20");
-    public static readonly string Closed = $"<circle cx=\"12\" cy=\"12\" r=\"9\" {Stroke}/>" + P("M8 12.5l2.7 2.7L16 9.5");
-    public static readonly string Open = P("M4 6h16M4 12h16M4 18h10");
-    public static readonly string SlaCompliance = P("M12 3l7 3v5.5c0 4.2-2.9 7.7-7 9.5-4.1-1.8-7-5.3-7-9.5V6l7-3Z") + P("M9 12l2 2 4-4");
-    public static readonly string Breached = P("M12 9v4M12 17h.01M10.3 3.9 2.5 18a1.6 1.6 0 0 0 1.4 2.4h16.2a1.6 1.6 0 0 0 1.4-2.4L13.7 3.9a1.6 1.6 0 0 0-2.8 0Z");
-    public static readonly string BreachedNone = $"<circle cx=\"12\" cy=\"12\" r=\"9\" {Stroke}/>" + P("M8 12.5l2.7 2.7L16 9.5");
-    public static readonly string Star = P("M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.9L12 3.5Z");
-    public static readonly string StarOutline = P("M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.9L12 3.5Z").Replace("/>", " stroke-dasharray=\"2.4 2.4\"/>");
-    public static readonly string Human = $"<circle cx=\"12\" cy=\"8\" r=\"4\" {Stroke}/>" + P("M4 20c1.8-3.2 4.5-5 8-5s6.2 1.8 8 5");
-    public static readonly string Ai = $"<rect x=\"5\" y=\"8\" width=\"14\" height=\"10\" rx=\"3\" {Stroke}/>" + P("M12 8V4.5M9.5 12.5h.01M14.5 12.5h.01M9.5 15.5h5");
-    public static readonly string Info = $"<circle cx=\"12\" cy=\"12\" r=\"9\" {Stroke}/>" + P("M12 11v5M12 8h.01");
-    public static readonly string Arrow = P("M5 12h14M13 6l6 6-6 6");
-    public static readonly string Download = P("M12 4v11M7 11l5 5 5-5M5 20h14");
-    public static readonly string Tag = P("M20 13l-7 7-9-9V4h7l9 9Z") + P("M8.5 8.5h.01");
-
-    /// <summary>The accent tone (an existing <c>tone-*</c> class) and monogram of each group; the semantic tones stay reserved for status.</summary>
-    public static (string Tone, string Mark) Company(string key) => key switch
-    {
-        "TigerProperties" => ("tone-brand", "TP"),
-        "Tasleeh" => ("tone-progress", "T"),
-        "Sabeel" => ("tone-secondary", "S"),
-        "Hirmas" => ("tone-info", "H"),
-        _ => ("tone-neutral", "?")
-    };
-}
-
 /// <summary>
 /// The Management Dashboard: an overall summary and one compact summary per configured company, split by department, over one UAE date range. Every figure comes from the Api, which has already
 /// refused any caller outside CS Manager / General Manager / Chairman-CEO / System Administrator; this page only lays it out. The existing operational
 /// Dashboard is untouched.
 /// </summary>
-public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrackingApiClient campaigns) : PageModel
+public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrackingApiClient campaigns, IMemoryCache cache) : PageModel
 {
+    public Guid? SnapshotId { get; private set; }
+
     public string? Company { get; private set; }
     public string? Emirate { get; private set; }
     public int? DepartmentId { get; private set; }
@@ -123,28 +106,65 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
         var result = await client.GetSummaryAsync(dateFrom, dateTo, cancellationToken, Company, DepartmentId);
         Outcome = result.Outcome;
         Data = result.IsSuccess ? result.Value : null;
+        if (Data is not null)
+        {
+            SnapshotId = Guid.NewGuid();
+            cache.Set(ManagementSnapshot.CacheKey(SnapshotId.Value), new ManagementSnapshot(ViewerKey, Data, Company, Emirate, DepartmentId), ManagementSnapshot.Lifetime);
+        }
     }
 
-    /// <summary>Export Excel: the same figures for the same filters, fetched through the same authorized Api calls.</summary>
+    private string ViewerKey => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+
+    private ManagementSnapshot? Snapshot(Guid? id) =>
+        id is { } key && cache.TryGetValue(ManagementSnapshot.CacheKey(key), out ManagementSnapshot? found) && found!.ViewerId == ViewerKey ? found : null;
+
+    /// <summary>
+    /// Export Excel. From the page it carries the snapshot id, so the workbook holds exactly the figures on screen; if those are no longer held it
+    /// refuses rather than export different ones. Without an id it reads the figures afresh.
+    /// </summary>
     public async Task<IActionResult> OnGetExportAsync(DateOnly? dateFrom, DateOnly? dateTo, string? company, string? emirate, int? departmentId,
-        CancellationToken cancellationToken)
+        Guid? snapshot, CancellationToken cancellationToken)
     {
         SetFilters(dateFrom, dateTo, company, emirate, departmentId);
-        var result = await client.GetSummaryAsync(dateFrom, dateTo, cancellationToken, Company, DepartmentId);
-        if (result.Outcome == ApiOutcome.Forbidden)
+        var shown = Snapshot(snapshot);
+        var data = shown?.Data;
+        if (shown is not null)
         {
-            return Forbid();
+            SetFilters(dateFrom, dateTo, shown.Company, shown.Emirate, shown.DepartmentId);
+        }
+        else if (snapshot is not null)
+        {
+            return new ContentResult
+            {
+                StatusCode = StatusCodes.Status409Conflict,
+                Content = "The figures that were on screen are no longer held. Go back, press Refresh, then export again.",
+                ContentType = "text/plain; charset=utf-8"
+            };
+        }
+        else
+        {
+            var result = await client.GetSummaryAsync(dateFrom, dateTo, cancellationToken, Company, DepartmentId);
+            if (result.Outcome == ApiOutcome.Forbidden)
+            {
+                return Forbid();
+            }
+
+            data = result.IsSuccess ? result.Value : null;
         }
 
-        if (!result.IsSuccess || result.Value is null)
+        if (data is null)
         {
             return StatusCode(StatusCodes.Status502BadGateway, "The Management Dashboard could not be loaded, so it could not be exported.");
         }
 
-        var data = result.Value;
-        var report = await campaigns.GetReportAsync(
-            new CampaignTrackingRequestDto(data.DateFrom, data.DateTo, Emirate: Emirate, DepartmentId: DepartmentId), cancellationToken);
-        var view = ManagementCampaignsView.From(report, Company, data.CompanyOptions ?? [], Emirate, DepartmentId);
+        var view = shown?.Campaigns;
+        if (view is null)
+        {
+            var report = await campaigns.GetReportAsync(
+                new CampaignTrackingRequestDto(data.DateFrom, data.DateTo, Emirate: Emirate, DepartmentId: DepartmentId), cancellationToken);
+            view = ManagementCampaignsView.From(report, Company, data.CompanyOptions ?? [], Emirate, DepartmentId);
+        }
+
         var filters = new ManagementExportFilters(
             Company is null ? null : (data.CompanyOptions ?? []).FirstOrDefault(c => string.Equals(c.Key, Company, StringComparison.OrdinalIgnoreCase))?.Name ?? Company,
             DepartmentId is { } d ? (data.Departments ?? []).FirstOrDefault(x => x.DepartmentId == d)?.Name ?? d.ToString(CultureInfo.InvariantCulture) : null,
@@ -157,7 +177,7 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
     /// report itself, so its own permission and company isolation apply.
     /// </summary>
     public async Task<IActionResult> OnGetCampaignsAsync(DateOnly? dateFrom, DateOnly? dateTo, string? company, string? emirate, int? departmentId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Guid? snapshot = null, bool refresh = false)
     {
         SetFilters(dateFrom, dateTo, company, emirate, departmentId);
         var companies = (IReadOnlyList<ManagementCompanyOptionDto>)[];
@@ -169,13 +189,31 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
         }
 
         var result = await campaigns.GetReportAsync(
-            new CampaignTrackingRequestDto(dateFrom, dateTo, Emirate: Emirate, DepartmentId: DepartmentId), cancellationToken);
-        return Partial("_ManagementCampaigns", ManagementCampaignsView.From(result, Company, companies, Emirate, DepartmentId));
+            new CampaignTrackingRequestDto(dateFrom, dateTo, Emirate: Emirate, DepartmentId: DepartmentId, Refresh: refresh), cancellationToken);
+        var view = ManagementCampaignsView.From(result, Company, companies, Emirate, DepartmentId);
+        if (Snapshot(snapshot) is { } shown)
+        {
+            shown.Campaigns = view;
+        }
+
+        return Partial("_ManagementCampaigns", view);
     }
 
-    public string CampaignsHref => "/ManagementDashboard?handler=Campaigns" + DataDateQuery("&") + FilterQuery("&", includeEmirate: true);
+    public string CampaignsHref => "/ManagementDashboard?handler=Campaigns" + AppliedDateQuery("&") + FilterQuery("&", includeEmirate: true) + SnapshotQuery();
 
-    public string ExportHref => "/ManagementDashboard?handler=Export" + DateQuery("&") + FilterQuery("&", includeEmirate: true);
+    public string ExportHref => "/ManagementDashboard?handler=Export" + AppliedDateQuery("&") + FilterQuery("&", includeEmirate: true) + SnapshotQuery();
+
+    /// <summary>This page as the viewer asked for it: without dates it stays on the rolling last 30 days.</summary>
+    public string RefreshHref
+    {
+        get
+        {
+            var query = (DateQuery("&") + FilterQuery("&", includeEmirate: true)).TrimStart('&');
+            return query.Length == 0 ? "/ManagementDashboard" : "/ManagementDashboard?" + query;
+        }
+    }
+
+    private string SnapshotQuery() => SnapshotId is { } id ? $"&snapshot={id:D}" : string.Empty;
 
     private void SetFilters(DateOnly? dateFrom, DateOnly? dateTo, string? company, string? emirate, int? departmentId)
     {
@@ -202,8 +240,6 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
     private string FilterQuery(string lead, bool includeEmirate = false) =>
         (Company is null ? string.Empty : $"{lead}company={Uri.EscapeDataString(Company)}") + DepartmentQuery(lead)
         + (includeEmirate && Emirate is not null ? $"{lead}emirate={Uri.EscapeDataString(Emirate)}" : string.Empty);
-
-    private string DataDateQuery(string lead) => AppliedDateQuery(lead);
 
     private string AppliedDateQuery(string lead) => Data is null
         ? DateQuery(lead)
@@ -235,13 +271,6 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
 
     /// <summary>Colour tone of an SLA Breached count: green when there are none (never red), the breach red otherwise.</summary>
     public static string BreachTone(int breached) => breached > 0 ? "critical" : "success";
-
-    /// <summary>Whether a company closed more tickets than it received in the period (closures include tickets received before the period).</summary>
-    public static bool ClosedExceedsReceived(ManagementCompanyStatsDto stats) => stats.ClosedTickets > stats.TotalTickets;
-
-    /// <summary>Why Closed can be higher than Received, shown wherever that happens.</summary>
-    public const string ClosedExceedsReceivedHint =
-        "Closed counts every ticket closed in the period, including tickets received before it, so it can exceed Received.";
 
     public const string SlaHint =
         "Met / (Met + breach events) over finalized SLA clock cycles (First Response and Resolution) in the period - the Team Performance report's calculation.";

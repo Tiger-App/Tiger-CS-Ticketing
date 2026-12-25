@@ -73,7 +73,8 @@ public sealed class ManagementDashboardAppService(
         var query = new ManagementDashboardQuery(startUtc, endUtc, reviewsAreTest,
             new ManagementTicketScope(filtered, filterCompany, request.DepartmentId));
 
-        var rows = (await repository.GetCompanyRowsAsync(query, cancellationToken)).ToList();
+        var figures = await repository.GetFiguresAsync(query, cancellationToken);
+        var rows = figures.Rows.ToList();
 
         // SLA Compliance is the Team Performance report's own calculation: its finalized SLA outcomes (one per breach event or on-time achievement, over the
         // employees the report lists), grouped here by the ticket's company.
@@ -87,14 +88,16 @@ public sealed class ManagementDashboardAppService(
         rows.AddRange(slaByUnit.Select(u => new ManagementCompanyRow(
             u.Key.CompanyId, 0, 0, 0, 0, u.Value.Met, u.Value.Breaches, 0, 0, 0, 0, DepartmentId: u.Key.DepartmentId)));
 
-        var insights = await repository.GetInsightsAsync(query, cancellationToken);
+        var insights = figures.Insights;
         var data = Assemble(structure, rows, from, to, nowUtc, reviewsAreTest);
         return ManagementDashboardResult<ManagementDashboardDto>.Ok(data with
         {
             // Only the companies the filters can match.
             Companies = data.Companies.Where(c => structure.FindByKey(c.CompanyKey) is { } company
                     && (!filtered || company.CompanyId == filterCompany)
-                    && (request.DepartmentId is null || company.Units.Any(u => u.DepartmentId == request.DepartmentId)))
+                    // A company can hold tickets in a department that is not one of its own (rows are already narrowed to the department).
+                    && (request.DepartmentId is null || company.Units.Any(u => u.DepartmentId == request.DepartmentId)
+                        || rows.Any(r => r.CompanyId == company.CompanyId)))
                 .Select(c => request.DepartmentId is { } d
                     ? c with { Departments = c.Departments?.Where(x => x.CompanyKey == d.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList() }
                     : c)
@@ -211,8 +214,8 @@ public sealed class ManagementDashboardAppService(
 
         // "Closed By" is this dashboard's own attribution (the verified closing actor), so the detail, the cards and the drill-downs agree.
         var (startUtc, endUtc) = UaeCalendar.DayRangeUtc(overview.Filters.DateFrom, overview.Filters.DateTo);
-        var row = (await repository.GetCompanyRowsAsync(new ManagementDashboardQuery(startUtc, endUtc, notificationMode?.IsTest == true,
-            new ManagementTicketScope(true, company, request.DepartmentId)), cancellationToken)).Where(r => r.CompanyId == company).ToList();
+        var row = (await repository.GetFiguresAsync(new ManagementDashboardQuery(startUtc, endUtc, notificationMode?.IsTest == true,
+            new ManagementTicketScope(true, company, request.DepartmentId)), cancellationToken)).Rows.Where(r => r.CompanyId == company).ToList();
         return ManagementDashboardResult<DashboardOverviewDto>.Ok(overview with
         {
             Kpis = overview.Kpis with
@@ -265,7 +268,8 @@ public sealed class ManagementDashboardAppService(
                     company, a.Total + r.Total, a.Open + r.Open, a.Closed + r.Closed, a.SlaBreached + r.SlaBreached, a.SlaMet + r.SlaMet,
                     a.SlaBreachEvents + r.SlaBreachEvents, a.ClosedByHuman + r.ClosedByHuman, a.ClosedByAi + r.ClosedByAi,
                     a.RatingSum + r.RatingSum, a.RatingCount + r.RatingCount, a.Reviewed + r.Reviewed, a.NotReviewed + r.NotReviewed,
-                    a.CreatedThenClosed + r.CreatedThenClosed));
+                    a.CreatedThenClosed + r.CreatedThenClosed, null, a.AwaitingClosure + r.AwaitingClosure,
+                    a.CreatedStillOpen + r.CreatedStillOpen, a.CreatedAwaitingClosure + r.CreatedAwaitingClosure));
 
         var companies = structure.Companies.Select(c =>
         {
@@ -281,18 +285,26 @@ public sealed class ManagementDashboardAppService(
             return ToDto(c.Key, c.Name, Merge(c.CompanyId, own)) with { Location = LocationOf(c), Departments = departments };
         }).ToList();
 
+        var unplaced = rows.Where(r => structure.Find(r.CompanyId) is null).ToList();
+        var unplacedDepartments = unplaced.Where(r => r.DepartmentId is not null).Select(r => r.DepartmentId!.Value).Distinct()
+            .Select(id => (Id: id, Name: structure.DepartmentName(id)))
+            .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(d => ToDto(d.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), d.Name, Merge(null, unplaced.Where(r => r.DepartmentId == d.Id))))
+            .ToList();
+
         return new ManagementDashboardDto(
             from, to, generatedAtUtc, reviewsAreTest,
             ToDto(ManagementCompanyKeys.All, "All Companies", Merge(null, rows)),
             companies,
-            ToDto(ManagementCompanyKeys.Unclassified, TicketCompanyRules.UnclassifiedLabel, Merge(null, rows.Where(r => structure.Find(r.CompanyId) is null))));
+            ToDto(ManagementCompanyKeys.Unclassified, TicketCompanyRules.UnclassifiedLabel, Merge(null, unplaced)) with { Departments = unplacedDepartments });
     }
 
     private static ManagementCompanyStatsDto ToDto(string key, string name, ManagementCompanyRow r) => new(
         key, name, r.Total, r.Open, r.Closed, r.SlaBreached,
         SlaCompliance(r.SlaMet, r.SlaBreachEvents),
         r.RatingCount > 0 ? Math.Round(r.RatingSum / r.RatingCount, 1, MidpointRounding.AwayFromZero) : null,
-        r.ClosedByHuman, r.ClosedByAi, r.SlaMet, r.SlaMet + r.SlaBreachEvents, r.Reviewed, r.NotReviewed, r.CreatedThenClosed);
+        r.ClosedByHuman, r.ClosedByAi, r.SlaMet, r.SlaMet + r.SlaBreachEvents, r.Reviewed, r.NotReviewed, r.CreatedThenClosed,
+        AwaitingClosureTickets: r.AwaitingClosure, CreatedStillOpenTickets: r.CreatedStillOpen, CreatedAwaitingClosureTickets: r.CreatedAwaitingClosure);
 
     /// <summary>The Team Performance report's own formula (<see cref="TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService.CompliancePercent"/>): Met / (Met + breach events) x 100, one decimal; null when nothing was evaluated.</summary>
     public static double? SlaCompliance(int met, int breachEvents) =>

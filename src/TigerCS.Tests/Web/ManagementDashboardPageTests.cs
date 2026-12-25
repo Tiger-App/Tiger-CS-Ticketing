@@ -23,19 +23,23 @@ using P = TigerCS.Domain.Modules.IdentityAndAccess.Permissions.Permissions;
 
 namespace TigerCS.Tests.Web;
 
-/// <summary>The Management Dashboard in the real Web host: navigation, page gates (including a permission grant never opening it), the rendered three-card layout and the Excel export.</summary>
+/// <summary>The Management Dashboard in the real Web host: navigation, page gates (including a permission grant never opening it), the rendered KPI row and company table and the Excel export.</summary>
 public sealed class ManagementDashboardPageTests : IDisposable
 {
     private static readonly Guid ViewerId = Guid.NewGuid();
     private static readonly Guid Closer = Guid.NewGuid();
     private static string[] _granted = [];
     private static bool _campaignsForbidden;
+    private static int _summaryReads;
+    private static int _summaryReceived;
     private readonly WebApplicationFactory<TigerCsWeb::Program> _factory;
 
     public ManagementDashboardPageTests()
     {
         _granted = [];
         _campaignsForbidden = false;
+        _summaryReads = 0;
+        _summaryReceived = 30;
         _factory = new WebApplicationFactory<TigerCsWeb::Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
@@ -103,7 +107,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
     }
 
     [Fact]
-    public async Task TheDashboard_ShowsTheOverallSummary_AndThreeGroupCards_WithTheRequiredFigures()
+    public async Task TheDashboard_ShowsOneKpiRow_AndOneCompanyTable_WithTheRequiredFigures()
     {
         var response = await GetAsync("/ManagementDashboard", Roles.CsManager);
         var html = await response.Content.ReadAsStringAsync();
@@ -118,20 +122,22 @@ public sealed class ManagementDashboardPageTests : IDisposable
 
         foreach (var label in new[]
         {
-            "Tickets Received", "Open Tickets", "Tickets Closed", "SLA Breached", "SLA Compliance", "Average Review Score",
-            "Human Agent", "AI Agent", "View Details", "Export Excel", "Current backlog", "Selected period", "name=\"dateFrom\"", "name=\"dateTo\""
+            ">Received<", ">Closed<", ">Open<", "SLA Breached", "SLA Compliance", "Average Review Score", "Awaiting Closure",
+            ">Human<", ">AI<", ">Other<", "Export Excel", "Current backlog", "Selected period", "Last updated", "data-mgmt=\"refresh\"",
+            "name=\"dateFrom\"", "name=\"dateTo\""
         })
         {
             Assert.Contains(label, html, StringComparison.Ordinal);
         }
 
-        // One card per company - Sabeel and Hirmas separately - each listing its departments; the stars render for a company that has reviews.
-        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "class=\"mgmt-co ").Count);
+        // One row per company - Sabeel and Hirmas separately - with its departments present but hidden until asked for; no company cards.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "class=\"mgmt-table\""));
+        Assert.DoesNotContain("mgmt-co ", html, StringComparison.Ordinal);
+        Assert.Contains("id=\"mgmt-show-departments\" />", html, StringComparison.Ordinal);   // unchecked
         Assert.DoesNotContain("data-company=\"Leasing\"", html, StringComparison.Ordinal);
         Assert.Contains("· Dubai", html, StringComparison.Ordinal);
         Assert.Contains("· Sharjah", html, StringComparison.Ordinal);
         Assert.Contains("/ManagementDashboard/Tickets?company=Hirmas&amp;metric=Total&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10&amp;departmentId=3", html, StringComparison.Ordinal);
-        Assert.Contains("dash-stars", html, StringComparison.Ordinal);
         Assert.Contains("data-mgmt=\"unclassified\"", html, StringComparison.Ordinal);
         // The numbers are drill-down links carrying the company, the figure and the UAE range.
         Assert.Contains("/ManagementDashboard/Tickets?company=Sabeel&amp;metric=Open&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10", html, StringComparison.Ordinal);
@@ -145,11 +151,11 @@ public sealed class ManagementDashboardPageTests : IDisposable
         // Companies without reviews / evaluated SLA read N/A; no misleading 0% or 0.0.
         Assert.Contains("N/A", html, StringComparison.Ordinal);
         Assert.DoesNotContain("0.0 / 5", html, StringComparison.Ordinal);
-        // Stars are one horizontal row with the score out of 5.
-        Assert.Contains("class=\"mgmt-rating\"", html, StringComparison.Ordinal);
+        // The overall score is out of 5.
         Assert.Contains("/ 5", html, StringComparison.Ordinal);
-        // Unclassified is an actionable warning with count and share.
-        Assert.Contains("mgmt-unclassified--warn", html, StringComparison.Ordinal);
+        // Unclassified is an actionable alert with count and share, and a row of the table.
+        Assert.Contains("data-company=\"Unclassified\"", html, StringComparison.Ordinal);
+        Assert.Contains("mgmt-alert--warn", html, StringComparison.Ordinal);
         Assert.Contains("Review tickets", html, StringComparison.Ordinal);
         Assert.Contains("of received", html, StringComparison.Ordinal);
         // Selected-period figures are told apart from the backlog, and Closed above Received is explained.
@@ -187,6 +193,49 @@ public sealed class ManagementDashboardPageTests : IDisposable
         var bytes = await response.Content.ReadAsByteArrayAsync();
         Assert.Equal((byte)'P', bytes[0]);   // an .xlsx is a zip
         Assert.Equal((byte)'K', bytes[1]);
+    }
+
+    [Fact]
+    public async Task ExportExcel_FromThePage_WritesTheFiguresThatWereOnScreen_WithoutReadingThemAgain()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Role", Roles.ChairmanCeo);
+        var html = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/ManagementDashboard"));
+        var link = System.Text.RegularExpressions.Regex.Match(html, "id=\"mgmt-export\" href=\"([^\"]+)\"").Groups[1].Value;
+        Assert.Contains("&snapshot=", link, StringComparison.Ordinal);
+        var reads = _summaryReads;
+        _summaryReceived = 999;   // the tickets have moved on since the page was drawn
+
+        var response = await client.GetAsync(link);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(reads, _summaryReads);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
+        using var reader = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        var sheet = reader.ReadToEnd();
+        Assert.Contains("<c r=\"B5\"><v>30</v></c>", sheet, StringComparison.Ordinal);
+        Assert.Contains("Figures as of 2026-09-10 12:00:00 UAE", sheet, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExportExcel_RefusesRatherThanExportOtherFigures_WhenTheSnapshotIsNoLongerHeld()
+    {
+        var response = await GetAsync($"/ManagementDashboard?handler=Export&snapshot={Guid.NewGuid()}", Roles.CsManager);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("press Refresh", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Refresh_KeepsTheRollingPeriod_UnlessTheViewerChoseDates()
+    {
+        var rolling = await HtmlAsync("/ManagementDashboard");
+        Assert.Contains("data-mgmt=\"refresh\" href=\"/ManagementDashboard\"", rolling, StringComparison.Ordinal);
+        Assert.Contains("data-pinned=\"false\"", rolling, StringComparison.Ordinal);
+
+        var pinned = await HtmlAsync("/ManagementDashboard?dateFrom=2026-09-01&dateTo=2026-09-10");
+        Assert.Contains("data-mgmt=\"refresh\" href=\"/ManagementDashboard?dateFrom=2026-09-01&dateTo=2026-09-10\"", pinned, StringComparison.Ordinal);
+        Assert.Contains("data-pinned=\"true\"", pinned, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -252,25 +301,19 @@ public sealed class ManagementDashboardPageTests : IDisposable
     }
 
     [Fact]
-    public async Task TheDashboard_TicketReviewKpis_ReviewedNotReviewedAndAverage_AreLinksOnTheOverallStripAndEveryCompanyCard()
+    public async Task TheDashboard_TicketReviewFigures_AreLinksOnTheKpiRow_AndEachCompanyScoreInTheTable()
     {
         var html = await (await GetAsync("/ManagementDashboard?dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager)).Content.ReadAsStringAsync();
 
-        foreach (var company in new[] { "All", "TigerProperties", "Tasleeh", "Sabeel", "Hirmas" })
+        foreach (var (stat, metric) in new[] { ("reviewed", "Reviewed"), ("not-reviewed", "NotReviewed") })
         {
-            foreach (var metric in new[] { "Reviewed", "NotReviewed" })
-            {
-                Assert.Contains($"data-stat=\"{(metric == "Reviewed" ? "reviewed" : "not-reviewed")}\" href=\"/ManagementDashboard/Tickets?company={company}&amp;metric={metric}&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10\"", html, StringComparison.Ordinal);
-            }
+            Assert.Contains($"data-stat=\"{stat}\" href=\"/ManagementDashboard/Tickets?company=All&amp;metric={metric}&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10\"", html, StringComparison.Ordinal);
         }
 
         // The average is a link only where a score exists (Leasing and the overall); a group with no review shows N/A, with nothing to open.
         Assert.Contains("data-stat=\"review-score\" href=\"/ManagementDashboard/Tickets?company=Sabeel&amp;metric=ReviewScore", html, StringComparison.Ordinal);
         Assert.Contains("data-stat=\"review-score\" href=\"/ManagementDashboard/Tickets?company=All&amp;metric=ReviewScore", html, StringComparison.Ordinal);
         Assert.DoesNotContain("company=Tasleeh&amp;metric=ReviewScore", html, StringComparison.Ordinal);
-        // Only a clickable KPI card carries the hover / pointer treatment.
-        Assert.Contains("kpi-card--link", html, StringComparison.Ordinal);
-        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(html, "kpi-card--link").Count);   // Received, Closed, Average (a score exists), Open, SLA Breached - not the SLA Compliance figure
     }
 
     [Theory]
@@ -382,7 +425,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
                 new(c, total, total - 1, 1, 1, 3, 1, 1, 0, ratingSum, ratingCount, DepartmentId: department);
             return ManagementDashboardAppService.Assemble(
                 Structure,
-                [Row(1, 30, 0, 0, 5), Row(2, 20, 0, 0, 2), Row(3, 15, 9, 2, 3), Row(4, 6, 0, 0, 3), Row(null, 4, 0, 0, 0)],
+                [Row(1, _summaryReceived, 0, 0, 5), Row(2, 20, 0, 0, 2), Row(3, 15, 9, 2, 3), Row(4, 6, 0, 0, 3), Row(null, 4, 0, 0, 0)],
                 new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 10), new DateTime(2026, 9, 10, 8, 0, 0, DateTimeKind.Utc), reviewsAreTest: false)
                 with
                 {
@@ -429,6 +472,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
 
             if (path == "api/management-dashboard")
             {
+                _summaryReads++;
                 return Task.FromResult(Ok(Summary()));
             }
 

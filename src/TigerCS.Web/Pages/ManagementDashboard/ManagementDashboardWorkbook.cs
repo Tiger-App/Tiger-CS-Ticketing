@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using TigerCS.Application.Modules.ManagementDashboard;
+using TigerCS.Domain.Common;
 
 namespace TigerCS.Web.Pages.ManagementDashboard;
 
@@ -21,10 +22,12 @@ public static class ManagementDashboardWorkbook
     public static readonly IReadOnlyList<string> Headers =
     [
         "Company", "Total Tickets", "Open Tickets", "Closed Tickets", "SLA Breached Tickets", "SLA Compliance %",
-        "Average Review Score", "Closed by Human Agent", "Closed by AI Agent", "Received Now Closed", "Closure Rate %"
+        "Average Review Score", "Closed by Human Agent", "Closed by AI Agent", "Received Now Closed", "Closure Rate %",
+        "Closed by Other / System", "Received Still Open", "Received Awaiting Closure", "Awaiting Closure (current)",
+        "Reviewed Tickets", "Not Reviewed Tickets", "SLA Met", "SLA Evaluated"
     ];
 
-    private static readonly double[] Widths = [26, 14, 14, 14, 20, 18, 20, 22, 20, 20, 16];
+    private static readonly double[] Widths = [26, 14, 14, 14, 20, 18, 20, 22, 20, 20, 16, 24, 20, 26, 26, 20, 22, 12, 16];
 
     public static string FileName(ManagementDashboardDto data) =>
         $"management-dashboard_{data.DateFrom:yyyy-MM-dd}_{data.DateTo:yyyy-MM-dd}.xlsx";
@@ -72,9 +75,10 @@ public static class ManagementDashboardWorkbook
             xml.Append(CultureInfo.InvariantCulture, $"<col min=\"{i + 1}\" max=\"{i + 1}\" width=\"{Widths[i]}\" customWidth=\"1\"/>");
         xml.Append("</cols><sheetData>");
         xml.Append("<row r=\"1\">").Append(Text("A1", "Management Dashboard", 6)).Append("</row>");
-        xml.Append("<row r=\"2\">").Append(Text("A2", $"Period (UAE): {data.DateFrom:yyyy-MM-dd} to {data.DateTo:yyyy-MM-dd}")).Append("</row>");
+        xml.Append("<row r=\"2\">").Append(Text("A2", $"Period (UAE): {data.DateFrom:yyyy-MM-dd} to {data.DateTo:yyyy-MM-dd} · Figures as of {UaeCalendar.ToUae(data.GeneratedAtUtc):yyyy-MM-dd HH:mm:ss} UAE")).Append("</row>");
         xml.Append("<row r=\"3\">").Append(Text("A3",
-            $"Company: {filters.Company ?? "All"} · Department: {filters.Department ?? "All"} · Emirate (campaigns only): {filters.Emirate ?? "All"}")).Append("</row>");
+            $"Company: {filters.Company ?? "All"} · Department: {filters.Department ?? "All"} · Emirate (campaigns only): {filters.Emirate ?? "All"}"
+            + (data.UnclassifiedNeedingCompany > 0 ? $" · Unclassified needing Hirmas or Sabeel: {data.UnclassifiedNeedingCompany}" : string.Empty))).Append("</row>");
         xml.Append("<row r=\"4\">");
         for (var i = 0; i < Headers.Count; i++) xml.Append(Text($"{(char)('A' + i)}4", Headers[i], 1));
         xml.Append("</row>");
@@ -88,7 +92,11 @@ public static class ManagementDashboardWorkbook
                .Append(Int($"B{r}", row.TotalTickets, overall)).Append(Int($"C{r}", row.OpenTickets, overall)).Append(Int($"D{r}", row.ClosedTickets, overall))
                .Append(Int($"E{r}", row.SlaBreachedTickets, overall)).Append(Decimal($"F{r}", row.SlaCompliancePercent, overall))
                .Append(Decimal($"G{r}", row.AverageReviewScore, overall)).Append(Int($"H{r}", row.ClosedByHumanAgent, overall)).Append(Int($"I{r}", row.ClosedByAiAgent, overall))
-               .Append(Int($"J{r}", row.CreatedThenClosedTickets, overall)).Append(Decimal($"K{r}", row.ClosureRatePercent, overall));
+               .Append(Int($"J{r}", row.CreatedThenClosedTickets, overall)).Append(Decimal($"K{r}", row.ClosureRatePercent, overall))
+               .Append(Int($"L{r}", row.ClosedByOther, overall)).Append(Int($"M{r}", row.CreatedStillOpenTickets, overall))
+               .Append(Int($"N{r}", row.CreatedAwaitingClosureTickets, overall)).Append(Int($"O{r}", row.AwaitingClosureTickets, overall))
+               .Append(Int($"P{r}", row.ReviewedTickets, overall)).Append(Int($"Q{r}", row.NotReviewedTickets, overall))
+               .Append(Int($"R{r}", row.SlaMet, overall)).Append(Int($"S{r}", row.SlaEvaluated, overall));
             xml.Append("</row>");
             r++;
         }
@@ -101,11 +109,15 @@ public static class ManagementDashboardWorkbook
     {
         yield return ("Departments", Table(
             ["Company", "Department", "Total Tickets", "Open Tickets", "Closed Tickets", "SLA Breached Tickets", "SLA Compliance %",
-                "Average Review Score", "Closed by Human Agent", "Closed by AI Agent", "Received Now Closed", "Closure Rate %"],
-            data.Companies.SelectMany(c => (c.Departments ?? []).Select(d => new object?[]
+                "Average Review Score", "Closed by Human Agent", "Closed by AI Agent", "Received Now Closed", "Closure Rate %",
+                "Closed by Other / System", "Received Still Open", "Received Awaiting Closure", "Awaiting Closure (current)",
+                "Reviewed Tickets", "Not Reviewed Tickets", "SLA Met", "SLA Evaluated"],
+            data.Companies.Append(data.Unclassified).SelectMany(c => (c.Departments ?? []).Select(d => new object?[]
             {
                 c.CompanyName, d.CompanyName, d.TotalTickets, d.OpenTickets, d.ClosedTickets, d.SlaBreachedTickets, d.SlaCompliancePercent,
-                d.AverageReviewScore, d.ClosedByHumanAgent, d.ClosedByAiAgent, d.CreatedThenClosedTickets, d.ClosureRatePercent
+                d.AverageReviewScore, d.ClosedByHumanAgent, d.ClosedByAiAgent, d.CreatedThenClosedTickets, d.ClosureRatePercent,
+                d.ClosedByOther, d.CreatedStillOpenTickets, d.CreatedAwaitingClosureTickets, d.AwaitingClosureTickets,
+                d.ReviewedTickets, d.NotReviewedTickets, d.SlaMet, d.SlaEvaluated
             }))));
         yield return ("Tickets by Source", Table(["Source", "Tickets received"],
             (data.Sources ?? []).Select(x => new object?[] { x.Name, x.Tickets })));

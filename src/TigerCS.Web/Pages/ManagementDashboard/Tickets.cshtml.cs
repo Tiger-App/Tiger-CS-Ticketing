@@ -94,6 +94,8 @@ public sealed class TicketsModel(ManagementDashboardApiClient client) : PageMode
         "NotReviewed" => "Not Reviewed Tickets",
         "ReviewScore" => "Average Review Score",
         "CreatedThenClosed" => "Created in Period and Closed",
+        "ClosedByOther" => "Closed by Other / System",
+        "AwaitingClosure" => "Resolved, Awaiting Closure",
         _ => "Total Tickets"
     };
 
