@@ -77,7 +77,9 @@ public sealed class CampaignTrackingWebTests
         foreach (var text in new[] { "Status: Forced off", "Success rate", "99.70%", "Delivery failed", "Sent does not mean delivered", "All campaigns" })
             Assert.Contains(text, opened);
         // The list itself carries none of the details-only figures.
-        foreach (var text in new[] { "99.70%", "Forced off", "Success rate", "Pending", "<progress", "<svg class=\"ct-" })
+        // The summary cards show each channel's rate, bar and Unknown / Pending counts; the technical figures stay in the details.
+        Assert.Contains("class=\"ct-bar\"", html);
+        foreach (var text in new[] { "Forced off", "<progress" })
             Assert.DoesNotContain(text, html);
         var records = Regex.Match(html, "href=\"(/CampaignTracking/Details\\?campaignId=1&outcome=success[^\"]*)\"").Groups[1].Value;
         var details = WebUtility.HtmlDecode(await client.GetStringAsync(records));
@@ -153,6 +155,19 @@ public sealed class CampaignTrackingWebTests
         var opened = await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30&show=3");
         Assert.Contains("<td class=\"cell-num\">Not determined</td>", opened);
         Assert.DoesNotContain("<td class=\"cell-num\">0</td><td class=\"cell-num\">0</td>", opened);
+    }
+
+    [Fact]
+    public async Task ASummaryCardNumber_OpensTheCampaignRecordsBehindIt()
+    {
+        using var factory = CollectionsWebHost.Factory(new ListApi());
+        var client = factory.CreateClient();
+
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync("/CampaignTracking?from=2026-11-01&to=2026-11-30"));
+
+        // ListApi's one Voice campaign with unknown calls is the one the card's number must open.
+        Assert.Matches("<dt>Unknown</dt>\\s*<dd class=\"\">\\s*<a href=\"/CampaignTracking/Details\\?campaignId=3&outcome=unknown", html);
+        Assert.DoesNotContain("outcome=pending", html);
     }
 
     [Theory]

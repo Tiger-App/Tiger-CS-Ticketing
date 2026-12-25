@@ -22,6 +22,9 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
     /// <summary>The rows listed, latest sending date first. The Excel export keeps every row of the report.</summary>
     public IReadOnlyList<CampaignRowDto> Visible { get; private set; } = [];
 
+    /// <summary>The summary-card number that was opened when it spans several campaigns: the campaigns that make it up, each with its records.</summary>
+    public (string Channel, string Label, IReadOnlyList<(CampaignRowDto Row, long Count)> Parts)? Card { get; private set; }
+
     /// <summary>Campaigns left out of the list because Genesys reports no attempt for them in the period.</summary>
     public int Hidden { get; private set; }
 
@@ -41,6 +44,17 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
         Visible = rows.Where(r => ShowInactive || campaignId is not null || r.Outcome.Total.Value != 0)
             .OrderByDescending(r => r.LastSentUtc ?? DateTime.MinValue).ThenBy(r => r.CampaignName, StringComparer.OrdinalIgnoreCase).ToList();
         Hidden = rows.Count - Visible.Count;
+        string figure = Request.Query["figure"].ToString(), card = Request.Query["card"].ToString();
+        if (Selected is null && CardFigures.FirstOrDefault(f => f.Filter == figure) is { Label: { } label })
+        {
+            var parts = Parts(card, figure);
+            if (parts.Count > 0)
+            {
+                Card = (card, label, parts);
+                Visible = Visible.Where(r => parts.Any(p => p.Row.CampaignId == r.CampaignId)).ToList();
+                Hidden = 0;
+            }
+        }
         var roleAllows = CampaignTrackingPolicy.HasRole(CurrentUser.FromPrincipal(User), CampaignTrackingPolicy.ManageRoles);
         CanManage = (await viewerAccess.GetAsync(cancellationToken))
             .CanReach(Domain.Modules.IdentityAndAccess.Permissions.Permissions.CampaignTrackingManage, roleAllows);
@@ -95,11 +109,33 @@ public sealed class IndexModel(CampaignTrackingApiClient client, ViewerAccessSer
         return $"/CampaignTracking?{query}";
     }
 
-    /// <summary>A summary card's figure opens the campaigns of that channel, which make it up.</summary>
-    public string ChannelHref(string channel)
+    private static readonly (string Filter, string Label)[] CardFigures =
+        [("all", "Total"), ("success", "Success"), ("failed", "Failed"), ("unknown", "Unknown"), ("pending", "Pending")];
+
+    private List<(CampaignRowDto Row, long Count)> Parts(string channel, string filter) =>
+        (Report?.Rows ?? []).Where(r => r.Channel == channel)
+            .Select(r => (Row: r, Count: filter switch
+            {
+                "all" => r.Outcome.Total.Value ?? 0,
+                "success" => r.Outcome.Success.Value ?? 0,
+                "failed" => r.Outcome.Failed.Value ?? 0,
+                "unknown" => r.Outcome.Total.Value is null ? 0 : r.Outcome.Unknown,
+                _ => r.Outcome.Total.Value is null ? 0 : r.Outcome.Pending
+            }))
+            .Where(p => p.Count > 0).OrderByDescending(p => p.Count).ToList();
+
+    /// <summary>
+    /// A summary-card number opens what it counts: the records themselves when one campaign holds it all, otherwise the campaigns that
+    /// make it up. Null for zero or an unknown figure.
+    /// </summary>
+    public string? CardHref(string channel, string filter)
     {
+        var parts = Parts(channel, filter);
+        if (parts.Count == 0) return null;
+        if (parts.Count == 1) return RecordsHref(parts[0].Row.CampaignId, filter);
         var query = FilterQuery();
-        query["channel"] = channel;
+        query["card"] = channel;
+        query["figure"] = filter;
         return $"/CampaignTracking?{query}";
     }
 
