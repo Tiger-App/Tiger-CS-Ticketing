@@ -80,6 +80,65 @@ public sealed class EmployeeReviewWebTests : IDisposable
 
     private static string Dec(string html) => WebUtility.HtmlDecode(html);
 
+    // ---------------------------------------------------------------- Rating Activation (self-service)
+
+    [Fact]
+    public async Task ProfileMenu_OffersRatingActivation_OnlyToCustomerService()
+    {
+        var agent = await (await Client(Roles.CsAgent).GetAsync("/Account/ChangePassword")).Content.ReadAsStringAsync();
+        var manager = await (await Client(Roles.CsManager).GetAsync("/Account/ChangePassword")).Content.ReadAsStringAsync();
+
+        Assert.Contains("href=\"/Account/RatingActivation\">Rating Activation</a>", agent);
+        Assert.DoesNotContain("/Account/RatingActivation", manager);
+    }
+
+    [Fact]
+    public async Task RatingActivation_Generating_ShowsTheCodeOnceWithACopyButton_Uncached_AndSendsNoEmployeeId()
+    {
+        var api = new FakeApi(Roles.CsAgent);
+        var client = Client(Roles.CsAgent, api);
+        var page = await client.GetAsync("/Account/RatingActivation");
+        var before = Dec(await page.Content.ReadAsStringAsync());
+        Assert.Contains("Viewer desk", before);
+        Assert.Contains("js/site.js", before);   // the shared layout: without it there is no header, style or Copy script
+        Assert.Contains("name=\"confirmReplace\"", before);
+        Assert.DoesNotContain(GoodCode, before);
+
+        var token = Regex.Match(before, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
+        client.DefaultRequestHeaders.Add("Cookie", page.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]));
+        var response = await client.PostAsync("/Account/RatingActivation", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token,
+            ["confirmReplace"] = "true"
+        }));
+        var html = Dec(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("no-store", response.Headers.CacheControl?.ToString());
+        Assert.Contains($"value=\"{GoodCode}\"", html);
+        Assert.Contains("data-copy=\"issued-code\"", html);
+        Assert.DoesNotContain("employeeId", Assert.Single(api.GenerateRequests), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task RatingActivation_WithNoAssignedDevice_ShowsTheMessage_AndNoForm()
+    {
+        var html = Dec(await (await Client(Roles.CsSupervisor).GetAsync("/Account/RatingActivation")).Content.ReadAsStringAsync());
+
+        Assert.Contains("No rating device assigned. Please contact your administrator.", html);
+        Assert.DoesNotContain("Generate new code", html);
+        Assert.DoesNotContain("confirmReplace", html);
+    }
+
+    [Fact]
+    public async Task RatingActivation_OutsideCustomerService_OffersNoForm()
+    {
+        var html = Dec(await (await Client(Roles.CsManager).GetAsync("/Account/RatingActivation")).Content.ReadAsStringAsync());
+
+        Assert.Contains("for Customer Service department employees", html);
+        Assert.DoesNotContain("Generate new code", html);
+    }
+
     // ---------------------------------------------------------------- the tablet page
 
     [Fact]
@@ -379,7 +438,7 @@ public sealed class EmployeeReviewWebTests : IDisposable
 
         Assert.Contains("data-reactivate", html);
         Assert.Contains("Re-activate", html);
-        Assert.Contains("switches it off immediately", html);
+        Assert.Contains("keeps working until the new code is entered", html);
         Assert.Matches("<input[^>]*type=\"checkbox\"[^>]*name=\"confirmReplace\"[^>]*required|<input[^>]*name=\"confirmReplace\"[^>]*type=\"checkbox\"[^>]*required", html);
         Assert.DoesNotContain(">New activation code<", html);   // no one-click replacement for a tablet that is working
     }
@@ -511,6 +570,8 @@ public sealed class EmployeeReviewWebTests : IDisposable
 
         public List<string> ActivationCodes { get; } = [];
 
+        public List<string> GenerateRequests { get; } = [];
+
         private static readonly EmployeeReviewFiltersDto Filters = new(
             new DateOnly(2026, 8, 12), new DateOnly(2026, 9, 10), null, null, null,
             [new ReviewEmployeeOptionDto(AmalId, "Amal Agent")], [new ReviewOptionDto(1, "Customer Service")]);
@@ -569,7 +630,23 @@ public sealed class EmployeeReviewWebTests : IDisposable
 
             if (path == "/api/users/me")
             {
-                return Json(new CurrentUserResponseDto(ViewerId, "Test Viewer", [role], [new DepartmentMembershipDto(1, "Customer Service", true)], false));
+                return Json(new CurrentUserResponseDto(ViewerId, "Test Viewer", [role], [new DepartmentMembershipDto(1, "Customer Service", true)], false,
+                    CanActivateOwnReviewTablet: role == Roles.CsAgent));
+            }
+
+            if (path == "/api/employee-reviews/my-tablet")
+            {
+                return role == Roles.CsSupervisor
+                    ? Json(new MyReviewTabletsDto([]))
+                    : role == Roles.CsAgent
+                    ? Json(new MyReviewTabletsDto([new MyReviewTabletDto(Guid.NewGuid(), "Viewer desk", true, false, false, null, null)]))
+                    : new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
+
+            if (path == "/api/employee-reviews/my-tablet/activation-code")
+            {
+                GenerateRequests.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+                return Json(new MyActivationCodeDto(Guid.NewGuid(), "Viewer desk", GoodCode, new DateTime(2026, 9, 11, 12, 0, 0, DateTimeKind.Utc)));
             }
 
             if (path == "/api/employee-reviews")

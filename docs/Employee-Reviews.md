@@ -12,11 +12,50 @@ review (`TicketReviews`): nothing here touches tickets, SLA, closing or the exis
 | Tablet management | Administration → **Review Tablets** (`/Admin/EmployeeReviewDevices`) | System Administrator |
 | Reviews dashboard | **Employee Reviews** (`/EmployeeReviews`, drill-down `/EmployeeReviews/Employee/{id}`) | `EmployeeReviews.View` |
 
+## Employee self-service (Rating Activation)
+
+Profile menu → **Rating Activation** (`/Account/RatingActivation`). Only for active members of the an active **Customer Service department** of any
+company: `CS` (Tiger Properties), `LCS` (Sabeel and Hirmas leasing), `HCS` (Hirmas), `SCS` (Sabeel). A CS role without that membership is not enough. The employee can generate,
+copy and regenerate the code for a tablet **an administrator has already registered and assigned to them**. With none assigned the page shows
+“No rating device assigned. Please contact your administrator.” Employees cannot register or reassign tablets.
+
+* Same code and rules as the administrator's: 8 characters, 24 hours, one use, only the salted hash stored, shown once.
+* A new code for an activated tablet needs a confirmation; the tablet keeps working until the code is entered.
+* A tablet an administrator deactivated or revoked cannot be brought back here.
+* At most 10 codes per employee per hour. Audited as `SelfServiceIssueReviewDeviceActivationCode` / `SelfServiceReactivateReviewDevice`.
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /api/employee-reviews/my-tablet` | signed in, CS department | the caller's assigned tablets (never a code) |
+| `POST /api/employee-reviews/my-tablet/activation-code` | signed in, CS department | `{ deviceId?, confirmReplaceActiveCredential }` → the code, once |
+
+**Self-rating risk.** An employee holding their own code can activate any browser as their tablet and rate themselves. The server cannot tell a
+customer from the employee. What limits it: only assigned tablets, the audit trail, the rate limit, and the administrator's **Revoke**, which the
+employee cannot undo. Review the audit for re-activations, and “Last activity” on the Review Tablets page.
+
+#### Which departments are Customer Service
+
+| Code | Department | Company |
+|---|---|---|
+| `CS` | Customer Service | Tiger Properties |
+| `LCS` | Leasing Customer Services | Sabeel and Hirmas |
+| `HCS` | Hirmas Customer Services | Hirmas |
+| `SCS` | Sabeel Customer Services | Sabeel |
+
+Tasleeh has none (Facilities Management). Call Center (`CC`) is not counted. The list is `CustomerServiceDepartments.Codes`.
+
+#### Self-rating safeguards
+
+In place: only an administrator creates and assigns tablets; each tablet has one credential, so activating a second device stops the real one
+(visible as a tablet that no longer collects); code generation is audited as `SelfService…` with the employee; 10 codes per hour; an administrator
+can revoke. Not prevented: an employee rating themselves on a device they activated. Possible further measures, none implemented: managed tablets
+in kiosk mode with the device kept at the desk; a monthly check of `SelfService…` audit entries against rating spikes; requiring a supervisor to
+approve replacing an activated tablet's credential.
+
 ## Register and activate a tablet
 
-1. Administration → Review Tablets → **Register a tablet**: a name (e.g. “Reception desk 1”) and an existing, active Customer Service employee
-   (a member of the *Customer Service* department, or holder of the *CS Agent* / *CS Supervisor* role — read from the existing `Employees` tables;
-   nothing is hard-coded and no employee is created).
+1. Administration → Review Tablets → **Register a tablet**: a name (e.g. “Reception desk 1”) and any existing, active employee, in any
+   department (read from the existing `Employees` tables; no employee is created).
 2. The page shows an **8-character activation code and an activation link once**. The code is valid for **24 hours** and **one use**. A lost or
    expired code cannot be recovered — use **New activation code** (the table shows “Awaiting activation” / “Activation code expired”).
 3. On the tablet open the activation link (the code travels in the `#fragment`, which no server or log sees) or open `/EmployeeReviews/Activate` and
@@ -27,13 +66,13 @@ Other actions per tablet: **Edit** (rename, assign another employee), **Deactiva
 credential: never activated, code expired, revoked), **Re-activate…** (for a tablet that is already activated and collecting reviews), **Revoke**
 (removes the credential and any pending code and switches the tablet off). Every change is audited (no codes or tokens in the audit).
 
-**Re-activating a working tablet is never silent.** Issuing a new code for a tablet that already has a credential switches that credential off
-immediately — the tablet collects nothing until the new code is entered on it — so the page offers it only as **Re-activate…**, behind a warning and a
-required confirmation tick, and the Api refuses (`409`) unless the request carries `confirmReplaceActiveCredential: true`; the domain refuses too.
-A refused request changes nothing and writes no audit row; a confirmed one is audited as `AdminReactivateReviewDevice`. Issuing a code for a tablet
-with no credential switches nothing off, so it needs no confirmation.
+**Re-activating a working tablet does not interrupt it.** Issuing a new code for an activated tablet leaves its credential working; the credential is
+replaced only when the new code is entered (the audit then reads “previous credential replaced”). Because the device that enters the code takes
+over, the page offers it as **Re-activate…** with a confirmation tick, and the Api refuses (`409`) without `confirmReplaceActiveCredential: true`.
+To cut off a lost tablet at once use **Revoke**; **Deactivate** also cancels a waiting replacement code.
 
-Reassigning a tablet only changes who **future** reviews go to: each review stores the employee it was given for.
+Reassigning a tablet only changes who **future** reviews go to: each review stores the employee it was given for. It also drops any pending
+activation code, so the previous employee cannot use a code they generated; issue a new one.
 
 ## Activation code and device credential
 

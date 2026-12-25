@@ -115,6 +115,8 @@ public class ProtectedEndpointInventoryTests : IClassFixture<TigerCsApiFactory>
         ["POST /api/admin/employee-review-devices/{deviceId:guid}/activation"] = nameof(EmployeeReviews.EmployeeReviewEndpointTests.SystemAdministrator_IsAuthorizedOnEveryEmployeeReviewEndpoint),
         ["POST /api/admin/employee-review-devices/{deviceId:guid}/credential"] = nameof(EmployeeReviews.EmployeeReviewEndpointTests.SystemAdministrator_IsAuthorizedOnEveryEmployeeReviewEndpoint),
         ["DELETE /api/admin/employee-review-devices/{deviceId:guid}/credential"] = nameof(EmployeeReviews.EmployeeReviewEndpointTests.SystemAdministrator_IsAuthorizedOnEveryEmployeeReviewEndpoint),
+        ["GET /api/employee-reviews/my-tablet"] = nameof(EmployeeReviews.EmployeeReviewEndpointTests.SelfService_IsRefused_OutsideTheCustomerServiceDepartment_EvenWithAnAssignedTablet),
+        ["POST /api/employee-reviews/my-tablet/activation-code"] = nameof(EmployeeReviews.EmployeeReviewEndpointTests.SelfService_IsRefused_OutsideTheCustomerServiceDepartment_EvenWithAnAssignedTablet),
         ["GET /api/employee-reviews"] = nameof(EmployeeReviews.EmployeeReviewEndpointTests.SystemAdministrator_IsAuthorizedOnEveryEmployeeReviewEndpoint),
         ["GET /api/employee-reviews/employees/{employeeId:guid}"] = nameof(EmployeeReviews.EmployeeReviewEndpointTests.SystemAdministrator_IsAuthorizedOnEveryEmployeeReviewEndpoint),
         ["GET /api/collections/customer-lookup/payment-summary"] = nameof(Collections.Edsm.EdsmPaymentSummaryApiTests.LookupFinancialsAndHistory_AreAuthorizedWithoutAnyTicket_ThroughTheRealHost),

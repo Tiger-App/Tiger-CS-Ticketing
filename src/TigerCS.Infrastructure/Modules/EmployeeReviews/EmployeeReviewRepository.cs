@@ -3,16 +3,13 @@ using Microsoft.EntityFrameworkCore;
 using TigerCS.Application.Authorization;
 using TigerCS.Application.Modules.EmployeeReviews.Abstractions;
 using TigerCS.Domain.Modules.EmployeeReviews;
-using TigerCS.Domain.Modules.IdentityAndAccess;
+using TigerCS.Domain.Modules.Ticketing;
 using TigerCS.Infrastructure.Persistence;
 
 namespace TigerCS.Infrastructure.Modules.EmployeeReviews;
 
 public sealed class EmployeeReviewRepository(TigerCsDbContext dbContext, IServiceIdentityRegistry serviceIdentities) : IEmployeeReviewRepository
 {
-    /// <summary>The Customer Service department's code, as seeded by the production reference data.</summary>
-    public const string CustomerServiceDepartmentCode = "CS";
-
     public async Task AddDeviceAsync(EmployeeReviewDevice device, CancellationToken cancellationToken = default) =>
         await dbContext.EmployeeReviewDevices.AddAsync(device, cancellationToken);
 
@@ -112,22 +109,31 @@ public sealed class EmployeeReviewRepository(TigerCsDbContext dbContext, IServic
 
     public async Task<IReadOnlyList<ReviewEmployeeInfo>> ListEligibleEmployeesAsync(CancellationToken cancellationToken = default)
     {
-        string[] csRoles = [Roles.CsAgent, Roles.CsSupervisor];
         var serviceIds = serviceIdentities.ServiceIdentityIds.ToList();
-
         var ids = await dbContext.Employees.AsNoTracking()
             .Where(e => e.DeactivatedAtUtc == null && !serviceIds.Contains(e.EmployeeId))
-            .Where(e =>
-                dbContext.UserDepartmentAssignments.Any(a => a.EmployeeId == e.EmployeeId && a.Department.Code == CustomerServiceDepartmentCode)
-                || (from ur in dbContext.UserRoles
-                    join r in dbContext.Roles on ur.RoleId equals r.Id
-                    where ur.UserId == e.EmployeeId && csRoles.Contains(r.Name!)
-                    select ur.UserId).Any())
             .Select(e => e.EmployeeId)
             .ToListAsync(cancellationToken);
 
         return await GetEmployeeInfosAsync(ids, cancellationToken);
     }
+
+    public async Task<bool> IsCustomerServiceEmployeeAsync(Guid employeeId, CancellationToken cancellationToken = default)
+    {
+        if (serviceIdentities.IsServiceIdentity(employeeId))
+        {
+            return false;
+        }
+
+        var codes = CustomerServiceDepartments.Codes.ToList();
+        return await dbContext.Employees.AsNoTracking()
+            .Where(e => e.EmployeeId == employeeId && e.DeactivatedAtUtc == null)
+            .AnyAsync(e => dbContext.UserDepartmentAssignments.Any(
+                a => a.EmployeeId == e.EmployeeId && a.Department.IsActive && codes.Contains(a.Department.Code)), cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<EmployeeReviewDevice>> ListDevicesForEmployeeAsync(Guid employeeId, CancellationToken cancellationToken = default) =>
+        await dbContext.EmployeeReviewDevices.Where(d => d.EmployeeId == employeeId).OrderBy(d => d.CreatedAtUtc).ToListAsync(cancellationToken);
 
     public async Task<ReviewEmployeeInfo?> GetEmployeeInfoAsync(Guid employeeId, CancellationToken cancellationToken = default) =>
         (await GetEmployeeInfosAsync([employeeId], cancellationToken)).FirstOrDefault();
@@ -160,6 +166,20 @@ public sealed class EmployeeReviewRepository(TigerCsDbContext dbContext, IServic
     }
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) => dbContext.SaveChangesAsync(cancellationToken);
+
+    public async Task<bool> TrySaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex is DbUpdateException dbEx && IsDuplicate(dbEx))
+        {
+            dbContext.ChangeTracker.Clear();
+            return false;
+        }
+    }
 
     public Task<bool> SubmissionExistsAsync(Guid submissionId, CancellationToken cancellationToken = default) =>
         dbContext.EmployeeReviews.AsNoTracking().AnyAsync(r => r.SubmissionId == submissionId, cancellationToken);

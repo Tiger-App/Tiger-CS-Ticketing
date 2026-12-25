@@ -6,7 +6,7 @@ using TigerCS.Web.Services.Api;
 namespace TigerCS.Web.Pages.Admin;
 
 /// <summary>
-/// Administration → Review Tablets: register a tablet for an existing Customer Service employee, change who it is assigned to, switch it
+/// Administration → Review Tablets: register a tablet for any existing active employee, change who it is assigned to, switch it
 /// on or off, issue a new activation code or revoke its credential. An 8-character activation code (valid 24 hours, one use) is shown exactly
 /// once, in the response to the post that created it (never redirected, stored in TempData or logged); the Api keeps only a salted hash. The
 /// tablet's own long device token is created when the tablet redeems the code and is never shown here. Reassigning affects future reviews only.
@@ -66,7 +66,7 @@ public sealed class EmployeeReviewDevicesModel(EmployeeReviewsApiClient api) : A
         if (result.IsSuccess)
         {
             Issued = result.Value;
-            StatusMessage = $"A new activation code was issued for '{result.Value!.Device.DeviceName}'. The tablet's previous credential no longer works. Copy the new code now — it is shown only once and expires in 24 hours.";
+            StatusMessage = $"A new activation code was issued for '{result.Value!.Device.DeviceName}'. An activated tablet keeps working until the code is entered. Copy the new code now — it is shown only once and expires in 24 hours.";
             return await ShowAsync(cancellationToken);
         }
 
