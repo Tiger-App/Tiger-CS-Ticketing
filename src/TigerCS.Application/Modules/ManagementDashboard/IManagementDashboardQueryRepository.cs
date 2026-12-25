@@ -21,7 +21,13 @@ public sealed record ManagementCompanyRow(
     int Reviewed = 0,
     int NotReviewed = 0,
     int CreatedThenClosed = 0,
-    int? DepartmentId = null);
+    int? DepartmentId = null,
+    int AwaitingClosure = 0,
+    int CreatedStillOpen = 0,
+    int CreatedAwaitingClosure = 0);
+
+/// <summary>The company rows and the breakdowns, all counted over one read of the tickets, so they cannot disagree with each other.</summary>
+public sealed record ManagementFigures(IReadOnlyList<ManagementCompanyRow> Rows, ManagementInsights Insights);
 
 /// <summary>The window and mode of a Management Dashboard read. <see cref="RangeEndUtc"/> is exclusive; both are UTC instants of UAE calendar-day boundaries.</summary>
 public sealed record ManagementDashboardQuery(
@@ -74,7 +80,7 @@ public sealed record ManagementTicketsPage(IReadOnlyList<ManagementTicketRow> Ro
 /// </summary>
 public interface IManagementDashboardQueryRepository
 {
-    Task<IReadOnlyList<ManagementCompanyRow>> GetCompanyRowsAsync(ManagementDashboardQuery query, CancellationToken cancellationToken = default);
+    Task<ManagementFigures> GetFiguresAsync(ManagementDashboardQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>The configured companies and their departments.</summary>
     Task<ManagementStructure> GetStructureAsync(CancellationToken cancellationToken = default);
@@ -88,8 +94,6 @@ public interface IManagementDashboardQueryRepository
     /// <param name="departmentId">When given, tickets of other departments are left out of the result.</param>
     Task<IReadOnlyDictionary<long, ManagementPlacement>> GetPlacementsAsync(
         IReadOnlyCollection<long> ticketIds, CancellationToken cancellationToken = default, int? departmentId = null);
-
-    Task<ManagementInsights> GetInsightsAsync(ManagementDashboardQuery query, CancellationToken cancellationToken = default);
 
     Task<ManagementTicketsPage> GetTicketsAsync(ManagementTicketsQuery query, CancellationToken cancellationToken = default);
 }

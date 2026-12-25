@@ -59,7 +59,13 @@ public enum ManagementMetric
     ReviewScore,
 
     /// <summary>Tickets created in the date range that are Closed now - the numerator of the Closure Rate.</summary>
-    CreatedThenClosed
+    CreatedThenClosed,
+
+    /// <summary>Closed in the range by neither a person nor the AI Agent (automation, or no verifiable closer).</summary>
+    ClosedByOther,
+
+    /// <summary>Tickets Resolved and not yet Closed, any age: neither in the Open backlog nor Closed.</summary>
+    AwaitingClosure
 }
 
 /// <param name="DateFrom">First UAE calendar day (inclusive). Defaults to the last 30 UAE days with <paramref name="DateTo"/>.</param>
@@ -86,8 +92,14 @@ public sealed record ManagementCompanyStatsDto(
     int NotReviewedTickets = 0,
     int CreatedThenClosedTickets = 0,
     string? Location = null,
-    IReadOnlyList<ManagementCompanyStatsDto>? Departments = null)
+    IReadOnlyList<ManagementCompanyStatsDto>? Departments = null,
+    int AwaitingClosureTickets = 0,
+    int CreatedStillOpenTickets = 0,
+    int CreatedAwaitingClosureTickets = 0)
 {
+    /// <summary>"Other / System": the closures credited to neither a person nor the AI Agent, so Human + AI + Other = Closed.</summary>
+    public int ClosedByOther => ClosedTickets - ClosedByHumanAgent - ClosedByAiAgent;
+
     /// <summary>Of the tickets created in the period, the share that is Closed now; null when none was created.</summary>
     public double? ClosureRatePercent => TotalTickets > 0
         ? Math.Round(CreatedThenClosedTickets * 100d / TotalTickets, 1, MidpointRounding.AwayFromZero) : null;

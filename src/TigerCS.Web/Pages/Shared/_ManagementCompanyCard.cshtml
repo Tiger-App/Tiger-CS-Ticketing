@@ -101,6 +101,6 @@
         {
             <a data-stat="closure-rate" href="@Model.TicketsHref(key, ManagementMetric.CreatedThenClosed)">@IndexModel.Percent(s.ClosureRatePercent)</a>
         }
-        <span class="text-secondary">@IndexModel.Count(s.CreatedThenClosedTickets) of @IndexModel.Count(s.TotalTickets) received are now closed</span>
+        <span class="text-secondary">@IndexModel.Count(s.CreatedThenClosedTickets) of @IndexModel.Count(s.TotalTickets) received are now closed · @IndexModel.Count(s.CreatedStillOpenTickets) open · <a data-stat="created-awaiting" href="@Model.TicketsHref(key, ManagementMetric.AwaitingClosure)" title="The link lists every Resolved ticket awaiting closure, whatever its age">@IndexModel.Count(s.CreatedAwaitingClosureTickets) resolved, awaiting closure</a></span>
     </p>
 </article>

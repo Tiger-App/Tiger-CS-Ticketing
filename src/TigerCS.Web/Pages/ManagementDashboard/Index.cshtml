@@ -109,14 +109,15 @@
 
         @* ---- Reconciliation: the companies + Unclassified = All Companies. A compact, actionable warning while any ticket has no company. ---- *@
         var unclassified = data.Unclassified.TotalTickets;
+        var unclassifiedAny = unclassified + data.Unclassified.OpenTickets + data.Unclassified.ClosedTickets + data.Unclassified.AwaitingClosureTickets;
         if (Model.Company is null || Model.Company == ManagementCompanyKeys.Unclassified)
         {
-        <section class="mgmt-unclassified @(unclassified > 0 ? "mgmt-unclassified--warn tone-warning" : "mgmt-unclassified--clear tone-success")" aria-label="Unclassified tickets" data-mgmt="unclassified">
-            <span class="mgmt-unclassified__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(unclassified > 0 ? ManagementIcons.Breached : ManagementIcons.Closed)</svg></span>
-            @if (unclassified > 0)
+        <section class="mgmt-unclassified @(unclassifiedAny > 0 ? "mgmt-unclassified--warn tone-warning" : "mgmt-unclassified--clear tone-success")" aria-label="Unclassified tickets" data-mgmt="unclassified">
+            <span class="mgmt-unclassified__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">@Html.Raw(unclassifiedAny > 0 ? ManagementIcons.Breached : ManagementIcons.Closed)</svg></span>
+            @if (unclassifiedAny > 0)
             {
                 <p class="mgmt-unclassified__text">
-                    <strong><a data-stat="unclassified" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">@IndexModel.Count(unclassified) Unclassified</a> · @IndexModel.Percent(Model.UnclassifiedShare) of received</strong>
+                    <strong><a data-stat="unclassified" href="@Model.TicketsHref(ManagementCompanyKeys.Unclassified, ManagementMetric.Total)">@IndexModel.Count(unclassified) Unclassified</a> · @IndexModel.Percent(Model.UnclassifiedShare) of received · @IndexModel.Count(data.Unclassified.ClosedTickets) closed · @IndexModel.Count(data.Unclassified.OpenTickets) open</strong>
                     <span>have no company that can be determined. Counted in All Companies, never assigned by guess.@if (data.UnclassifiedNeedingCompany > 0)
                     {
                         <span data-stat="unclassified-needing-company"> @IndexModel.Count(data.UnclassifiedNeedingCompany) of them are in a shared Leasing department with no Hirmas or Sabeel company recorded.</span>
@@ -127,7 +128,7 @@
             }
             else
             {
-                <p class="mgmt-unclassified__text"><strong data-stat="unclassified">0 Unclassified</strong><span>Every ticket received in the period belongs to a company.</span></p>
+                <p class="mgmt-unclassified__text"><strong data-stat="unclassified">0 Unclassified</strong><span>Every received, open and closed ticket belongs to a company.</span></p>
             }
         </section>
         }

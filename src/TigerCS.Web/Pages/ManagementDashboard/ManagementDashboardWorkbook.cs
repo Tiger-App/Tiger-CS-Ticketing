@@ -21,10 +21,11 @@ public static class ManagementDashboardWorkbook
     public static readonly IReadOnlyList<string> Headers =
     [
         "Company", "Total Tickets", "Open Tickets", "Closed Tickets", "SLA Breached Tickets", "SLA Compliance %",
-        "Average Review Score", "Closed by Human Agent", "Closed by AI Agent", "Received Now Closed", "Closure Rate %"
+        "Average Review Score", "Closed by Human Agent", "Closed by AI Agent", "Received Now Closed", "Closure Rate %",
+        "Closed by Other / System", "Received Still Open", "Received Awaiting Closure", "Awaiting Closure (current)"
     ];
 
-    private static readonly double[] Widths = [26, 14, 14, 14, 20, 18, 20, 22, 20, 20, 16];
+    private static readonly double[] Widths = [26, 14, 14, 14, 20, 18, 20, 22, 20, 20, 16, 24, 20, 26, 26];
 
     public static string FileName(ManagementDashboardDto data) =>
         $"management-dashboard_{data.DateFrom:yyyy-MM-dd}_{data.DateTo:yyyy-MM-dd}.xlsx";
@@ -88,7 +89,9 @@ public static class ManagementDashboardWorkbook
                .Append(Int($"B{r}", row.TotalTickets, overall)).Append(Int($"C{r}", row.OpenTickets, overall)).Append(Int($"D{r}", row.ClosedTickets, overall))
                .Append(Int($"E{r}", row.SlaBreachedTickets, overall)).Append(Decimal($"F{r}", row.SlaCompliancePercent, overall))
                .Append(Decimal($"G{r}", row.AverageReviewScore, overall)).Append(Int($"H{r}", row.ClosedByHumanAgent, overall)).Append(Int($"I{r}", row.ClosedByAiAgent, overall))
-               .Append(Int($"J{r}", row.CreatedThenClosedTickets, overall)).Append(Decimal($"K{r}", row.ClosureRatePercent, overall));
+               .Append(Int($"J{r}", row.CreatedThenClosedTickets, overall)).Append(Decimal($"K{r}", row.ClosureRatePercent, overall))
+               .Append(Int($"L{r}", row.ClosedByOther, overall)).Append(Int($"M{r}", row.CreatedStillOpenTickets, overall))
+               .Append(Int($"N{r}", row.CreatedAwaitingClosureTickets, overall)).Append(Int($"O{r}", row.AwaitingClosureTickets, overall));
             xml.Append("</row>");
             r++;
         }
@@ -101,11 +104,13 @@ public static class ManagementDashboardWorkbook
     {
         yield return ("Departments", Table(
             ["Company", "Department", "Total Tickets", "Open Tickets", "Closed Tickets", "SLA Breached Tickets", "SLA Compliance %",
-                "Average Review Score", "Closed by Human Agent", "Closed by AI Agent", "Received Now Closed", "Closure Rate %"],
-            data.Companies.SelectMany(c => (c.Departments ?? []).Select(d => new object?[]
+                "Average Review Score", "Closed by Human Agent", "Closed by AI Agent", "Received Now Closed", "Closure Rate %",
+                "Closed by Other / System", "Received Still Open", "Received Awaiting Closure", "Awaiting Closure (current)"],
+            data.Companies.Append(data.Unclassified).SelectMany(c => (c.Departments ?? []).Select(d => new object?[]
             {
                 c.CompanyName, d.CompanyName, d.TotalTickets, d.OpenTickets, d.ClosedTickets, d.SlaBreachedTickets, d.SlaCompliancePercent,
-                d.AverageReviewScore, d.ClosedByHumanAgent, d.ClosedByAiAgent, d.CreatedThenClosedTickets, d.ClosureRatePercent
+                d.AverageReviewScore, d.ClosedByHumanAgent, d.ClosedByAiAgent, d.CreatedThenClosedTickets, d.ClosureRatePercent,
+                d.ClosedByOther, d.CreatedStillOpenTickets, d.CreatedAwaitingClosureTickets, d.AwaitingClosureTickets
             }))));
         yield return ("Tickets by Source", Table(["Source", "Tickets received"],
             (data.Sources ?? []).Select(x => new object?[] { x.Name, x.Tickets })));

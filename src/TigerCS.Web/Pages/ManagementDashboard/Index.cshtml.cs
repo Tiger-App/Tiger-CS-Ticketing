@@ -175,7 +175,7 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
 
     public string CampaignsHref => "/ManagementDashboard?handler=Campaigns" + DataDateQuery("&") + FilterQuery("&", includeEmirate: true);
 
-    public string ExportHref => "/ManagementDashboard?handler=Export" + DateQuery("&") + FilterQuery("&", includeEmirate: true);
+    public string ExportHref => "/ManagementDashboard?handler=Export" + DataDateQuery("&") + FilterQuery("&", includeEmirate: true);
 
     private void SetFilters(DateOnly? dateFrom, DateOnly? dateTo, string? company, string? emirate, int? departmentId)
     {

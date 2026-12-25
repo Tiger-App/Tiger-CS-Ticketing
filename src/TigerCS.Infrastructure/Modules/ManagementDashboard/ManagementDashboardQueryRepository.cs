@@ -45,68 +45,84 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
         }).ToList();
     }
 
-    public async Task<IReadOnlyList<ManagementCompanyRow>> GetCompanyRowsAsync(
-        ManagementDashboardQuery query, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Every ticket figure and breakdown, counted in memory over ONE read of the tickets: the set, each ticket's status, department, company and latest
+    /// closing time are fixed by that single query, so a ticket that changes while the page loads cannot be Closed in one panel and Open (or absent) in another.
+    /// </summary>
+    public async Task<ManagementFigures> GetFiguresAsync(ManagementDashboardQuery query, CancellationToken cancellationToken = default)
     {
         var structure = await dbContext.LoadStructureAsync(cancellationToken);
-        var tickets = Scoped(structure, query.Scope);
-        var created = tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc);
-        var backlog = tickets.Active();
-        var closedInRange = tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc);
-        var test = query.ReviewsAreTest;
-        Unit Place(int departmentId, TicketCompany? company) => new(structure.CompanyIdOf(departmentId, company), departmentId);
+        var (start, end, test) = (query.RangeStartUtc, query.RangeEndUtc, query.ReviewsAreTest);
 
-        // Grouped in SQL by department and recorded company, then folded into company departments here.
-        async Task<Dictionary<Unit, int>> Count(IQueryable<Ticket> source)
-        {
-            var found = await source.GroupBy(t => new { t.CurrentDepartmentId, t.Company })
-                .Select(g => new { g.Key.CurrentDepartmentId, g.Key.Company, Count = g.Count() })
-                .ToListAsync(cancellationToken);
-            return found.GroupBy(r => Place(r.CurrentDepartmentId, r.Company)).ToDictionary(g => g.Key, g => g.Sum(r => r.Count));
-        }
-
-        var total = await Count(created);
-        var open = await Count(backlog);
-        var closed = await Count(closedInRange);
-        var slaBreached = await Count(backlog.Where(t => t.SlaState == SlaState.Breached));
-        var closures = await ClosuresAsync(closedInRange, cancellationToken);
-        Dictionary<Unit, int> CountActor(ClosureActor actor) => closures
-            .Where(c => c.Actor == actor)
-            .GroupBy(c => Place(c.DepartmentId, c.Company))
-            .ToDictionary(g => g.Key, g => g.Count());
-        var byHuman = CountActor(ClosureActor.Human);
-        var byAi = CountActor(ClosureActor.Ai);
-        var createdThenClosed = await Count(created.Where(t => t.TicketStatus == TicketStatus.Closed));
-        // Ticket Reviews: Reviewed + Not Reviewed = every closed ticket of the range, by the operational Dashboard's own predicates.
-        var reviewed = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.Reviewed, test));
-        var notReviewed = await Count(closedInRange.InClosureCategory(dbContext, TicketClosureCategory.NotReviewed, test));
-
-        // The review of the ticket's CURRENT cycle (one per ticket), exactly as the operational Dashboard's average: a ticket is never weighted twice.
-        var ratings = await closedInRange.InClosureCategory(dbContext, TicketClosureCategory.Reviewed, test)
+        var snapshot = await Scoped(structure, query.Scope)
+            .Where(t => (t.CreatedAtUtc >= start && t.CreatedAtUtc < end) || t.TicketStatus != TicketStatus.Closed
+                || dbContext.TicketStatusHistoryEntries.Any(h => h.TicketId == t.TicketId && h.Dimension == TicketStatusDimension.TicketStatus
+                    && h.NewValue == (byte)TicketStatus.Closed && h.OccurredAtUtc >= start))
             .Select(t => new
             {
-                t.CurrentDepartmentId,
-                t.Company,
-                Rating = dbContext.TicketReviews
-                    .Where(r => r.TicketId == t.TicketId && r.ReopenCycle == t.ReopenCount && r.IsTest == test)
-                    .Select(r => (double?)r.Rating).FirstOrDefault()
+                t.TicketId, t.CurrentDepartmentId, t.Company, t.TicketStatus, t.SlaState, t.CreatedAtUtc, t.ReopenCount,
+                ClosedAtUtc = dbContext.TicketStatusHistoryEntries
+                    .Where(h => h.TicketId == t.TicketId && h.Dimension == TicketStatusDimension.TicketStatus && h.NewValue == (byte)TicketStatus.Closed)
+                    .Max(h => (DateTime?)h.OccurredAtUtc)
             })
             .ToListAsync(cancellationToken);
-        var ratingByUnit = ratings
-            .Where(r => r.Rating is not null)
-            .GroupBy(r => Place(r.CurrentDepartmentId, r.Company))
-            .ToDictionary(g => g.Key, g => (Sum: g.Sum(x => x.Rating!.Value), Count: g.Count()));
+
+        Unit Place(int departmentId, TicketCompany? company) => new(structure.CompanyIdOf(departmentId, company), departmentId);
+        var placed = snapshot.Select(t => (Ticket: t, Unit: Place(t.CurrentDepartmentId, t.Company))).ToList();
+        var created = placed.Where(x => x.Ticket.CreatedAtUtc >= start && x.Ticket.CreatedAtUtc < end).ToList();
+        // The same statuses as TicketQueryFilters.Active.
+        static bool Active(TicketStatus s) => s is TicketStatus.Open or TicketStatus.InProgress or TicketStatus.PendingCustomer or TicketStatus.PendingThirdParty;
+        var backlog = placed.Where(x => Active(x.Ticket.TicketStatus)).ToList();
+        var awaiting = placed.Where(x => x.Ticket.TicketStatus == TicketStatus.Resolved).ToList();
+        var closed = placed.Where(x => x.Ticket.TicketStatus == TicketStatus.Closed && x.Ticket.ClosedAtUtc >= start && x.Ticket.ClosedAtUtc < end).ToList();
+
+        var closures = await ClosuresAsync(
+            closed.Select(x => new ClosedTicket(x.Ticket.TicketId, x.Ticket.CurrentDepartmentId, x.Ticket.Company)).ToList(), cancellationToken);
+
+        // The review of each closed ticket's CURRENT cycle (one per ticket), exactly as the operational Dashboard's average: a ticket is never weighted twice.
+        var ratings = new Dictionary<long, double>();
+        var cycles = closed.ToDictionary(x => x.Ticket.TicketId, x => x.Ticket.ReopenCount);
+        foreach (var chunk in cycles.Keys.Chunk(1000))
+        {
+            var ids = chunk;
+            var reviews = await dbContext.TicketReviews.AsNoTracking().Where(r => ids.Contains(r.TicketId) && r.IsTest == test)
+                .Select(r => new { r.TicketId, r.ReopenCycle, r.Rating }).ToListAsync(cancellationToken);
+            foreach (var review in reviews.Where(r => cycles[r.TicketId] == r.ReopenCycle))
+            {
+                ratings[review.TicketId] = review.Rating;
+            }
+        }
+
+        static Dictionary<Unit, int> CountBy<T>(IEnumerable<T> source, Func<T, Unit> unit) =>
+            source.GroupBy(unit).ToDictionary(g => g.Key, g => g.Count());
+        var total = CountBy(created, x => x.Unit);
+        var createdClosed = CountBy(created.Where(x => x.Ticket.TicketStatus == TicketStatus.Closed), x => x.Unit);
+        var createdOpen = CountBy(created.Where(x => Active(x.Ticket.TicketStatus)), x => x.Unit);
+        var createdAwaiting = CountBy(created.Where(x => x.Ticket.TicketStatus == TicketStatus.Resolved), x => x.Unit);
+        var open = CountBy(backlog, x => x.Unit);
+        var breached = CountBy(backlog.Where(x => x.Ticket.SlaState == SlaState.Breached), x => x.Unit);
+        var waiting = CountBy(awaiting, x => x.Unit);
+        var closedByUnit = CountBy(closed, x => x.Unit);
+        var byHuman = CountBy(closures.Where(c => c.Actor == ClosureActor.Human), c => Place(c.DepartmentId, c.Company));
+        var byAi = CountBy(closures.Where(c => c.Actor == ClosureActor.Ai), c => Place(c.DepartmentId, c.Company));
+        var reviewed = CountBy(closed.Where(x => ratings.ContainsKey(x.Ticket.TicketId)), x => x.Unit);
+        var notReviewed = CountBy(closed.Where(x => !ratings.ContainsKey(x.Ticket.TicketId)), x => x.Unit);
+        var ratingByUnit = closed.Where(x => ratings.ContainsKey(x.Ticket.TicketId)).GroupBy(x => x.Unit)
+            .ToDictionary(g => g.Key, g => (Sum: g.Sum(x => ratings[x.Ticket.TicketId]), Count: g.Count()));
 
         static int Get(Dictionary<Unit, int> map, Unit key) => map.GetValueOrDefault(key);
 
-        return total.Keys.Concat(open.Keys).Concat(closed.Keys).Distinct().Select(unit =>
+        var rows = total.Keys.Concat(open.Keys).Concat(waiting.Keys).Concat(closedByUnit.Keys).Distinct().Select(unit =>
         {
             var rating = ratingByUnit.GetValueOrDefault(unit);
             return new ManagementCompanyRow(
-                unit.CompanyId, Get(total, unit), Get(open, unit), Get(closed, unit), Get(slaBreached, unit), 0,
+                unit.CompanyId, Get(total, unit), Get(open, unit), Get(closedByUnit, unit), Get(breached, unit), 0,
                 0, Get(byHuman, unit), Get(byAi, unit), rating.Sum, rating.Count, Get(reviewed, unit), Get(notReviewed, unit),
-                Get(createdThenClosed, unit), unit.DepartmentId);
+                Get(createdClosed, unit), unit.DepartmentId, Get(waiting, unit), Get(createdOpen, unit), Get(createdAwaiting, unit));
         }).ToList();
+
+        return new ManagementFigures(rows, await InsightsAsync(
+            created.Select(x => x.Ticket.TicketId).ToList(), closures, cancellationToken));
     }
 
     public async Task<IReadOnlyDictionary<long, ManagementPlacement>> GetPlacementsAsync(
@@ -149,7 +165,9 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             ManagementMetric.SlaBreached => tickets.Active().Where(t => t.SlaState == SlaState.Breached),
             ManagementMetric.Closed => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc),
             // Narrowed to the verified closing actor below.
-            ManagementMetric.ClosedByHuman or ManagementMetric.ClosedByAi => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc),
+            ManagementMetric.ClosedByHuman or ManagementMetric.ClosedByAi or ManagementMetric.ClosedByOther
+                => tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc),
+            ManagementMetric.AwaitingClosure => tickets.Where(t => t.TicketStatus == TicketStatus.Resolved),
             ManagementMetric.CreatedThenClosed => tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc
                 && t.TicketStatus == TicketStatus.Closed),
             // The Ticket Reviews KPIs: the very predicates the counts above use (and the operational Dashboard's), so a list is exactly the number it was opened from.
@@ -166,11 +184,13 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             ManagementMetric.ClosedByAi => ClosureActor.Ai,
             _ => query.ClosedBy
         };
-        if (actor is not null || query.ClosedByEmployeeId is not null)
+        var other = query.Metric == ManagementMetric.ClosedByOther;
+        if (other || actor is not null || query.ClosedByEmployeeId is not null)
         {
             var closures = await ClosuresAsync(filtered.Where(t => t.TicketStatus == TicketStatus.Closed), cancellationToken);
             var ids = closures
-                .Where(c => (actor is null || c.Actor == actor) && (query.ClosedByEmployeeId is null || c.EmployeeId == query.ClosedByEmployeeId))
+                .Where(c => (!other || c.Actor is not (ClosureActor.Human or ClosureActor.Ai))
+                    && (actor is null || c.Actor == actor) && (query.ClosedByEmployeeId is null || c.EmployeeId == query.ClosedByEmployeeId))
                 .Select(c => c.TicketId).ToList();
             filtered = filtered.Where(t => ids.Contains(t.TicketId));
         }
@@ -263,17 +283,22 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             totalCount, average);
     }
 
-    public async Task<ManagementInsights> GetInsightsAsync(ManagementDashboardQuery query, CancellationToken cancellationToken = default)
+    private async Task<ManagementInsights> InsightsAsync(
+        IReadOnlyList<long> createdIds, IReadOnlyList<Closure> closures, CancellationToken cancellationToken)
     {
-        var tickets = Scoped(await dbContext.LoadStructureAsync(cancellationToken), query.Scope);
-        var created = tickets.Where(t => t.CreatedAtUtc >= query.RangeStartUtc && t.CreatedAtUtc < query.RangeEndUtc);
+        // One entry per created ticket: the channel of its originating interaction, or none (0).
+        var originating = new Dictionary<long, byte>();
+        foreach (var chunk in createdIds.Chunk(1000))
+        {
+            var ids = chunk;
+            foreach (var i in await dbContext.TicketInteractions.AsNoTracking().Where(i => ids.Contains(i.TicketId) && i.IsOriginatingInteraction)
+                         .Select(i => new { i.TicketId, i.ChannelId }).ToListAsync(cancellationToken))
+            {
+                originating[i.TicketId] = i.ChannelId;
+            }
+        }
 
-        // One row per created ticket: the channel of its originating interaction, or null.
-        var bySource = await created
-            .Select(t => dbContext.TicketInteractions.Where(i => i.TicketId == t.TicketId && i.IsOriginatingInteraction)
-                .Select(i => (byte?)i.ChannelId).FirstOrDefault())
-            .ToListAsync(cancellationToken);
-        var counts = bySource.GroupBy(id => id ?? 0).ToDictionary(g => g.Key, g => g.Count());
+        var counts = createdIds.GroupBy(id => originating.GetValueOrDefault(id)).ToDictionary(g => g.Key, g => g.Count());
         var channels = await dbContext.Channels.AsNoTracking().OrderBy(c => c.DisplayOrder).ThenBy(c => c.Name)
             .Select(c => new { c.ChannelId, c.Name, c.IsActive }).ToListAsync(cancellationToken);
         // The configured catalogue: an active channel shows even at zero, a retired one only when it has tickets.
@@ -284,7 +309,6 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
             sources.Add(new ManagementSourceCountDto(null, NotRecorded, unrecorded));
         }
 
-        var closures = await ClosuresAsync(tickets.LatestClosureBetween(dbContext, query.RangeStartUtc, query.RangeEndUtc), cancellationToken);
         var closedBy = Enum.GetValues<ClosureActor>()
             .Select(actor => new ManagementClosedByDto(actor.ToString(), closures.Count(c => c.Actor == actor))).ToList();
         var names = await EmployeeNamesAsync(closures.Select(c => c.EmployeeId), cancellationToken);
@@ -299,6 +323,8 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
     public const string UnknownEmployee = "Unknown employee";
 
     private sealed record Unit(int? CompanyId, int DepartmentId);
+
+    private sealed record ClosedTicket(long TicketId, int DepartmentId, TicketCompany? Company);
 
     private sealed record Closure(long TicketId, int DepartmentId, TicketCompany? Company, DateTime? ClosedAtUtc, ClosureActor Actor, Guid? EmployeeId, string Detail);
 
@@ -321,9 +347,11 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
     }
 
     /// <summary>One entry per Closed ticket of <paramref name="closed"/>: its latest closing audit entry, judged by <see cref="ClosureAttribution"/>.</summary>
-    private async Task<List<Closure>> ClosuresAsync(IQueryable<Ticket> closed, CancellationToken cancellationToken)
+    private async Task<List<Closure>> ClosuresAsync(IQueryable<Ticket> closed, CancellationToken cancellationToken) =>
+        await ClosuresAsync(await closed.Select(t => new ClosedTicket(t.TicketId, t.CurrentDepartmentId, t.Company)).ToListAsync(cancellationToken), cancellationToken);
+
+    private async Task<List<Closure>> ClosuresAsync(IReadOnlyList<ClosedTicket> tickets, CancellationToken cancellationToken)
     {
-        var tickets = await closed.Select(t => new { t.TicketId, t.CurrentDepartmentId, t.Company }).ToListAsync(cancellationToken);
         var actions = TicketClosureAuditActions.AllClosures.ToList();
         var result = new List<Closure>(tickets.Count);
         bool NonHuman(Guid id) => serviceIdentities?.IsAssignmentExcluded(id) == true;
@@ -353,7 +381,7 @@ public sealed class ManagementDashboardQueryRepository(TigerCsDbContext dbContex
                 var reopenedAt = own.Where(h => h.NewValue != (byte)TicketStatus.Closed).Max(h => (DateTime?)h.OccurredAtUtc);
                 var verdict = ClosureAttribution.Attribute(
                     audit?.Action, audit?.ActorEmployeeId, audit?.AfterValue, audit?.OccurredAtUtc, reopenedAt, NonHuman);
-                result.Add(new Closure(ticket.TicketId, ticket.CurrentDepartmentId, ticket.Company, closedAt, verdict.Actor, verdict.EmployeeId, verdict.Detail));
+                result.Add(new Closure(ticket.TicketId, ticket.DepartmentId, ticket.Company, closedAt, verdict.Actor, verdict.EmployeeId, verdict.Detail));
             }
         }
 
