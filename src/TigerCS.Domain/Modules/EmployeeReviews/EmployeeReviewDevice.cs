@@ -94,12 +94,22 @@ public class EmployeeReviewDevice
         UpdatedAtUtc = nowUtc;
     }
 
-    /// <summary>Points the tablet at another employee. Reviews already stored keep the employee they were given for.</summary>
+    /// <summary>
+    /// Points the tablet at another employee. Reviews already stored keep the employee they were given for. A pending activation code is
+    /// dropped: the previous employee may have generated it themselves, and must not be able to activate a tablet that now rates someone else.
+    /// </summary>
     public void Reassign(Guid employeeId, DateTime nowUtc)
     {
         if (employeeId == Guid.Empty)
         {
             throw new ArgumentException("An employee is required.", nameof(employeeId));
+        }
+
+        if (employeeId != EmployeeId)
+        {
+            ActivationCodeHash = null;
+            ActivationCodeSalt = null;
+            ActivationCodeExpiresAtUtc = null;
         }
 
         EmployeeId = employeeId;

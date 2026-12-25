@@ -13,7 +13,8 @@ public sealed class UserProfileAppService(
     IUserDepartmentAssignmentRepository assignmentRepository,
     IUserPermissionOverrideRepository? permissionOverrides = null,
     IUserTransferDepartmentRepository? transferDepartments = null,
-    IDepartmentRepository? departmentRepository = null)
+    IDepartmentRepository? departmentRepository = null,
+    TigerCS.Application.Modules.EmployeeReviews.Abstractions.IEmployeeReviewRepository? reviewTablets = null)
 {
     public async Task<CurrentUserResponseDto?> GetCurrentUserAsync(Guid employeeId, CancellationToken cancellationToken = default)
     {
@@ -56,6 +57,7 @@ public sealed class UserProfileAppService(
             employee.EmployeeId, employee.DisplayName, roles, departments, employee.IsGeynessStaff,
             EffectivePermissions.Compute(roles, effects).Order(StringComparer.Ordinal).ToList(), granted, denied,
             transferDepartments is null ? [] : [.. (await transferDepartments.GetDepartmentIdsAsync(employeeId, cancellationToken)).Order()],
-            accessible);
+            accessible,
+            reviewTablets is not null && await reviewTablets.IsCustomerServiceEmployeeAsync(employeeId, cancellationToken));
     }
 }

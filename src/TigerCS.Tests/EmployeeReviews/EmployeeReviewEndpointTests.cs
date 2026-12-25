@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using TigerCS.Application.Modules.EmployeeReviews.Dto;
 using TigerCS.Application.Modules.IdentityAndAccess.Dto;
+using Microsoft.Extensions.DependencyInjection;
+using TigerCS.Infrastructure.Persistence;
 using TigerCS.Domain.Modules.IdentityAndAccess;
 using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
 using TigerCS.Tests.IdentityAndAccess.Integration;
@@ -281,13 +283,123 @@ public sealed class EmployeeReviewEndpointTests : IClassFixture<TigerCsApiFactor
     }
 
     [Fact]
-    public async Task Register_ForAnIneligibleOrUnknownEmployee_Is400()
+    public async Task Register_ForAnyDepartment_Works_AndAnUnknownEmployee_Is400()
     {
         var (admin, _) = await SignedInAsync(Roles.SystemAdministrator);
-        var (_, _, collectionsOnly) = await _factory.SeedEmployeeAsync(Roles.DepartmentEmployee);
+        var (_, _, outsideCustomerService) = await _factory.SeedEmployeeAsync(Roles.DepartmentEmployee);
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Devices, new RegisterEmployeeReviewDeviceRequestDto("Nope", collectionsOnly))).StatusCode);
+        var registered = await admin.PostAsJsonAsync(Devices, new RegisterEmployeeReviewDeviceRequestDto("Desk " + Guid.NewGuid().ToString("N")[..6], outsideCustomerService));
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(Devices, new RegisterEmployeeReviewDeviceRequestDto("Nope", Guid.NewGuid()))).StatusCode);
+    }
+
+    // ---------------------------------------------------------------- self-service activation over HTTP
+
+    private const string MyTablet = "/api/employee-reviews/my-tablet";
+
+    /// <summary>A CS Agent who is a member of the Customer Service department (code CS).</summary>
+    private async Task<(HttpClient Client, Guid EmployeeId)> CustomerServiceAsync(string role = Roles.CsAgent)
+    {
+        var (client, id) = await SignedInAsync(role);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TigerCsDbContext>();
+        var department = db.Departments.FirstOrDefault(d => d.Code == "CS");
+        if (department is null)
+        {
+            db.Departments.Add(department = new Department("Customer Service", "CS"));
+            await db.SaveChangesAsync();
+        }
+
+        db.UserDepartmentAssignments.Add(new UserDepartmentAssignment(id, department.DepartmentId, true, DateTime.UtcNow, null));
+        await db.SaveChangesAsync();
+        return (client, id);
+    }
+
+    private static async Task<EmployeeReviewActivationCodeDto> AdminRegisterAsync(HttpClient admin, Guid employeeId)
+    {
+        var response = await admin.PostAsJsonAsync(Devices, new RegisterEmployeeReviewDeviceRequestDto("Desk " + Guid.NewGuid().ToString("N")[..8], employeeId));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<EmployeeReviewActivationCodeDto>())!;
+    }
+
+    [Fact]
+    public async Task SelfService_AnAssignedEmployeeGeneratesACode_ThatActivatesTheirTablet()
+    {
+        var (admin, _) = await SignedInAsync(Roles.SystemAdministrator);
+        var (agent, agentId) = await CustomerServiceAsync();
+        var registered = await AdminRegisterAsync(admin, agentId);
+        Assert.True((await agent.GetFromJsonAsync<CurrentUserResponseDto>("/api/users/me"))!.CanActivateOwnReviewTablet);
+        Assert.Equal(registered.Device.Id, Assert.Single((await agent.GetFromJsonAsync<MyReviewTabletsDto>(MyTablet))!.Tablets).DeviceId);
+
+        var response = await agent.PostAsJsonAsync(MyTablet + "/activation-code", new GenerateMyActivationCodeRequestDto());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("no-store", response.Headers.CacheControl?.ToString());
+        var issued = (await response.Content.ReadFromJsonAsync<MyActivationCodeDto>())!;
+        Assert.Equal(8, issued.ActivationCode.Length);
+        Assert.Equal(registered.Device.Id, issued.DeviceId);
+        Assert.DoesNotContain(issued.ActivationCode, await agent.GetStringAsync(MyTablet));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Activate(registered.ActivationCode)).StatusCode);   // replaced
+        await ActivateAsync(issued.ActivationCode);
+    }
+
+    [Fact]
+    public async Task SelfService_WithNoAssignedDevice_SaysSo_AndRegistersNothing()
+    {
+        var (admin, _) = await SignedInAsync(Roles.SystemAdministrator);
+        var (agent, agentId) = await CustomerServiceAsync();
+
+        Assert.Empty((await agent.GetFromJsonAsync<MyReviewTabletsDto>(MyTablet))!.Tablets);
+        var response = await agent.PostAsJsonAsync(MyTablet + "/activation-code", new GenerateMyActivationCodeRequestDto());
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("No rating device assigned. Please contact your administrator.", await response.Content.ReadAsStringAsync());
+        Assert.DoesNotContain((await admin.GetFromJsonAsync<List<EmployeeReviewDeviceDto>>(Devices))!, d => d.EmployeeId == agentId);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.PostAsJsonAsync(Devices, new RegisterEmployeeReviewDeviceRequestDto("Mine", agentId))).StatusCode);
+    }
+
+    [Fact]
+    public async Task SelfService_CannotTouchAnotherEmployeesTablet_AndIgnoresAnyEmployeeIdSent()
+    {
+        var (admin, _) = await SignedInAsync(Roles.SystemAdministrator);
+        var (_, victimId) = await CustomerServiceAsync();
+        var (agent, agentId) = await CustomerServiceAsync();
+        var victim = await AdminRegisterAsync(admin, victimId);
+        var mine = await AdminRegisterAsync(admin, agentId);
+
+        var stolen = await agent.PostAsJsonAsync(MyTablet + "/activation-code", new GenerateMyActivationCodeRequestDto(victim.Device.Id, true));
+        Assert.Equal(HttpStatusCode.NotFound, stolen.StatusCode);
+
+        // An employeeId in the body or query has nowhere to go: the tablet is still the caller's.
+        var smuggled = await agent.PostAsJsonAsync($"{MyTablet}/activation-code?employeeId={victimId}", new { employeeId = victimId });
+        Assert.Equal(mine.Device.Id, (await smuggled.Content.ReadFromJsonAsync<MyActivationCodeDto>())!.DeviceId);
+        Assert.DoesNotContain(victim.Device.Id.ToString(), await agent.GetStringAsync(MyTablet + $"?employeeId={victimId}"));
+        await ActivateAsync(victim.ActivationCode);   // the victim's pending code is untouched
+    }
+
+    [Theory]
+    [InlineData(Roles.CsAgent)]          // the role alone is not department membership
+    [InlineData(Roles.CsSupervisor)]
+    [InlineData(Roles.DepartmentEmployee)]
+    [InlineData(Roles.SystemAdministrator)]
+    public async Task SelfService_IsRefused_OutsideTheCustomerServiceDepartment_EvenWithAnAssignedTablet(string role)
+    {
+        var (admin, _) = await SignedInAsync(Roles.SystemAdministrator);
+        var (client, id) = await SignedInAsync(role);
+        await AdminRegisterAsync(admin, id);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(MyTablet)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(MyTablet + "/activation-code", new GenerateMyActivationCodeRequestDto())).StatusCode);
+        Assert.False((await client.GetFromJsonAsync<CurrentUserResponseDto>("/api/users/me"))!.CanActivateOwnReviewTablet);
+    }
+
+    [Fact]
+    public async Task SelfService_RequiresALogin()
+    {
+        var anonymous = _factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(MyTablet)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync(MyTablet + "/activation-code", new GenerateMyActivationCodeRequestDto())).StatusCode);
     }
 
     // ---------------------------------------------------------------- activation over HTTP

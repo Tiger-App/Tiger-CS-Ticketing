@@ -573,6 +573,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<TigerCS.Application.Modules.EmployeeReviews.Services.EmployeeReviewDeviceAdminService>();
         services.AddScoped<TigerCS.Application.Modules.EmployeeReviews.Services.EmployeeReviewTabletService>();
         services.AddScoped<TigerCS.Application.Modules.EmployeeReviews.Services.EmployeeReviewActivationService>();
+        services.AddScoped<TigerCS.Application.Modules.EmployeeReviews.Services.EmployeeReviewSelfActivationService>();
         services.AddScoped<TigerCS.Application.Modules.EmployeeReviews.Services.EmployeeReviewQueryAppService>();
         services.AddScoped<IOutboxEventHandler, TicketAcknowledgementHandler>();
         services.AddScoped<IOutboxEventHandler, TicketResolvedNotificationHandler>();

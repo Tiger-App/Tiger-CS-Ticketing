@@ -17,6 +17,7 @@ public sealed record DepartmentMembershipDto(int DepartmentId, string Name, bool
 /// <param name="DeniedPermissions">Permissions explicitly denied to the caller - a UI must never offer these actions.</param>
 /// <param name="TransferDepartmentIds">The departments the caller is explicitly authorised to transfer tickets to; empty when no explicit list applies (role-based behaviour). Display only - the Api enforces.</param>
 /// <param name="AccessibleDepartments">Every department whose tickets the caller can see, by the same rule the ticket queries apply (all active departments for a cross-department role; otherwise the caller's memberships). What the Tickets Department filter offers. Null from an older Api: use <c>Departments</c>.</param>
+/// <param name="CanActivateOwnReviewTablet">Whether the caller is a Customer Service department member, who may generate activation codes for tablets assigned to them.</param>
 public sealed record CurrentUserResponseDto(
     Guid EmployeeId,
     string DisplayName,
@@ -27,7 +28,8 @@ public sealed record CurrentUserResponseDto(
     IReadOnlyCollection<string>? GrantedPermissions = null,
     IReadOnlyCollection<string>? DeniedPermissions = null,
     IReadOnlyCollection<int>? TransferDepartmentIds = null,
-    IReadOnlyCollection<DepartmentMembershipDto>? AccessibleDepartments = null);
+    IReadOnlyCollection<DepartmentMembershipDto>? AccessibleDepartments = null,
+    bool CanActivateOwnReviewTablet = false);
 
 /// <summary>One member of a department (MVP-API-Contracts.md §1.4).</summary>
 /// <param name="EmployeeId">The member.</param>

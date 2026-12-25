@@ -17,7 +17,7 @@
         <div class="admin-head__main">
             @await Html.PartialAsync("_AdminEyebrow", module.Key)
             <h1 class="page-title">Employee Review Devices</h1>
-            <p class="page-subtitle">Each tablet shows the review screen for one Customer Service employee. Changing the employee affects new reviews only; reviews already collected stay with the employee they were given for. Times are UAE time.</p>
+            <p class="page-subtitle">Each tablet shows the review screen for one employee. Changing the employee affects new reviews only; reviews already collected stay with the employee they were given for. Times are UAE time.</p>
         </div>
     </header>
 
@@ -31,6 +31,7 @@
                 <p class="page-subtitle">Open <strong>/EmployeeReviews/Activate</strong> on the tablet and enter this 8-character code (or open the link below on the tablet). It works <strong>once</strong> and expires on <strong>@Uae(issued.ExpiresAtUtc)</strong> (UAE time, 24 hours). It is shown only once and cannot be recovered — issue a new one if it is lost or expires.</p>
                 <label class="field-label" for="issued-code">Activation code</label>
                 <input id="issued-code" class="field-input er-secret" type="text" readonly maxlength="8" size="8" autocomplete="off" spellcheck="false" value="@issued.ActivationCode" />
+                <button type="button" class="btn btn-sm" data-copy="issued-code">Copy</button>
                 <label class="field-label" for="issued-link">Activation link</label>
                 <input id="issued-link" class="field-input er-secret" type="text" readonly value="@Model.ActivationUrl(issued.ActivationCode)" />
             </div>
@@ -62,6 +63,7 @@
                                         ? (d.IsActive ? (d.EmployeeIsActive ? "Active" : "Employee inactive") : "Inactive")
                                         : d.ActivationPending ? "Awaiting activation"
                                         : d.ActivationCodeExpiresAtUtc is not null ? "Activation code expired"
+                                        : d.IsActive ? "Needs activation code"
                                         : "Revoked";
                                     <tr data-device="@d.DeviceName">
                                         <td>@d.DeviceName</td>
@@ -148,7 +150,7 @@
                     <input class="field-input" id="Register_DeviceName" name="Register.DeviceName" maxlength="100" required value="@Model.Register.DeviceName" placeholder="e.g. Reception desk 1" />
                 </div>
                 <div class="field-group">
-                    <label class="field-label" for="Register_EmployeeId">Customer Service employee</label>
+                    <label class="field-label" for="Register_EmployeeId">Employee</label>
                     <select class="field-select" id="Register_EmployeeId" name="Register.EmployeeId" required>
                         <option value="">Choose an employee…</option>
                         @foreach (var e in Model.Employees)

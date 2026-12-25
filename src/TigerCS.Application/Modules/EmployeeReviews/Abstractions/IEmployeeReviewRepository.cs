@@ -59,12 +59,24 @@ public interface IEmployeeReviewRepository
 
     Task<IReadOnlyList<DeviceListRow>> ListDevicesAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Active Customer Service employees: members of the Customer Service department or holders of the CS Agent / CS Supervisor roles.</summary>
+    /// <summary>Every active employee (never a service / integration account): whom an administrator may register a tablet for, in any department.</summary>
     Task<IReadOnlyList<ReviewEmployeeInfo>> ListEligibleEmployeesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether the employee may generate an activation code for a tablet assigned to them: active, not a service account, and a member of the
+    /// Customer Service department (code <c>CS</c>). A role on its own is not enough.
+    /// </summary>
+    Task<bool> IsCustomerServiceEmployeeAsync(Guid employeeId, CancellationToken cancellationToken = default);
+
+    /// <summary>The tracked tablets currently assigned to one employee.</summary>
+    Task<IReadOnlyList<EmployeeReviewDevice>> ListDevicesForEmployeeAsync(Guid employeeId, CancellationToken cancellationToken = default);
 
     Task<ReviewEmployeeInfo?> GetEmployeeInfoAsync(Guid employeeId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ReviewEmployeeInfo>> GetEmployeeInfosAsync(IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Like <see cref="SaveChangesAsync"/>, but returns <c>false</c> — storing nothing — when another request changed or created the same row first.</summary>
+    Task<bool> TrySaveChangesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Commits staged changes (device edits and their audit rows) in one transaction.</summary>
     Task SaveChangesAsync(CancellationToken cancellationToken = default);

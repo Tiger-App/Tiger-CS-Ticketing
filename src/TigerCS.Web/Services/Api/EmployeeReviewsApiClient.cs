@@ -42,6 +42,14 @@ public sealed class EmployeeReviewsApiClient(HttpClient httpClient, ILogger<Empl
     public Task<ApiResult<EmployeeReviewDeviceDto>> RevokeAsync(Guid deviceId, CancellationToken cancellationToken) =>
         DeleteAsync<EmployeeReviewDeviceDto>($"{Admin}/{deviceId}/credential", cancellationToken);
 
+    private const string MyTablet = "api/employee-reviews/my-tablet";
+
+    public Task<ApiResult<MyReviewTabletsDto>> GetMyTabletsAsync(CancellationToken cancellationToken) =>
+        GetAsync<MyReviewTabletsDto>(MyTablet, cancellationToken);
+
+    public Task<ApiResult<MyActivationCodeDto>> GenerateMyActivationCodeAsync(GenerateMyActivationCodeRequestDto request, CancellationToken cancellationToken) =>
+        PostAsync<GenerateMyActivationCodeRequestDto, MyActivationCodeDto>($"{MyTablet}/activation-code", request, cancellationToken);
+
     private static string Query(EmployeeReviewFilterRequestDto filter)
     {
         var query = HttpUtility.ParseQueryString(string.Empty);

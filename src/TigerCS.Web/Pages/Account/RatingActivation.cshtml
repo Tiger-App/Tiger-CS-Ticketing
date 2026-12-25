@@ -1,0 +1,69 @@
+@page
+@using System.Globalization
+@model TigerCS.Web.Pages.Account.RatingActivationModel
+@{
+    ViewData["Title"] = "Rating Activation";
+    ViewData["ActiveNav"] = "account";
+    Layout = "_Layout";
+    string Uae(DateTime utc) => TigerCS.Domain.Common.UaeCalendar.ToUae(utc).ToString("dd MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+}
+
+<div class="page">
+    <h1 class="page-title">Rating Activation</h1>
+    <p class="page-subtitle">Generate the code that activates the rating tablet assigned to you. It works once and expires after 24 hours. Customers rate you on the tablet; never submit a rating about yourself.</p>
+
+    @if (Model.ErrorMessage is not null)
+    {
+        <div class="error-state" role="alert"><p>@Model.ErrorMessage</p></div>
+    }
+
+    @if (Model.Issued is { } issued)
+    {
+        <div class="panel er-issued" data-issued-credential>
+            <h2 class="er-h er-h--pad">Your activation code</h2>
+            <div class="er-issued__body">
+                <p class="page-subtitle">Enter it on the tablet at <strong>/EmployeeReviews/Activate</strong>, or open the link below on the tablet. It expires on <strong>@Uae(issued.ExpiresAtUtc)</strong> (UAE time) and is shown only now — generate a new one if you lose it.</p>
+                <label class="field-label" for="issued-code">Activation code</label>
+                <input id="issued-code" class="field-input er-secret" type="text" readonly maxlength="8" size="8" autocomplete="off" spellcheck="false" value="@issued.ActivationCode" />
+                <button type="button" class="btn btn-gold" data-copy="issued-code">Copy</button>
+                <label class="field-label" for="issued-link">Activation link</label>
+                <input id="issued-link" class="field-input er-secret" type="text" readonly value="@Model.ActivationUrl(issued.ActivationCode)" />
+            </div>
+        </div>
+    }
+
+    @if (Model.Loaded)
+    {
+        @if (Model.Tablets.Count == 0)
+        {
+            <div class="panel">
+                <div class="empty-state empty-state--compact"><p>No rating device assigned. Please contact your administrator.</p></div>
+            </div>
+        }
+
+        @foreach (var tablet in Model.Tablets)
+        {
+            <div class="panel" data-tablet="@tablet.DeviceName">
+                <form method="post" class="er-device-form">
+                    <input type="hidden" name="deviceId" value="@tablet.DeviceId" />
+                    <h2 class="er-h">@tablet.DeviceName</h2>
+                    @if (tablet.IsSwitchedOff)
+                    {
+                        <p>Switched off by an administrator. Ask a System Administrator to restore it.</p>
+                    }
+                    else if (tablet.HasCredential)
+                    {
+                        <p>Activated. A new code <strong>switches this tablet off</strong> until the code is entered on it. Ratings already collected are kept.</p>
+                        <label class="field-label"><input type="checkbox" name="confirmReplace" value="true" required /> Yes, switch it off and generate a new code</label>
+                        <button type="submit" class="btn btn-gold">Generate new code</button>
+                    }
+                    else
+                    {
+                        <p>@(tablet.ActivationPending ? $"Waiting for activation. The current code is valid until {Uae(tablet.ActivationCodeExpiresAtUtc!.Value)}; a new one replaces it." : "Not activated.")</p>
+                        <button type="submit" class="btn btn-gold">Generate new code</button>
+                    }
+                </form>
+            </div>
+        }
+    }
+</div>

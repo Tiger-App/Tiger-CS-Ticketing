@@ -23,16 +23,16 @@ public class AdminEmployeeReviewDevicesController(EmployeeReviewDeviceAdminServi
     [ProducesResponseType<IReadOnlyList<EmployeeReviewDeviceDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(CancellationToken cancellationToken) => Ok(await devices.ListAsync(cancellationToken));
 
-    /// <summary>The active Customer Service employees a tablet can be assigned to (existing employees; nothing is created).</summary>
+    /// <summary>The active employees a tablet can be assigned to, in any department (existing employees; nothing is created).</summary>
     [HttpGet("eligible-employees")]
     [RequirePermission(Permissions.AdminConfigurationView)]
     [ProducesResponseType<IReadOnlyList<EligibleReviewEmployeeDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> EligibleEmployees(CancellationToken cancellationToken) =>
         Ok(await devices.ListEligibleEmployeesAsync(cancellationToken));
 
-    /// <summary>Registers a tablet for an existing Customer Service employee and returns its one-time 8-character activation code (valid 24 hours, one use).</summary>
+    /// <summary>Registers a tablet for any existing active employee and returns its one-time 8-character activation code (valid 24 hours, one use).</summary>
     /// <response code="201">The tablet and its activation code and expiry — shown once.</response>
-    /// <response code="400">The name is missing or the employee is not an active Customer Service employee.</response>
+    /// <response code="400">The name is missing or the employee is not an active employee.</response>
     /// <response code="409">A tablet with this name already exists.</response>
     [HttpPost]
     [RequirePermission(Permissions.AdminConfigurationEdit)]

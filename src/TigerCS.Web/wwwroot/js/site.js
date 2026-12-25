@@ -4,6 +4,25 @@
   // ---------- Progressive enhancement only: every feature below has a
   // working non-JS fallback (native <details>, a real <form> submit). ----------
 
+  // Copy buttons: data-copy names a read-only input. The clipboard API needs a secure context, so fall back to selecting the text.
+  document.querySelectorAll("button[data-copy]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var input = document.getElementById(button.getAttribute("data-copy"));
+      if (!input) return;
+      var done = function (ok) { button.textContent = ok ? "Copied" : "Press Ctrl+C to copy"; };
+      var fallback = function () {
+        input.focus();
+        input.select();
+        done(document.execCommand("copy"));
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(input.value).then(function () { done(true); }, fallback);
+      } else {
+        fallback();
+      }
+    });
+  });
+
   // Close open <details> disclosures when clicking outside them.
   document.addEventListener("click", function (event) {
     document.querySelectorAll("details.disclosure[open]").forEach(function (details) {

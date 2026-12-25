@@ -12,11 +12,31 @@ review (`TicketReviews`): nothing here touches tickets, SLA, closing or the exis
 | Tablet management | Administration → **Review Tablets** (`/Admin/EmployeeReviewDevices`) | System Administrator |
 | Reviews dashboard | **Employee Reviews** (`/EmployeeReviews`, drill-down `/EmployeeReviews/Employee/{id}`) | `EmployeeReviews.View` |
 
+## Employee self-service (Rating Activation)
+
+Profile menu → **Rating Activation** (`/Account/RatingActivation`). Only for active members of the **Customer Service department** (code `CS`); a CS
+role without that membership is not enough, and other departments (including `LCS`, `HCS`, `SCS`) are not included. The employee can generate,
+copy and regenerate the code for a tablet **an administrator has already registered and assigned to them**. With none assigned the page shows
+“No rating device assigned. Please contact your administrator.” Employees cannot register or reassign tablets.
+
+* Same code and rules as the administrator's: 8 characters, 24 hours, one use, only the salted hash stored, shown once.
+* Replacing the code of an activated tablet needs a confirmation and switches it off until the new code is entered.
+* A tablet an administrator deactivated or revoked cannot be brought back here.
+* At most 10 codes per employee per hour. Audited as `SelfServiceIssueReviewDeviceActivationCode` / `SelfServiceReactivateReviewDevice`.
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /api/employee-reviews/my-tablet` | signed in, CS department | the caller's assigned tablets (never a code) |
+| `POST /api/employee-reviews/my-tablet/activation-code` | signed in, CS department | `{ deviceId?, confirmReplaceActiveCredential }` → the code, once |
+
+**Self-rating risk.** An employee holding their own code can activate any browser as their tablet and rate themselves. The server cannot tell a
+customer from the employee. What limits it: only assigned tablets, the audit trail, the rate limit, and the administrator's **Revoke**, which the
+employee cannot undo. Review the audit for re-activations, and “Last activity” on the Review Tablets page.
+
 ## Register and activate a tablet
 
-1. Administration → Review Tablets → **Register a tablet**: a name (e.g. “Reception desk 1”) and an existing, active Customer Service employee
-   (a member of the *Customer Service* department, or holder of the *CS Agent* / *CS Supervisor* role — read from the existing `Employees` tables;
-   nothing is hard-coded and no employee is created).
+1. Administration → Review Tablets → **Register a tablet**: a name (e.g. “Reception desk 1”) and any existing, active employee, in any
+   department (read from the existing `Employees` tables; no employee is created).
 2. The page shows an **8-character activation code and an activation link once**. The code is valid for **24 hours** and **one use**. A lost or
    expired code cannot be recovered — use **New activation code** (the table shows “Awaiting activation” / “Activation code expired”).
 3. On the tablet open the activation link (the code travels in the `#fragment`, which no server or log sees) or open `/EmployeeReviews/Activate` and
@@ -33,7 +53,8 @@ required confirmation tick, and the Api refuses (`409`) unless the request carri
 A refused request changes nothing and writes no audit row; a confirmed one is audited as `AdminReactivateReviewDevice`. Issuing a code for a tablet
 with no credential switches nothing off, so it needs no confirmation.
 
-Reassigning a tablet only changes who **future** reviews go to: each review stores the employee it was given for.
+Reassigning a tablet only changes who **future** reviews go to: each review stores the employee it was given for. It also drops any pending
+activation code, so the previous employee cannot use a code they generated; issue a new one.
 
 ## Activation code and device credential
 

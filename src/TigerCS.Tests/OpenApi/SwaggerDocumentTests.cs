@@ -80,6 +80,8 @@ public class SwaggerDocumentTests(SwaggerDocumentFixture fixture) : IClassFixtur
         "POST /api/admin/employee-review-devices/{deviceId}/activation",
         "POST /api/admin/employee-review-devices/{deviceId}/credential",
         "DELETE /api/admin/employee-review-devices/{deviceId}/credential",
+        "GET /api/employee-reviews/my-tablet",
+        "POST /api/employee-reviews/my-tablet/activation-code",
         "GET /api/employee-reviews",
         "GET /api/employee-reviews/employees/{employeeId}",
 
