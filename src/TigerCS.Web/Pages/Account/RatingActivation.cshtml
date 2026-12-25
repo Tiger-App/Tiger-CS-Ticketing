@@ -53,8 +53,8 @@
                     }
                     else if (tablet.HasCredential)
                     {
-                        <p>Activated. A new code <strong>switches this tablet off</strong> until the code is entered on it. Ratings already collected are kept.</p>
-                        <label class="field-label"><input type="checkbox" name="confirmReplace" value="true" required /> Yes, switch it off and generate a new code</label>
+                        <p>Activated and <strong>keeps working until a new code is entered</strong>; the device that enters it then takes over. Ratings already collected are kept.@(tablet.ActivationPending ? $" A code is waiting, valid until {Uae(tablet.ActivationCodeExpiresAtUtc!.Value)}; a new one replaces it." : "")</p>
+                        <label class="field-label"><input type="checkbox" name="confirmReplace" value="true" required /> Yes, generate a replacement code</label>
                         <button type="submit" class="btn btn-gold">Generate new code</button>
                     }
                     else

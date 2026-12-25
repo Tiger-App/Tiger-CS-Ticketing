@@ -106,13 +106,13 @@
                                                 }
                                                 @if (d.HasCredential)
                                                 {
-                                                    @* An activated tablet is switched off the moment a new code is issued, so this is a deliberate, confirmed action. *@
+                                                    @* Whoever enters the new code takes over the tablet's credential, so this is a deliberate, confirmed action. *@
                                                     <details data-reactivate>
                                                         <summary class="btn btn-sm">Re-activate…</summary>
                                                         <form method="post" asp-page-handler="Regenerate" class="er-device-form">
                                                             <input type="hidden" name="deviceId" value="@d.Id" />
-                                                            <p class="text-secondary">This tablet is activated and collecting reviews. Issuing a new activation code <strong>switches it off immediately</strong>: it collects nothing until the new code is entered on it. Reviews already collected are not affected.</p>
-                                                            <label class="field-label"><input type="checkbox" name="confirmReplace" value="true" required /> Yes, switch “@d.DeviceName” off and issue a new code</label>
+                                                            <p class="text-secondary">This tablet is activated and collecting reviews. It <strong>keeps working until the new code is entered</strong>; the device that enters it then takes over. To cut off a lost tablet at once, use Revoke. Reviews already collected are not affected.</p>
+                                                            <label class="field-label"><input type="checkbox" name="confirmReplace" value="true" required /> Yes, issue a replacement code for “@d.DeviceName”</label>
                                                             <button type="submit" class="btn btn-sm btn-gold">Issue new activation code</button>
                                                         </form>
                                                     </details>

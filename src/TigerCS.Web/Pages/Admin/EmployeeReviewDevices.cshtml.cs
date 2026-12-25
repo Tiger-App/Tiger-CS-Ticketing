@@ -66,7 +66,7 @@ public sealed class EmployeeReviewDevicesModel(EmployeeReviewsApiClient api) : A
         if (result.IsSuccess)
         {
             Issued = result.Value;
-            StatusMessage = $"A new activation code was issued for '{result.Value!.Device.DeviceName}'. The tablet's previous credential no longer works. Copy the new code now — it is shown only once and expires in 24 hours.";
+            StatusMessage = $"A new activation code was issued for '{result.Value!.Device.DeviceName}'. An activated tablet keeps working until the code is entered. Copy the new code now — it is shown only once and expires in 24 hours.";
             return await ShowAsync(cancellationToken);
         }
 

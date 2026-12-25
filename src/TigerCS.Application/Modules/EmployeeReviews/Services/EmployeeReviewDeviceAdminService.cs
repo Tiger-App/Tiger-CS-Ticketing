@@ -122,8 +122,8 @@ public sealed class EmployeeReviewDeviceAdminService(
     /// Issues a new 8-character activation code (valid 24 hours, one use), returned once.
     /// <list type="bullet">
     /// <item>A tablet with <b>no credential</b> (never activated, code expired, revoked) simply gets a fresh code and is switched on; nothing is lost.</item>
-    /// <item>A tablet that is <b>already activated</b> is a different matter: its current device token stops working the moment the new code is issued,
-    /// so the tablet stops collecting reviews until someone redeems the code. That is only done when the administrator explicitly confirms it
+    /// <item>A tablet that is <b>already activated</b> keeps working: its current device token is replaced only when the new code is redeemed. Because
+    /// whoever enters the code takes the tablet's credential over, the administrator must confirm
     /// (<paramref name="confirmReplaceActiveCredential"/>); without it the request is refused with a conflict and nothing changes.</item>
     /// </list>
     /// </summary>
@@ -140,8 +140,8 @@ public sealed class EmployeeReviewDeviceAdminService(
         if (replacesActiveCredential && !confirmReplaceActiveCredential)
         {
             return AdminResult<EmployeeReviewActivationCodeDto>.Conflict(
-                "This tablet is already activated. Issuing a new activation code switches its current credential off immediately, and it will stop "
-                + "collecting reviews until the new code is entered on it. Confirm the re-activation to continue.");
+                "This tablet is already activated. It keeps working until the new code is entered; the device that enters it then takes over. "
+                + "Confirm the re-activation to continue.");
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -153,7 +153,7 @@ public sealed class EmployeeReviewDeviceAdminService(
             replacesActiveCredential ? "AdminReactivateReviewDevice" : "AdminIssueReviewDeviceActivationCode",
             EntityType, device.Id.ToString(),
             replacesActiveCredential ? "credential active" : null,
-            replacesActiveCredential ? $"credential switched off (confirmed);activationExpires={expiresAt:O}" : $"activationExpires={expiresAt:O}",
+            replacesActiveCredential ? $"replacement confirmed (current credential kept until redeemed);activationExpires={expiresAt:O}" : $"activationExpires={expiresAt:O}",
             Guid.NewGuid(), cancellationToken);
         await repository.SaveChangesAsync(cancellationToken);
         return AdminResult<EmployeeReviewActivationCodeDto>.Success(

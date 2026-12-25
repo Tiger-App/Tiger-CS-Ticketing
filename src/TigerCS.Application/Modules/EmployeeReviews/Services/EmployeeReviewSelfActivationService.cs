@@ -92,7 +92,7 @@ public sealed class EmployeeReviewSelfActivationService(
         if (replacesActiveCredential && !request.ConfirmReplaceActiveCredential)
         {
             return new(SelfActivationOutcome.ConfirmationRequired,
-                Error: "Your tablet is already activated. A new code switches it off until the code is entered on it. Confirm to continue.");
+                Error: "Your tablet is already activated. It keeps working until the new code is entered on a device, which then takes over. Confirm to continue.");
         }
 
         // Counted only for a request that would issue a code, with the same database-backed counter the activation limits use.

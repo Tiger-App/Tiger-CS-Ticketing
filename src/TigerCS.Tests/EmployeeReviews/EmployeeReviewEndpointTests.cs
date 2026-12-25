@@ -191,14 +191,15 @@ public sealed class EmployeeReviewEndpointTests : IClassFixture<TigerCsApiFactor
     }
 
     [Fact]
-    public async Task RegeneratingOrRevoking_StopsTheOldToken_Immediately()
+    public async Task RegeneratingReplacesTheOldTokenOnRedemption_AndRevokingStopsItImmediately()
     {
         var (token, deviceId, _, admin) = await RegisteredTabletAsync();
         var anonymous = _factory.CreateClient();
 
         var reissued = (await (await admin.PostAsJsonAsync($"{Devices}/{deviceId}/credential", new IssueEmployeeReviewActivationCodeRequestDto(true))).Content.ReadFromJsonAsync<EmployeeReviewActivationCodeDto>())!;
-        Assert.Equal(HttpStatusCode.Unauthorized, (await Post(anonymous, Tablet + "/submit", token, Review())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post(anonymous, Tablet + "/submit", token, Review())).StatusCode);
         var newToken = await ActivateAsync(reissued.ActivationCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post(anonymous, Tablet + "/submit", token, Review())).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Post(anonymous, Tablet + "/submit", newToken, Review())).StatusCode);
 
         var revoke = await admin.DeleteAsync($"{Devices}/{deviceId}/credential");
@@ -562,7 +563,7 @@ public sealed class EmployeeReviewEndpointTests : IClassFixture<TigerCsApiFactor
 
         var confirmed = await admin.PostAsJsonAsync($"{Devices}/{deviceId}/credential", new IssueEmployeeReviewActivationCodeRequestDto(true));
         Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await Post(anonymous, Tablet + "/submit", token, Review())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post(anonymous, Tablet + "/submit", token, Review())).StatusCode);   // until the new code is redeemed
     }
 
     [Fact]

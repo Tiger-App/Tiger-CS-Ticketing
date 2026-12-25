@@ -118,14 +118,24 @@ public class EmployeeReviewDevice
 
     public void SetActive(bool isActive, DateTime nowUtc)
     {
+        // Switching an activated tablet off also cancels a replacement code still waiting to be entered.
+        if (!isActive && TokenHash is not null)
+        {
+            ActivationCodeHash = null;
+            ActivationCodeSalt = null;
+            ActivationCodeExpiresAtUtc = null;
+        }
+
         IsActive = isActive;
         UpdatedAtUtc = nowUtc;
     }
 
     /// <summary>
-    /// Waits for a new activation code. The tablet's current device token (if any) stops working at once, so replacing the credential of a tablet
-    /// that is already activated must be asked for explicitly with <paramref name="replaceActiveCredential"/>; otherwise this throws and changes
-    /// nothing. A tablet with no credential needs no such flag. Also brings a switched-off or revoked tablet back to "on, awaiting activation".
+    /// Waits for a new activation code. An activated, switched-on tablet <b>keeps its current credential and goes on collecting reviews</b>;
+    /// the credential is replaced only when the new code is redeemed (<see cref="TryRedeemActivationCode"/>). Because redeeming it will take the
+    /// credential over, that must be asked for explicitly with <paramref name="replaceActiveCredential"/>; otherwise this throws and changes
+    /// nothing. A switched-off or revoked tablet comes back "on, awaiting activation" without any old credential. To cut a credential off at
+    /// once (a lost tablet), use <see cref="Revoke"/>.
     /// </summary>
     public void IssueActivationCode(byte[] codeHash, byte[] codeSalt, DateTime expiresAtUtc, bool replaceActiveCredential, DateTime nowUtc)
     {
@@ -136,7 +146,12 @@ public class EmployeeReviewDevice
             throw new InvalidOperationException("The tablet is already activated; replacing its credential must be confirmed explicitly.");
         }
 
-        TokenHash = null;
+        // A tablet that was switched off must not have its old credential switched back on by this.
+        if (!IsActive)
+        {
+            TokenHash = null;
+        }
+
         ActivationCodeHash = codeHash;
         ActivationCodeSalt = codeSalt;
         ActivationCodeExpiresAtUtc = expiresAtUtc;

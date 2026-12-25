@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using TigerCS.Application.Modules.EmployeeReviews;
 using TigerCS.Application.Modules.EmployeeReviews.Dto;
 using TigerCS.Application.Modules.EmployeeReviews.Services;
+using TigerCS.Domain.Modules.ClassificationAndRouting;
+using TigerCS.Domain.Modules.IdentityAndAccess;
 
 namespace TigerCS.Tests.EmployeeReviews;
 
@@ -42,7 +44,7 @@ public sealed class EmployeeReviewSelfActivationTests : IDisposable
         var device = Assert.Single(context.EmployeeReviewDevices.ToList());
         Assert.Equal(deviceId, device.Id);
         Assert.Equal(_fx.Amal, device.EmployeeId);
-        Assert.Null(device.TokenHash);
+        Assert.Null(device.TokenHash);   // never activated yet
         Assert.Equal(ActivationCode.Hash(result.Value!.ActivationCode, device.ActivationCodeSalt!), device.ActivationCodeHash);
         Assert.Equal(EmployeeReviewFixture.Now.AddHours(24), device.ActivationCodeExpiresAtUtc);
         var audit = context.AuditEntries.Single(a => a.Action == "SelfServiceIssueReviewDeviceActivationCode");
@@ -82,9 +84,23 @@ public sealed class EmployeeReviewSelfActivationTests : IDisposable
         var confirmed = await GenerateAsync(_fx.Amal, confirm: true);
 
         Assert.Equal(deviceId, confirmed.Value!.DeviceId);
+
+        // The activated tablet is not interrupted: it still collects ratings while the new code waits.
+        await _fx.SubmitAsync(token, 4, null, EmployeeReviewFixture.Now);
+
+        // Only redeeming the code replaces the credential.
+        var replaced = await _fx.ActivateAsync(confirmed.Value.ActivationCode);
+        Assert.Equal(ActivateTabletOutcome.Activated, replaced.Outcome);
+        using (var context = _fx.CreateContext())
+        {
+            var tablet = _fx.CreateTabletService(context);
+            Assert.Equal(TabletSessionStatus.Invalid, (await tablet.GetSessionAsync(token)).Status);
+            Assert.Equal(TabletSessionStatus.Ready, (await tablet.GetSessionAsync(replaced.DeviceToken)).Status);
+        }
+
         using var after = _fx.CreateContext();
-        Assert.Null(after.EmployeeReviewDevices.Single().TokenHash);
-        Assert.Equal(_fx.Amal, after.EmployeeReviews.Single().EmployeeId);
+        Assert.Equal(2, after.EmployeeReviews.Count(r => r.EmployeeId == _fx.Amal));
+        Assert.Contains(after.AuditEntries.ToList(), a => a.AfterValue == "activation code redeemed; previous credential replaced");
     }
 
     [Theory]
@@ -103,6 +119,62 @@ public sealed class EmployeeReviewSelfActivationTests : IDisposable
         Assert.Equal(SelfActivationOutcome.Conflict, (await GenerateAsync(_fx.Amal, deviceId, confirm: true)).Outcome);
         using var after = _fx.CreateContext();
         Assert.False(Assert.Single(after.EmployeeReviewDevices.ToList()).IsActive);
+    }
+
+    [Fact]
+    public async Task DeactivatingATablet_CancelsItsWaitingReplacementCode()
+    {
+        var (deviceId, _) = await _fx.RegisterAsync("Desk 1", _fx.Amal);
+        var issued = (await GenerateAsync(_fx.Amal, confirm: true)).Value!;
+        using (var context = _fx.CreateContext())
+        {
+            var admin = _fx.CreateAdminService(context);
+            Assert.True((await admin.SetActiveAsync(_fx.Admin, deviceId, false)).IsSuccess);
+            Assert.True((await admin.SetActiveAsync(_fx.Admin, deviceId, true)).IsSuccess);
+        }
+
+        Assert.Equal(ActivateTabletOutcome.InvalidCode, (await _fx.ActivateAsync(issued.ActivationCode)).Outcome);
+    }
+
+    [Fact]
+    public async Task AdministratorReissuingASwitchedOffTablet_DoesNotReviveItsOldCredential()
+    {
+        var (deviceId, token) = await _fx.RegisterAsync("Desk 1", _fx.Amal);
+        using var context = _fx.CreateContext();
+        var admin = _fx.CreateAdminService(context);
+        await admin.SetActiveAsync(_fx.Admin, deviceId, false);
+
+        Assert.True((await admin.IssueActivationCodeAsync(_fx.Admin, deviceId, confirmReplaceActiveCredential: true)).IsSuccess);
+
+        Assert.Equal(TabletSessionStatus.Invalid, (await _fx.CreateTabletService(context).GetSessionAsync(token)).Status);
+    }
+
+    [Theory]
+    [InlineData("CS", true)]
+    [InlineData("LCS", true)]
+    [InlineData("HCS", true)]
+    [InlineData("SCS", true)]
+    [InlineData("CC", false)]
+    [InlineData("FM", false)]
+    public async Task EveryCompanysCustomerServiceDepartment_IsEligible(string code, bool eligible)
+    {
+        var employee = _fx.Admin;   // no department of their own in the fixture
+        using (var context = _fx.CreateContext())
+        {
+            var department = context.Departments.FirstOrDefault(d => d.Code == code);
+            if (department is null)
+            {
+                context.Departments.Add(department = new Department("Department " + code, code));
+                context.SaveChanges();
+            }
+
+            context.UserDepartmentAssignments.Add(new UserDepartmentAssignment(employee, department.DepartmentId, true, EmployeeReviewFixture.Now, null));
+            context.SaveChanges();
+        }
+
+        await _fx.RegisterPendingAsync("Desk 1", employee);
+
+        Assert.Equal(eligible ? SelfActivationOutcome.Success : SelfActivationOutcome.NotCustomerService, (await GenerateAsync(employee)).Outcome);
     }
 
     [Fact]

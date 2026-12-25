@@ -438,7 +438,7 @@ public sealed class EmployeeReviewWebTests : IDisposable
 
         Assert.Contains("data-reactivate", html);
         Assert.Contains("Re-activate", html);
-        Assert.Contains("switches it off immediately", html);
+        Assert.Contains("keeps working until the new code is entered", html);
         Assert.Matches("<input[^>]*type=\"checkbox\"[^>]*name=\"confirmReplace\"[^>]*required|<input[^>]*name=\"confirmReplace\"[^>]*type=\"checkbox\"[^>]*required", html);
         Assert.DoesNotContain(">New activation code<", html);   // no one-click replacement for a tablet that is working
     }

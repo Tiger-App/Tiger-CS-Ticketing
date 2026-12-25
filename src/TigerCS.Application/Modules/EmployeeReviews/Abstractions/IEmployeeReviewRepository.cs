@@ -63,8 +63,8 @@ public interface IEmployeeReviewRepository
     Task<IReadOnlyList<ReviewEmployeeInfo>> ListEligibleEmployeesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether the employee may generate an activation code for a tablet assigned to them: active, not a service account, and a member of the
-    /// Customer Service department (code <c>CS</c>). A role on its own is not enough.
+    /// Whether the employee may generate an activation code for a tablet assigned to them: active, not a service account, and a member of an active
+    /// Customer Service department of any company (<c>CustomerServiceDepartments.Codes</c>). A role on its own is not enough.
     /// </summary>
     Task<bool> IsCustomerServiceEmployeeAsync(Guid employeeId, CancellationToken cancellationToken = default);
 

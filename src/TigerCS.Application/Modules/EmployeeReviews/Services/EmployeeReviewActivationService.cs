@@ -67,6 +67,7 @@ public sealed class EmployeeReviewActivationService(
         }
 
         var token = DeviceToken.Generate();
+        var replacesCredential = device.TokenHash is not null;
         if (!await repository.TryRedeemActivationAsync(device.Id, device.ActivationCodeHash!, DeviceToken.Hash(token)!, now, cancellationToken))
         {
             // Lost a race for the same code (or an administrator replaced it a moment ago): to this caller the code simply no longer works.
@@ -77,7 +78,7 @@ public sealed class EmployeeReviewActivationService(
         await repository.ClearActivationAttemptsAsync(clientKey, cancellationToken);
         await repository.RefundActivationAttemptAsync(EmployeeReviewActivationThrottle.GlobalKey, cancellationToken);
         await auditWriter.WriteAsync(
-            null, "ActivateReviewDevice", "EmployeeReviewDevice", device.Id.ToString(), null, "activation code redeemed", Guid.NewGuid(), cancellationToken);
+            null, "ActivateReviewDevice", "EmployeeReviewDevice", device.Id.ToString(), null, replacesCredential ? "activation code redeemed; previous credential replaced" : "activation code redeemed", Guid.NewGuid(), cancellationToken);
         await repository.SaveChangesAsync(cancellationToken);
 
         return new ActivateTabletResultDto(ActivateTabletOutcome.Activated, token);

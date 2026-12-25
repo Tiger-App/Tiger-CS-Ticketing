@@ -142,7 +142,7 @@ public sealed class EmployeeReviewAdminTests : IDisposable
     }
 
     [Fact]
-    public async Task IssuingACodeForAnActivatedTablet_WithConfirmation_SwitchesItsCredentialOff_AndIsAuditedAsAReactivation()
+    public async Task IssuingACodeForAnActivatedTablet_WithConfirmation_KeepsItsCredential_AndIsAuditedAsAReactivation()
     {
         var (deviceId, token) = await _fx.RegisterAsync("Desk 1", _fx.Amal);
         using var context = _fx.CreateContext();
@@ -150,10 +150,10 @@ public sealed class EmployeeReviewAdminTests : IDisposable
         var result = await _fx.CreateAdminService(context).IssueActivationCodeAsync(_fx.Admin, deviceId, confirmReplaceActiveCredential: true);
 
         Assert.True(result.IsSuccess);
-        Assert.False(result.Value!.Device.HasCredential);
+        Assert.True(result.Value!.Device.HasCredential);
         Assert.True(result.Value.Device.ActivationPending);
         using var check = _fx.CreateContext();
-        Assert.Equal(TigerCS.Application.Modules.EmployeeReviews.Dto.TabletSessionStatus.Invalid, (await _fx.CreateTabletService(check).GetSessionAsync(token)).Status);
+        Assert.Equal(TigerCS.Application.Modules.EmployeeReviews.Dto.TabletSessionStatus.Ready, (await _fx.CreateTabletService(check).GetSessionAsync(token)).Status);
         var entry = Assert.Single(check.AuditEntries.Where(a => a.Action == "AdminReactivateReviewDevice").ToList());
         Assert.Equal("credential active", entry.BeforeValue);
         Assert.DoesNotContain(token, entry.AfterValue ?? "");
@@ -161,7 +161,7 @@ public sealed class EmployeeReviewAdminTests : IDisposable
     }
 
     [Fact]
-    public async Task IssuingACode_ForATabletWithNoCredential_NeedsNoConfirmation_BecauseNothingIsSwitchedOff()
+    public async Task IssuingACode_ForATabletWithNoCredential_NeedsNoConfirmation_BecauseNoCredentialIsTakenOver()
     {
         var (pendingId, _) = await _fx.RegisterPendingAsync("Pending desk", _fx.Amal);
         var (revokedId, _) = await _fx.RegisterAsync("Revoked desk", _fx.Bilal);
@@ -174,7 +174,7 @@ public sealed class EmployeeReviewAdminTests : IDisposable
     }
 
     [Fact]
-    public void TheDomain_RefusesToDropAnActiveCredential_WithoutBeingTold()
+    public void TheDomain_RefusesToReplaceAnActiveCredential_WithoutBeingTold_AndKeepsItUntilRedeemed()
     {
         var device = new TigerCS.Domain.Modules.EmployeeReviews.EmployeeReviewDevice(
             "Desk", _fx.Amal, new byte[32], EmployeeReviewFixture.Now);
@@ -184,6 +184,10 @@ public sealed class EmployeeReviewAdminTests : IDisposable
         Assert.NotNull(device.TokenHash);
 
         device.IssueActivationCode(new byte[32], new byte[16], EmployeeReviewFixture.Now.AddHours(24), replaceActiveCredential: true, EmployeeReviewFixture.Now);
-        Assert.Null(device.TokenHash);
+        Assert.NotNull(device.TokenHash);
+
+        var newToken = Enumerable.Repeat((byte)1, 32).ToArray();
+        Assert.True(device.TryRedeemActivationCode(new byte[32], newToken, EmployeeReviewFixture.Now));
+        Assert.Equal(newToken, device.TokenHash);
     }
 }

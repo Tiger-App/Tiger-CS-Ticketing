@@ -251,7 +251,7 @@ public sealed class EmployeeReviewSubmissionTests : IDisposable
     }
 
     [Fact]
-    public async Task IssuingANewActivationCode_StopsTheOldTokenAtOnce_AndTheNewlyActivatedTokenWorks()
+    public async Task IssuingANewActivationCode_KeepsTheOldTokenUntilTheCodeIsRedeemed_ThenOnlyTheNewOneWorks()
     {
         var (deviceId, oldToken) = await _fx.RegisterAsync("Desk 1", _fx.Amal);
         string code;
@@ -260,11 +260,12 @@ public sealed class EmployeeReviewSubmissionTests : IDisposable
             code = (await _fx.CreateAdminService(context).IssueActivationCodeAsync(_fx.Admin, deviceId, confirmReplaceActiveCredential: true)).Value!.ActivationCode;
         }
 
-        // Re-provisioning cuts the old credential immediately, before the new code is even used.
-        Assert.Equal(SubmitEmployeeReviewOutcome.InvalidDevice, await Submit(oldToken));
+        // The working tablet is not interrupted while the new code waits.
+        Assert.Equal(SubmitEmployeeReviewOutcome.Submitted, await Submit(oldToken));
 
         var newToken = (await _fx.ActivateAsync(code)).DeviceToken!;
         Assert.NotEqual(oldToken, newToken);
+        Assert.Equal(SubmitEmployeeReviewOutcome.InvalidDevice, await Submit(oldToken));
         Assert.Equal(SubmitEmployeeReviewOutcome.Submitted, await Submit(newToken));
     }
 
