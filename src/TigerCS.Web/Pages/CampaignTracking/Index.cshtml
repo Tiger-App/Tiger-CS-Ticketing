@@ -172,7 +172,7 @@
             var voice = selected.Channel == "Voice";
             var figures = new List<(string Label, MetricCellDto Cell, string Filter)>
             {
-                ("Total", o.Total, "all"), (voice ? "Answered" : "Sent", o.Success, "success"), ("Failed", o.Failed, "failed"),
+                ("Total", o.Total, "all"), (voice ? "Connected" : "Sent", o.Success, "success"), ("Failed", o.Failed, "failed"),
                 ("Unknown", IndexModel.Unknown(o), "unknown"), ("Pending", IndexModel.Pending(o), "pending")
             };
             if (!voice && selected.Breakdown is { } delivery)
@@ -219,10 +219,7 @@
                 {
                     <p class="ct-note">Unknown and pending attempts are never counted as successful.@(o.SuccessRate is null ? "" : " * marks a rate that has some.")</p>
                 }
-                @if (!voice)
-                {
-                    <p class="ct-note">Sent does not mean delivered.</p>
-                }
+                <p class="ct-note">@(voice ? IndexModel.VoiceSuccessNote : "Sent does not mean delivered.")</p>
 
                 @if (selected.Breakdown is { } b)
                 {
@@ -361,6 +358,7 @@
                     </div>
                 }
             </div>
+            <p class="ct-note">@IndexModel.VoiceSuccessNote</p>
             @if (Model.Hidden > 0)
             {
                 <p class="ct-note">@Model.Hidden campaign(s) with no activity are hidden. <a href="@Model.InactiveHref(true)">Show them</a></p>

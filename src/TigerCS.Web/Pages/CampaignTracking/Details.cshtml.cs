@@ -43,7 +43,7 @@ public sealed class DetailsModel(CampaignTrackingApiClient client) : PageModel
     }
 
     public static readonly (string Filter, string Label)[] VoiceFilters =
-        [("all", "All attempts"), ("success", "Human answered"), ("noanswer", "No answer"), ("busy", "Busy"), ("machine", "Answering machine"),
+        [("all", "All attempts"), ("success", "Connected"), ("noanswer", "No answer"), ("busy", "Busy"), ("machine", "Answering machine"),
          ("technical", "Technical failure"), ("pending", "Pending"), ("unknown", "Unknown")];
 
     public static readonly (string Filter, string Label)[] MessageFilters =

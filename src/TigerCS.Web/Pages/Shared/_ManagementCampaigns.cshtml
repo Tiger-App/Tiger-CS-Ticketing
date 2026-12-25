@@ -57,6 +57,10 @@ else
                 </tbody>
             </table>
         </div>
+        @if (Model.Latest.Any(x => x.Channel == "Voice"))
+        {
+            <p class="text-secondary">@TigerCS.Web.Pages.CampaignTracking.IndexModel.VoiceSuccessNote</p>
+        }
         @if (Model.Latest.Any(x => x.Outcome.Unclassified > 0))
         {
             <p class="text-secondary">* Some attempts are still pending or have no recognised outcome.</p>

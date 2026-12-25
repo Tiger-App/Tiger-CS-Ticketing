@@ -253,11 +253,15 @@ public sealed class GenesysCampaignReader(HttpClient http, IGenesysTokenProvider
             ?? segments.Select(s => Str(s, "errorCode")).LastOrDefault(v => v is { Length: > 0 })
             ?? (sip is { } code ? $"SIP {code}" : null);
 
+        // Genesys's own "connected" count, on the campaign's session.
+        var connected = mine.SelectMany(s => Array(s, "metrics")).Any(m => Str(m, "name") == "nConnected"
+            && m.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.Number && v.GetDouble() >= 1);
+
         var startUtc = DateTimeOffset.Parse(started, CultureInfo.InvariantCulture).UtcDateTime;
         return (startUtc, new GenesysConversation(id, Str(mine[0], "outboundCampaignId")!.ToLowerInvariant(), media,
             Str(c, "conversationEnd") is not null, codes, First("dispositionName"), First("deliveryStatus"), startUtc, First("dispositionAnalyzer"),
             First("outboundContactId"), First("outboundContactListId"), address,
-            talk.Count > 0 ? (int)Math.Round(talk.Sum(s => (s.To!.Value - s.From!.Value).TotalSeconds)) : null, error, sip));
+            talk.Count > 0 ? (int)Math.Round(talk.Sum(s => (s.To!.Value - s.From!.Value).TotalSeconds)) : null, error, sip, Connected: connected));
     }
 
     public async Task<GenesysReadResult<GenesysContact>> GetContactsAsync(string contactListId, IReadOnlyList<string> contactIds,

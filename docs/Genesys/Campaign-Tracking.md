@@ -49,7 +49,8 @@ How a conversation is classified, in order:
 
 1. **Voice wrap-up code**: `ININ-OUTBOUND-LIVE-VOICE` success; `-MACHINE`; `-BUSY`; `-NO-ANSWER`, `-DECLINED` no answer; `-SIT-*`, `-FAX`, `-NETWORK-BLOCKED`,
    `-NUMBER_COULD_NOT_BE_DIALED`, `-NO-ACTIVE-EDGES`, `-INVALID-PHONE-NUMBER` technical. Otherwise the last part of the call analysis `dispositionName`
-   (`person`, `machine`, `busy`, `noanswer`, `fax`, `sit`).
+   (`person`, `machine`, `busy`, `noanswer`, `fax`, `sit`). If none of these decides, the call is a success when all three of these are recorded:
+   the session metric `nConnected` of 1, a `dispositionName` ending `.lineconnected`, and `ININ-OUTBOUND-TRANSFERRED-TO-FLOW`.
 2. **Message wrap-up code**: `OUTBOUND-MESSAGE-SENT` success; `-FAILED`, invalid address or number, blank or too long failed. Otherwise `deliveryStatus`.
    The analyzer `speech.person` also counts as a person when there is no readable `dispositionName`.
 3. A voice conversation that ended without ever connecting and has no recognised result is read from its **SIP code**: 486, 600 busy; 408, 480, 487, 603
@@ -61,8 +62,10 @@ The records show a readable **Reason**; conversation id, wrap-up code, call anal
 
 When no success is recorded but some attempts are unclassified, Success shows *Not determined*, not 0: any of them may have succeeded.
 
-**Agentless voice campaigns:** `ININ-OUTBOUND-TRANSFERRED-TO-FLOW` says the call was handed to a flow, not who answered. It is counted only with a call
-analysis result; without one it stays unknown. Postman requests 3 and 4 show what the campaign's response set transfers to a flow.
+**Voice success is a successful connection, not confirmed human contact.** It is the operational definition for agentless campaigns: the call
+connected to the AI outbound flow, or a person answered. The campaign view and the Excel export show how many of the successes had a person
+confirmed (`ININ-OUTBOUND-LIVE-VOICE` or a person detection). A recorded machine, busy, no-answer or technical result is always a failure, even
+with the three connection signals; with only some of them the call stays Unknown. Postman requests 3 and 4 show what the response set transfers.
 
 If a campaign has attempts and none is recognised, Success and Failed show *Not determined*; so do all its outcomes if Genesys's totals report
 activity and no conversation comes back. If any page of the conversations cannot be read, every outcome
@@ -92,8 +95,8 @@ Import `TigerCS-Campaign-Outcomes.postman_collection.json`, set `clientId` and `
 It is filtered to the first 11 campaign ids and UAE November 2026. Request 2 prints, per campaign, how many conversations carried each wrap-up code, call
 analysis result and delivery status; compare with the page's breakdown.
 
-**Voice attempts counted as Unknown:** run 0, then 5 (6 for the code mappings). Request 5 covers the 6 voice campaigns, applies the same
-rules as TigerCS and prints a `TOTALS` line, the custom wrap-up code and flow outcome names, and one counted row per combination of what Genesys
+**Voice results and Unknown calls:** run 0, then 5 (6 for the code mappings). Request 5 covers the 6 voice campaigns, applies the same
+rules as TigerCS and prints a `CAMPAIGN` line each and a `TOTALS` line (success, failures by reason, unknown, pending, success rate), the custom wrap-up code and flow outcome names, and one counted row per combination of what Genesys
 recorded. It prints no phone numbers, names or conversation ids. Set `from`, `to` and `queryFrom` to the period shown in Campaign Tracking.
 The client needs `analytics:conversationDetail:view`, `routing:wrapupCode:view`, `architect:flowOutcome:view` and, for 6,
 `outbound:wrapUpCodeMapping:view`.
