@@ -35,6 +35,10 @@
                 <input id="activation-code" name="Code" class="tablet-code" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" inputmode="text" maxlength="8" minlength="8" pattern="[A-Za-z0-9]{8}" required />
                 <button type="submit" class="tablet-submit">@T("activate-button")</button>
             </form>
+            @if (Model.HasCredential)
+            {
+                <p class="tablet-activate__sub"><a href="/EmployeeReviews/Tablet">@T("activate-back")</a></p>
+            }
         </div>
     </section>
 </main>

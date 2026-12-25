@@ -22,11 +22,12 @@ public sealed record TabletSubmission(Guid SubmissionId, int Rating, string? Com
 /// device id or the token. Every submission goes through this page's own handler, which attaches the cookie's token as the
 /// <c>X-Device-Token</c> header; TigerCS.Api resolves the employee from the tablet's assignment.
 /// </summary>
-public sealed class TabletModel(EmployeeReviewTabletApiClient tabletApi) : PageModel
+public sealed class TabletModel(EmployeeReviewTabletApiClient tabletApi, ILogger<TabletModel> logger) : PageModel
 {
     public const string TokenCookie = "tigercs_review_tablet";
     public const string LanguageCookie = "tigercs_tablet_lang";
     public const string ActivatePath = "/EmployeeReviews/Activate";
+    public const string TabletPath = "/EmployeeReviews/Tablet";
 
     public TabletPageState State { get; private set; }
 
@@ -42,6 +43,8 @@ public sealed class TabletModel(EmployeeReviewTabletApiClient tabletApi) : PageM
         var token = Request.Cookies[TokenCookie];
         if (string.IsNullOrWhiteSpace(token))
         {
+            // The two log lines on the way to activation tell "the browser did not send the cookie" apart from "the Api no longer knows it".
+            logger.LogInformation("Review tablet sent to activation: no device cookie on a {Scheme} request.", Request.Scheme);
             return Redirect(ActivatePath);
         }
 
@@ -55,13 +58,17 @@ public sealed class TabletModel(EmployeeReviewTabletApiClient tabletApi) : PageM
         switch (session.Status)
         {
             case TabletSessionStatus.Invalid:
-                // Revoked or replaced: forget the dead credential so the tablet asks for a new activation code.
-                Response.Cookies.Delete(TokenCookie, CookieOptions(Request));
+                // Revoked or replaced. The cookie is left alone: a dead token opens nothing, a new activation overwrites it, and deleting it
+                // on one wrong answer (an Api pointed at another database, say) would lose a good activation for good.
+                logger.LogWarning("Review tablet sent to activation: the Api does not recognise its device cookie.");
                 return Redirect(ActivatePath);
             case TabletSessionStatus.Inactive:
+                IssueTokenCookie(Response, Request, token);
                 State = TabletPageState.Inactive;
                 return Page();
             default:
+                // Re-sent on every load: it restarts the browser's own lifetime cap and upgrades cookies issued as SameSite=Strict.
+                IssueTokenCookie(Response, Request, token);
                 State = TabletPageState.Ready;
                 EmployeeName = session.Tablet?.EmployeeName;
                 return Page();
@@ -96,8 +103,14 @@ public sealed class TabletModel(EmployeeReviewTabletApiClient tabletApi) : PageM
         };
     }
 
-    public static CookieOptions CookieOptions(HttpRequest request) =>
-        new() { Path = "/", HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = request.IsHttps };
+    /// <summary>
+    /// The tablet's persistent credential cookie. <c>Lax</c>, not <c>Strict</c>: a tablet opened from a link on another page (a message, a QR
+    /// reader, a portal) must still send it, or it looks unactivated. Posts from other sites still do not carry it, and submissions need the
+    /// anti-forgery token as well.
+    /// </summary>
+    public static void IssueTokenCookie(HttpResponse response, HttpRequest request, string token) =>
+        response.Cookies.Append(TokenCookie, token,
+            new CookieOptions { Path = "/", HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = request.IsHttps, MaxAge = TimeSpan.FromDays(3650) });
 
     private void ApplyNoStore()
     {

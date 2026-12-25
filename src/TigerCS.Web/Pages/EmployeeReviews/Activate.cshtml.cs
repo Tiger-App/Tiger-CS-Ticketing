@@ -21,6 +21,7 @@ public enum ActivationProblem
 /// Activates a tablet: the administrator's 8-character, 24-hour, single-use code is redeemed with the Api, which answers with a separate,
 /// long device token. Only that token is stored (in the tablet's HttpOnly cookie) — the code is never kept. The code can also arrive in the
 /// link's <c>#fragment</c> (never sent to any server or log); the page's script moves it into the form. Re-activating replaces the cookie.
+/// A tablet that is already activated is sent to the review page; <c>?replace=true</c> shows the form to enter a new code on it.
 /// </summary>
 public sealed class ActivateModel(EmployeeReviewTabletApiClient tabletApi) : PageModel
 {
@@ -31,10 +32,26 @@ public sealed class ActivateModel(EmployeeReviewTabletApiClient tabletApi) : Pag
 
     public string Language { get; private set; } = TabletText.English;
 
-    public void OnGet(string? lang)
+    /// <summary>True when this browser already holds a credential, so the form offers a way back to the reviews.</summary>
+    public bool HasCredential => !string.IsNullOrWhiteSpace(Request.Cookies[TabletModel.TokenCookie]);
+
+    public async Task<IActionResult> OnGetAsync(string? lang, bool replace, CancellationToken cancellationToken)
     {
         ApplyNoStore();
         Language = TabletText.Normalize(lang ?? Request.Cookies[TabletModel.LanguageCookie]);
+
+        var token = Request.Cookies[TabletModel.TokenCookie];
+        if (!replace && !string.IsNullOrWhiteSpace(token))
+        {
+            // Only a token the Api refuses gets the form. An unreachable Api is not a reason to ask for a new code.
+            var session = await tabletApi.GetSessionAsync(token, cancellationToken);
+            if (session?.Status != TabletSessionStatus.Invalid)
+            {
+                return Redirect(TabletModel.TabletPath);
+            }
+        }
+
+        return Page();
     }
 
     public async Task<IActionResult> OnPostAsync(string? lang, CancellationToken cancellationToken)
@@ -73,10 +90,8 @@ public sealed class ActivateModel(EmployeeReviewTabletApiClient tabletApi) : Pag
             return Page();
         }
 
-        var options = TabletModel.CookieOptions(Request);
-        options.MaxAge = TimeSpan.FromDays(3650);
-        Response.Cookies.Append(TabletModel.TokenCookie, result.DeviceToken!, options);
-        return Redirect("/EmployeeReviews/Tablet");
+        TabletModel.IssueTokenCookie(Response, Request, result.DeviceToken!);
+        return Redirect(TabletModel.TabletPath);
     }
 
     private void ApplyNoStore()

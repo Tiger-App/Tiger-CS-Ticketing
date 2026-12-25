@@ -41,6 +41,7 @@ public static class TabletText
         ["activate-sub"] = ("Enter the 8-character activation code given by your administrator.", "أدخل رمز التفعيل المكوّن من 8 خانات الذي زوّدك به المسؤول."),
         ["activate-label"] = ("Activation code", "رمز التفعيل"),
         ["activate-button"] = ("Activate", "تفعيل"),
+        ["activate-back"] = ("Back to the review screen", "العودة إلى شاشة التقييم"),
         ["activate-invalid"] = ("This code is not valid, has expired or was already used. Check it, or ask your administrator for a new one.", "الرمز غير صالح أو منتهي أو سبق استخدامه. تحقق منه أو اطلب رمزاً جديداً من المسؤول."),
         ["activate-inactive"] = ("This tablet has been switched off by the administrator.", "تم إيقاف هذا الجهاز من قبل المسؤول."),
         ["activate-too-many"] = ("Too many attempts. Please wait a few minutes before trying again.", "محاولات كثيرة جداً. يرجى الانتظار بضع دقائق قبل المحاولة مجدداً."),

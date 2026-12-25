@@ -236,14 +236,53 @@ public sealed class EmployeeReviewWebTests : IDisposable
     }
 
     [Fact]
-    public async Task Tablet_WithARevokedCredential_ForgetsItAndReturnsToActivation()
+    public async Task Tablet_WithARevokedCredential_ReturnsToActivation_WithoutDeletingTheCookie()
     {
         var response = await Kiosk(RevokedToken).GetAsync("/EmployeeReviews/Tablet");
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/EmployeeReviews/Activate", response.Headers.Location?.OriginalString);
-        Assert.Contains(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith("tigercs_review_tablet=;", StringComparison.Ordinal));
+        AssertNoTabletCookieWritten(response);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Activate_OnAnActivatedTablet_GoesToTheReviews(bool switchedOff)
+    {
+        var response = await Kiosk(switchedOff ? InactiveToken : GoodToken).GetAsync("/EmployeeReviews/Activate");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/EmployeeReviews/Tablet", response.Headers.Location?.OriginalString);
+        AssertNoTabletCookieWritten(response);
+    }
+
+    [Theory]
+    [InlineData(true, "/EmployeeReviews/Activate")]
+    [InlineData(false, "/EmployeeReviews/Activate?replace=true")]
+    public async Task Activate_ShowsTheForm_ForARefusedToken_OrADeliberateReplacement(bool refused, string url)
+    {
+        var response = await Kiosk(refused ? RevokedToken : GoodToken).GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("data-activate-form", await response.Content.ReadAsStringAsync());
+        AssertNoTabletCookieWritten(response);
+    }
+
+    [Fact]
+    public async Task Tablet_OnEveryLoad_ResendsTheSameTokenAsAPersistentLaxCookie()
+    {
+        var response = await Kiosk(GoodToken).GetAsync("/EmployeeReviews/Tablet");
+
+        var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith("tigercs_review_tablet=", StringComparison.Ordinal));
+        Assert.StartsWith($"tigercs_review_tablet={GoodToken};", cookie);
+        Assert.Contains("samesite=lax", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("max-age=", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void AssertNoTabletCookieWritten(HttpResponseMessage response) =>
+        Assert.DoesNotContain(response.Headers.TryGetValues("Set-Cookie", out var set) ? set : [], c => c.StartsWith("tigercs_review_tablet=", StringComparison.Ordinal));
 
     [Fact]
     public async Task Tablet_WhenTheTabletIsInactive_ShowsANoticeInsteadOfTheReviewForm_AndLooksAgainLater()
@@ -383,7 +422,7 @@ public sealed class EmployeeReviewWebTests : IDisposable
     [Theory]
     [InlineData(GoodCode)]
     [InlineData("k7k7k7k7")]   // a tablet keyboard that starts in lower case
-    public async Task Activate_IsAnonymous_AndAcceptsAValidCode_StoringTheDeviceTokenNotTheCode_InAnHttpOnlyStrictCookie(string typed)
+    public async Task Activate_IsAnonymous_AndAcceptsAValidCode_StoringTheDeviceTokenNotTheCode_InAnHttpOnlyLaxCookie(string typed)
     {
         var (response, api) = await PostActivationAsync(typed);
 
@@ -391,7 +430,7 @@ public sealed class EmployeeReviewWebTests : IDisposable
         Assert.Equal("/EmployeeReviews/Tablet", response.Headers.Location?.OriginalString);
         var cookie = Assert.Single(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith("tigercs_review_tablet=", StringComparison.Ordinal));
         Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=lax", cookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(GoodToken, cookie);               // the long token the Api minted...
         Assert.DoesNotContain(GoodCode, cookie);          // ...never the short code
         Assert.Equal(GoodCode, Assert.Single(api.ActivationCodes));   // the Api received it normalized

@@ -34,13 +34,33 @@
 
     // ---- activation page: move the code from the link's #fragment into the form (a fragment is never sent to any server) ----
     var activate = document.querySelector('[data-activate-form]');
+    var codeInLink = /(?:^#|&)code=[A-Za-z0-9]{8}(?:&|$)/.test(window.location.hash || '');
+
+    // An activation link opened on an already-activated tablet lands on the review page (the browser keeps the #fragment across the
+    // redirect). It is a deliberate re-activation, so go to the form; replace() leaves no history entry behind.
+    if (!activate && codeInLink && /\/Tablet$/i.test(window.location.pathname)) {
+        window.location.replace(window.location.pathname.replace(/Tablet$/i, 'Activate') + '?replace=true' + window.location.hash);
+        return;
+    }
+
     if (activate) {
+        // One submission only: a second tap would send the single-use code again and show "invalid" over the successful one.
+        activate.addEventListener('submit', function () {
+            activate.querySelector('button[type="submit"]').disabled = true;
+        });
+        window.addEventListener('pageshow', function () {
+            activate.querySelector('button[type="submit"]').disabled = false;
+        });
         var match = /(?:^#|&)code=([A-Za-z0-9]{8})(?:&|$)/.exec(window.location.hash || '');
         if (match) {
             activate.querySelector('input[name="Code"]').value = match[1];
-            if (window.history && window.history.replaceState) {
-                window.history.replaceState(null, '', window.location.pathname + window.location.search);
-            }
+        }
+        // Take the code and ?replace out of the address and history: Back or Refresh then leads an activated tablet to its reviews.
+        if (window.history && window.history.replaceState) {
+            var query = new window.URLSearchParams(window.location.search);
+            query.delete('replace');
+            var rest = query.toString();
+            window.history.replaceState(null, '', window.location.pathname + (rest ? '?' + rest : ''));
         }
     }
 
