@@ -6,9 +6,9 @@ namespace TigerCS.Application.Modules.Ticketing.Dto;
 /// </summary>
 public sealed record CustomerUnitsListRequestDto(int? ProjectId = null, string? Unit = null, string? Phone = null, string? Status = null, int Page = 1, int PageSize = 50);
 
-/// <summary>One customer-unit relationship. <c>CustomerKey</c> is the existing directory key (<c>crm:{id}</c>) the Customer Details route uses.</summary>
+/// <summary>One customer-unit relationship. <c>Email</c> is the full address the CRM owner snapshot holds for this same CRM customer id (null = CRM sent none). <c>CustomerKey</c> is the existing directory key (<c>crm:{id}</c>) the Customer Details route uses.</summary>
 public sealed record CustomerUnitRowDto(
-    int CrmCustomerId, string CustomerKey, string CustomerName, string? PhoneNumber, int ProjectId, string ProjectName, int UnitId, string UnitNumber, string UnitCode, string Status);
+    int CrmCustomerId, string CustomerKey, string CustomerName, string? PhoneNumber, int ProjectId, string ProjectName, int UnitId, string UnitNumber, string UnitCode, string Status, string? Email = null);
 
 /// <summary>
 /// How trustworthy the list is. <c>Status</c>: <c>Ready</c>; <c>Stale</c> (older than the freshness limit - rows are shown); <c>SyncFailed</c> (the last refresh failed - the previous

@@ -101,7 +101,8 @@ public sealed class CustomerUnitsAppService(ICollectionsCrmOwnerStore store, Col
         var phone = !string.IsNullOrWhiteSpace(r.PhoneNorm) ? r.PhoneNorm : string.IsNullOrWhiteSpace(r.Mobile) ? null : r.Mobile.Trim();
         var name = string.IsNullOrWhiteSpace(r.FullName) ? $"CRM customer {r.CustomerId.ToString(CultureInfo.InvariantCulture)}" : r.FullName.Trim();
         var project = !string.IsNullOrWhiteSpace(r.ProjectName) ? r.ProjectName.Trim() : r.ProjectCode;
-        return new(r.CustomerId, $"crm:{r.CustomerId.ToString(CultureInfo.InvariantCulture)}", name, phone, r.ProjectId, project, r.UnitId, r.UnitNumber, r.UnitKey, StatusLabel(r.LeadStatus));
+        return new(r.CustomerId, $"crm:{r.CustomerId.ToString(CultureInfo.InvariantCulture)}", name, phone, r.ProjectId, project, r.UnitId, r.UnitNumber, r.UnitKey, StatusLabel(r.LeadStatus),
+            string.IsNullOrWhiteSpace(r.Email) ? null : r.Email.Trim());
     }
 
     private async Task<CustomerUnitsDataStateDto> ReadStateAsync(CancellationToken cancellationToken)

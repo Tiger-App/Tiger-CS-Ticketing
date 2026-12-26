@@ -49,6 +49,37 @@ public sealed class CustomerUnitsAppServiceTests
     ];
 
     [Fact]
+    public async Task The_email_is_the_full_address_CRM_sent_for_the_same_customer_and_a_missing_one_is_null()
+    {
+        var (service, _) = await ArrangeAsync(
+        [
+            Owner(1, "TP116", "101", projectId: 116, projectName: "Guzel Towers") with { Email = " Sara.Ahmed+units@Example-Mail.co.ae " },
+            Owner(1, "TP116", "102", projectId: 116, projectName: "Guzel Towers") with { Email = "Sara.Ahmed+units@Example-Mail.co.ae" },
+            Owner(2, "TP116", "103", projectId: 116, projectName: "Guzel Towers") with { Email = "omar@example.test" },
+            Owner(3, "TP116", "104", projectId: 116, projectName: "Guzel Towers") with { Email = null },
+            Owner(4, "TP116", "105", projectId: 116, projectName: "Guzel Towers") with { Email = "   " },
+        ]);
+        var items = (await service.ListAsync(new(ProjectId: 116))).Items;
+
+        Assert.Equal(["Sara.Ahmed+units@Example-Mail.co.ae", "Sara.Ahmed+units@Example-Mail.co.ae"], items.Where(i => i.CrmCustomerId == 1).Select(i => i.Email));
+        Assert.Equal("omar@example.test", items.Single(i => i.CrmCustomerId == 2).Email);   // never another customer's address
+        Assert.Null(items.Single(i => i.CrmCustomerId == 3).Email);
+        Assert.Null(items.Single(i => i.CrmCustomerId == 4).Email);
+    }
+
+    [Fact]
+    public async Task The_email_does_not_change_the_filters_paging_or_eligibility()
+    {
+        var (service, _) = await ArrangeAsync(Mixed());
+        var all = await service.ListAsync(new());
+        var byUnit = await service.ListAsync(new(Unit: "102"));
+
+        Assert.Equal(3, all.TotalCount);                                    // still Sold / Contract only
+        Assert.Equal(["Contract Buyer"], byUnit.Items.Select(i => i.CustomerName));
+        Assert.All(all.Items, i => Assert.Equal("crm@example.test", i.Email));
+    }
+
+    [Fact]
     public async Task The_list_is_ordered_by_project_id_descending()
     {
         var (service, _) = await ArrangeAsync(Mixed());

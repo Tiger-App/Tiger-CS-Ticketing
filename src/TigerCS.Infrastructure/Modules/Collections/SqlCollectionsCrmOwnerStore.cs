@@ -129,7 +129,8 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
             SELECT o.CrmCustomerId AS CustomerId, o.CrmUnitId AS UnitId,
                    MAX(o.FullName) AS FullName, MAX(o.Mobile) AS Mobile, MAX(o.PhoneNorm) AS PhoneNorm,
                    MAX(o.ProjectId) AS ProjectId, MAX(o.ProjectCode) AS ProjectCode, MAX(o.ProjectName) AS ProjectName,
-                   MAX(o.UnitNumber) AS UnitNumber, MAX(o.UnitKey) AS UnitKey, MIN(o.LeadStatus) AS LeadStatus
+                   MAX(o.UnitNumber) AS UnitNumber, MAX(o.UnitKey) AS UnitKey, MIN(o.LeadStatus) AS LeadStatus,
+                   MAX(o.Email) AS Email   -- the e-mail GetUnitOwners sent for THIS CrmCustomerId (grouped by it); a non-empty value wins over ''
               FROM dbo.CollectionsCrmOwnerState s
               JOIN dbo.CollectionsCrmUnitOwner o ON o.RunId = s.CurrentRunId
              WHERE s.Id = 1 AND o.LeadStatus IN (8, 9) {0}
@@ -158,7 +159,7 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
         }
         command.CommandText = string.Format(System.Globalization.CultureInfo.InvariantCulture, CustomerUnitsCte, filter.Where) + $"""
 
-            SELECT CustomerId, FullName, Mobile, PhoneNorm, ProjectId, ProjectCode, ProjectName, UnitId, UnitNumber, UnitKey, LeadStatus, COUNT(*) OVER() AS Total
+            SELECT CustomerId, FullName, Mobile, PhoneNorm, ProjectId, ProjectCode, ProjectName, UnitId, UnitNumber, UnitKey, LeadStatus, Email, COUNT(*) OVER() AS Total
               FROM g{status}
              ORDER BY ProjectId DESC, UnitKey, FullName, CustomerId
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
@@ -168,8 +169,8 @@ public sealed class SqlCollectionsCrmOwnerStore(IConfiguration configuration, Re
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            rows.Add(ReadUnitRow(reader));
-            total = reader.GetInt32(11);
+            rows.Add(ReadUnitRow(reader) with { Email = reader.GetString(11) });
+            total = reader.GetInt32(12);
         }
         // An out-of-range page returns no rows, so its total is unknown here; the caller clamps the page from the first page's total.
         return new(rows, total);

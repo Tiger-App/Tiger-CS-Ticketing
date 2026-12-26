@@ -38,7 +38,7 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
     private static CustomerUnitsDataStateDto Ok => new("Ready", Now, null);
     private static CustomerUnitsListResultDto Ready(IReadOnlyList<CustomerUnitRowDto> rows, int total, int page = 1) => new(rows, total, page, 50, Ok);
     private static CustomerUnitRowDto Row(int id, string name, string project, string unit, string code, string status) =>
-        new(id, $"crm:{id}", name, "+971501234567", 140, project, id + unit.Length, unit, code, status);
+        new(id, $"crm:{id}", name, "+971501234567", 140, project, id + unit.Length, unit, code, status, id == 2 ? null : $"customer{id}@example.test");
 
     public CustomerUnitsPageRenderTests()
     {
@@ -71,13 +71,27 @@ public sealed class CustomerUnitsPageRenderTests : IDisposable
     }
 
     [Fact]
-    public async Task The_table_has_exactly_the_six_columns_and_no_tickets_column_cards_or_counters()
+    public async Task A_customer_whose_CRM_record_has_no_email_shows_a_dash_and_never_another_customers_address()
+    {
+        _list = Ready([Row(2, "No Mail", "Al Ghaf", "101", "TP140-101", "Sold"), Row(3, "Has Mail", "Al Ghaf", "102", "TP140-102", "Sold")], 2);
+        var html = await GetAsync("/Customers/Units");
+
+        Assert.Contains("data-email>&#x2014;</td>", html, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "data-email>customer3@example.test</td>"));
+        Assert.DoesNotContain("customer2@", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_table_has_exactly_the_seven_columns_with_Email_right_after_Phone_and_no_tickets_column_cards_or_counters()
     {
         var html = await GetAsync("/Customers/Units");
 
-        foreach (var column in new[] { "Customer Name", "Phone Number", "Project Name", "Unit Number", "Unit Code", "Status" })
+        foreach (var column in new[] { "Customer Name", "Phone Number", "Email", "Project Name", "Unit Number", "Unit Code", "Status" })
             Assert.Contains($"<th>{column}</th>", html, StringComparison.Ordinal);
-        Assert.Equal(6, System.Text.RegularExpressions.Regex.Matches(html, "<th>").Count);
+        Assert.Equal(7, System.Text.RegularExpressions.Regex.Matches(html, "<th>").Count);
+        Assert.True(html.IndexOf("<th>Phone Number</th>", StringComparison.Ordinal) < html.IndexOf("<th>Email</th>", StringComparison.Ordinal));
+        Assert.True(html.IndexOf("<th>Email</th>", StringComparison.Ordinal) < html.IndexOf("<th>Project Name</th>", StringComparison.Ordinal));
+        Assert.Contains("data-email>customer435021@example.test</td>", html, StringComparison.Ordinal);   // the full address, not shortened
         Assert.DoesNotContain("Tickets</th>", html, StringComparison.Ordinal);
         Assert.DoesNotContain("stat-card", html, StringComparison.Ordinal);
         Assert.DoesNotContain("kpi", html, StringComparison.OrdinalIgnoreCase);
