@@ -114,6 +114,12 @@
   }
 
   live.addEventListener("click", function (event) {
+    if (event.target.closest("[data-mgmt='open-more']")) {
+      var more = document.getElementById("mgmt-more");
+      more.open = !more.open;
+      if (more.open) more.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
     if (!event.target.closest("[data-mgmt='refresh']")) return;
     event.preventDefault();
     refresh(true);

@@ -1,0 +1,17 @@
+@using System.Globalization
+@using TigerCS.Web.Pages.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.ManagementBarView
+@{
+    // SVG geometry, not inline styles: the Content Security Policy does not allow style attributes.
+    var sum = Model.Parts.Sum(p => p.Count);
+    var x = 0d;
+    static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+}
+<svg class="@Model.CssClass" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">
+    @foreach (var part in Model.Parts.Where(p => p.Count > 0))
+    {
+        var width = part.Count * 100d / sum;
+        <rect class="@part.CssClass" x="@N(x)" y="0" width="@N(width)" height="1" />
+        x += width;
+    }
+</svg>

@@ -102,6 +102,7 @@
                 }
                 <p class="mgmt-status__problem" data-mgmt="refresh-problem" role="alert" hidden></p>
                 <a class="btn btn-sm" data-mgmt="refresh" href="@Model.RefreshHref">Refresh</a>
+                <button type="button" class="btn btn-sm" data-mgmt="open-more">Sources &amp; closures</button>
                 <a class="btn btn-sm mgmt-export" id="mgmt-export" href="@Model.ExportHref">Export Excel</a>
             </div>
 
@@ -109,22 +110,22 @@
                 <div class="mgmt-kpis__group">
                     <h2 class="mgmt-kpis__title">Selected period</h2>
                     <dl class="mgmt-kpis__row mgmt-kpis__row--period">
-                        <div class="mgmt-kpi">
+                        <div class="mgmt-kpi mgmt-kpi--blue">
                             <dt>Received</dt>
                             <dd><a class="mgmt-kpi__value" data-stat="received" href="@Model.TicketsHref(all, ManagementMetric.Total)">@IndexModel.Count(total.TotalTickets)</a></dd>
                             <dd class="mgmt-kpi__sub">Closure Rate @IndexModel.Percent(total.ClosureRatePercent): <a data-stat="closure-rate" href="@Model.TicketsHref(all, ManagementMetric.CreatedThenClosed)">@IndexModel.Count(total.CreatedThenClosedTickets) closed</a> · <span data-stat="created-awaiting">@IndexModel.Count(total.CreatedStillOpenTickets) open · @IndexModel.Count(total.CreatedAwaitingClosureTickets) awaiting closure</span></dd>
                         </div>
-                        <div class="mgmt-kpi">
+                        <div class="mgmt-kpi mgmt-kpi--mint">
                             <dt>Closed</dt>
                             <dd><a class="mgmt-kpi__value" data-stat="closed" href="@Model.TicketsHref(all, ManagementMetric.Closed)">@IndexModel.Count(total.ClosedTickets)</a></dd>
-                            <dd class="mgmt-kpi__sub"><a data-stat="closed-human" href="@Model.TicketsHref(all, ManagementMetric.ClosedByHuman)">Human @IndexModel.Count(total.ClosedByHumanAgent)</a> · <a data-stat="closed-ai" href="@Model.TicketsHref(all, ManagementMetric.ClosedByAi)">AI @IndexModel.Count(total.ClosedByAiAgent)</a> · <a data-stat="closed-other" href="@Model.TicketsHref(all, ManagementMetric.ClosedByOther)">Other @IndexModel.Count(total.ClosedByOther)</a></dd>
+                            <dd class="mgmt-kpi__sub">Closed in the period</dd>
                         </div>
-                        <div class="mgmt-kpi">
+                        <div class="mgmt-kpi mgmt-kpi--lav">
                             <dt title="@IndexModel.SlaHint">SLA Compliance</dt>
                             <dd><span class="mgmt-kpi__value">@IndexModel.Percent(total.SlaCompliancePercent)</span></dd>
                             <dd class="mgmt-kpi__sub">@(total.SlaEvaluated > 0 ? $"{IndexModel.Count(total.SlaMet)} met of {IndexModel.Count(total.SlaEvaluated)}" : "Nothing evaluated")</dd>
                         </div>
-                        <div class="mgmt-kpi">
+                        <div class="mgmt-kpi mgmt-kpi--sand">
                             <dt>Average Review Score</dt>
                             <dd>@if (total.AverageReviewScore is not null) { <a class="mgmt-kpi__value" data-stat="review-score" href="@Model.TicketsHref(all, ManagementMetric.ReviewScore)">@IndexModel.Score(total.AverageReviewScore)<small> / 5</small></a> } else { <span class="mgmt-kpi__value">@IndexModel.NotAvailable</span> }</dd>
                             <dd class="mgmt-kpi__sub"><a data-stat="reviewed" href="@Model.TicketsHref(all, ManagementMetric.Reviewed)">@IndexModel.Count(total.ReviewedTickets) reviewed</a> · <a data-stat="not-reviewed" href="@Model.TicketsHref(all, ManagementMetric.NotReviewed)">@IndexModel.Count(total.NotReviewedTickets) not</a>@(data.ReviewsAreTestMode ? " · test mode" : "")</dd>
@@ -134,11 +135,11 @@
                 <div class="mgmt-kpis__group mgmt-kpis__group--backlog">
                     <h2 class="mgmt-kpis__title">Current backlog</h2>
                     <dl class="mgmt-kpis__row mgmt-kpis__row--backlog">
-                        <div class="mgmt-kpi">
+                        <div class="mgmt-kpi mgmt-kpi--slate">
                             <dt>Open</dt>
                             <dd><a class="mgmt-kpi__value" data-stat="open" href="@Model.TicketsHref(all, ManagementMetric.Open)">@IndexModel.Count(total.OpenTickets)</a></dd>
                         </div>
-                        <div class="mgmt-kpi">
+                        <div class="mgmt-kpi mgmt-kpi--slate">
                             <dt title="Resolved, not closed">Awaiting Closure</dt>
                             <dd><a class="mgmt-kpi__value" data-stat="awaiting" href="@Model.TicketsHref(all, ManagementMetric.AwaitingClosure)">@IndexModel.Count(total.AwaitingClosureTickets)</a></dd>
                         </div>
@@ -150,11 +151,54 @@
                 </div>
             </section>
 
-            <section class="mgmt-card mgmt-companies" aria-label="Company summaries">
-                <div class="mgmt-card__head">
-                    <h2 class="mgmt-card__title">Companies</h2>
+            <section class="mgmt-companies" aria-label="Company summaries">
+                <div class="mgmt-section-head">
+                    <h2 class="mgmt-section-title">Companies <span>selected period, with backlog now</span></h2>
                     <label class="mgmt-toggle"><input type="checkbox" id="mgmt-show-departments" /> Show departments</label>
                 </div>
+                <div class="mgmt-cards">
+                    @foreach (var company in data.Companies)
+                    {
+                        var key = company.CompanyKey;
+                        <article class="mgmt-co mgmt-c--@key" data-company="@key">
+                            <h3><a href="@Model.CompanyHref(key)">@company.CompanyName</a></h3>
+                            <dl class="mgmt-co__main">
+                                <div><dt>Received</dt><dd><a data-stat="received" href="@Model.TicketsHref(key, ManagementMetric.Total)">@IndexModel.Count(company.TotalTickets)</a></dd></div>
+                                <div><dt title="Closed = Human + AI + Other. It can exceed Received: it includes tickets received before the period.">Closed</dt><dd><a data-stat="closed" href="@Model.TicketsHref(key, ManagementMetric.Closed)">@IndexModel.Count(company.ClosedTickets)</a></dd></div>
+                            </dl>
+                            <dl class="mgmt-co__quality">
+                                <div><dt title="@IndexModel.SlaHint N/A: nothing to measure.">SLA compliance</dt><dd>@IndexModel.Percent(company.SlaCompliancePercent)</dd></div>
+                                <div><dt>Review score</dt><dd>@if (company.AverageReviewScore is not null) { <a data-stat="review-score" href="@Model.TicketsHref(key, ManagementMetric.ReviewScore)">@IndexModel.Score(company.AverageReviewScore)</a> } else { @IndexModel.NotAvailable }</dd></div>
+                            </dl>
+                            <div class="mgmt-co__closers">
+                                @await Html.PartialAsync("_ManagementBar", new ManagementBarView("mgmt-split",
+                                    [new("mgmt-key--human", company.ClosedByHumanAgent), new("mgmt-key--ai", company.ClosedByAiAgent), new("mgmt-key--other", company.ClosedByOther)]))
+                                <dl>
+                                    <div class="mgmt-key mgmt-key--human"><dt>Human</dt><dd><a data-stat="closed-human" href="@Model.TicketsHref(key, ManagementMetric.ClosedByHuman)">@IndexModel.Count(company.ClosedByHumanAgent)</a></dd></div>
+                                    <div class="mgmt-key mgmt-key--ai"><dt>AI</dt><dd><a data-stat="closed-ai" href="@Model.TicketsHref(key, ManagementMetric.ClosedByAi)">@IndexModel.Count(company.ClosedByAiAgent)</a></dd></div>
+                                    <div class="mgmt-key mgmt-key--other"><dt>Other</dt><dd><a data-stat="closed-other" href="@Model.TicketsHref(key, ManagementMetric.ClosedByOther)">@IndexModel.Count(company.ClosedByOther)</a></dd></div>
+                                </dl>
+                            </div>
+                            <dl class="mgmt-co__now">
+                                <div><dt>Open</dt><dd><a data-stat="open" href="@Model.TicketsHref(key, ManagementMetric.Open)">@IndexModel.Count(company.OpenTickets)</a></dd></div>
+                                <div><dt title="Resolved, not closed">Awaiting</dt><dd><a data-stat="awaiting" href="@Model.TicketsHref(key, ManagementMetric.AwaitingClosure)">@IndexModel.Count(company.AwaitingClosureTickets)</a></dd></div>
+                                <div class="@(company.SlaBreachedTickets > 0 ? "mgmt-co__breach" : null)"><dt>Breached</dt><dd><a data-stat="breached" href="@Model.TicketsHref(key, ManagementMetric.SlaBreached)">@IndexModel.Count(company.SlaBreachedTickets)</a></dd></div>
+                            </dl>
+                        </article>
+                    }
+                </div>
+                @if (rows.Contains(unclassified))
+                {
+                    @await Html.PartialAsync("_ManagementStrip", new ManagementStripView(unclassified, "Unclassified", "unclassified",
+                        $"No company can be determined. {IndexModel.Percent(Model.UnclassifiedShare)} of received.",
+                        Model.CompanyHref(ManagementCompanyKeys.Unclassified), m => Model.TicketsHref(ManagementCompanyKeys.Unclassified, m)))
+                }
+                @await Html.PartialAsync("_ManagementStrip", new ManagementStripView(total, Model.Company is null ? total.CompanyName : "Total · " + Model.CompanyName, "total",
+                    null, null, m => Model.TicketsHref(all, m)))
+            </section>
+
+            <section class="mgmt-card mgmt-departments" aria-label="Companies and departments">
+                <h2 class="mgmt-section-title">Departments</h2>
                 <div class="table-scroll">
                     <table class="mgmt-table">
                         <thead>
@@ -198,11 +242,24 @@
                 </div>
             </section>
 
+            @{
+                var companyParts = rows.Select(c => new ManagementSlice(c.CompanyName, "mgmt-c--" + c.CompanyKey, c.TotalTickets)).ToList();
+                var closerParts = new List<ManagementSlice>
+                {
+                    new("Human", "mgmt-key--human", total.ClosedByHumanAgent),
+                    new("AI", "mgmt-key--ai", total.ClosedByAiAgent),
+                    new("Other", "mgmt-key--other", total.ClosedByOther)
+                };
+            }
+            <div class="mgmt-lower">
+                @await Html.PartialAsync("_ManagementDonut", new ManagementDonutView("Tickets by company", "received", total.TotalTickets, companyParts))
+                @await Html.PartialAsync("_ManagementDonut", new ManagementDonutView("Resolved by", "closed", total.ClosedTickets, closerParts))
             <section class="mgmt-card mgmt-campaigns" aria-label="Latest campaign summary" data-mgmt="campaigns" data-campaigns-src="@Model.CampaignsHref">
-                <h2 class="mgmt-panel__title">Latest Campaign Summary</h2>
+                <h2 class="mgmt-panel__title">Latest Campaigns</h2>
                 <p class="text-secondary">Loading campaign results…</p>
                 <noscript><a href="/CampaignTracking">Open Campaign Tracking</a></noscript>
             </section>
+            </div>
 
             <details class="mgmt-more" id="mgmt-more">
                 <summary>Ticket sources and closures</summary>
