@@ -107,7 +107,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
     }
 
     [Fact]
-    public async Task TheDashboard_ShowsOneKpiRow_AnEqualCardPerCompany_AndTheDepartmentTable()
+    public async Task TheDashboard_ShowsOneKpiRow_ACompanyComparison_AndTheDepartmentTable()
     {
         var response = await GetAsync("/ManagementDashboard", Roles.CsManager);
         var html = await response.Content.ReadAsStringAsync();
@@ -130,10 +130,11 @@ public sealed class ManagementDashboardPageTests : IDisposable
             Assert.Contains(label, html, StringComparison.Ordinal);
         }
 
-        // One card per company - Sabeel and Hirmas separately - and one detail table with the departments, hidden until asked for.
-        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "<article class=\"mgmt-co ").Count);
+        // One comparison row per company - Sabeel and Hirmas separately - and one detail table with the departments, hidden until asked for.
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "<tr class=\"mgmt-row (?!mgmt-c--Unclassified)").Count);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "class=\"mgmt-table\""));
-        Assert.Contains("mgmt-strip--total", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("mgmt-strip", html, StringComparison.Ordinal);   // no second copy of the overall figures
+        Assert.Contains(">Closure Rate</dt>", html, StringComparison.Ordinal);
         Assert.DoesNotContain(" style=\"", html, StringComparison.Ordinal);   // the Content Security Policy blocks style attributes
         Assert.Contains("id=\"mgmt-show-departments\" />", html, StringComparison.Ordinal);   // unchecked
         Assert.DoesNotContain("data-company=\"Leasing\"", html, StringComparison.Ordinal);

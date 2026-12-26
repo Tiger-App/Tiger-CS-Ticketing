@@ -12,13 +12,7 @@ namespace TigerCS.Web.Pages.ManagementDashboard;
 /// <summary>One row of the company table: its figures and the drill-down link for each.</summary>
 public sealed record ManagementRowView(ManagementCompanyStatsDto Stats, Func<ManagementMetric, string> Href);
 
-/// <summary>A full-width line of figures: the overall total, or the tickets with no company.</summary>
-public sealed record ManagementStripView(
-    ManagementCompanyStatsDto Stats, string Label, string Tone, string? Hint, string? CompanyHref, Func<ManagementMetric, string> Href);
-
-/// <summary>One donut: its centre total and the slices behind it.</summary>
-public sealed record ManagementDonutView(string Title, string Unit, int Total, IReadOnlyList<ManagementSlice> Slices);
-
+/// <summary>One slice of the resolution chart.</summary>
 public sealed record ManagementSlice(string Name, string CssClass, int Count);
 
 /// <summary>One stacked bar: each part's width is its share of the parts' sum.</summary>
