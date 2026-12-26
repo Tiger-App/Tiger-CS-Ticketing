@@ -40,6 +40,7 @@ public sealed class ChatbotInactivityCloseJob(IServiceScopeFactory scopeFactory,
         }
 
         int closed = 0, excluded = 0, lostRace = 0, notDue = 0, failed = 0;
+        var unknown = new List<long>();
         foreach (var interactionId in due)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -56,6 +57,7 @@ public sealed class ChatbotInactivityCloseJob(IServiceScopeFactory scopeFactory,
                     case ChatbotInactivityCloseOutcome.Closed: closed++; break;
                     case ChatbotInactivityCloseOutcome.Excluded: excluded++; break;
                     case ChatbotInactivityCloseOutcome.LostRace: lostRace++; break;
+                    case ChatbotInactivityCloseOutcome.LeftOpenUnknown: unknown.Add(interactionId); break;
                     default: notDue++; break;
                 }
             }
@@ -69,5 +71,12 @@ public sealed class ChatbotInactivityCloseJob(IServiceScopeFactory scopeFactory,
         logger.LogInformation(
             "Chatbot inactivity pass: {Closed} closed, {Excluded} excluded (human follow-up/ended/not closable), {LostRace} lost to a concurrent writer, {NotDue} no longer due, {Failed} failed.",
             closed, excluded, lostRace, notDue, failed);
+
+        if (unknown.Count > 0)
+        {
+            logger.LogInformation(
+                "Chatbot inactivity pass left {LeftOpenUnknown} timed-out interaction(s) open in an unknown state ({Reason}): {TicketInteractionIds}.",
+                unknown.Count, "NoWaitingEvidence", unknown);
+        }
     }
 }

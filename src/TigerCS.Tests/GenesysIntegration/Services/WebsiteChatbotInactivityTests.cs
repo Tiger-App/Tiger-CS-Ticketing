@@ -29,6 +29,8 @@ public class WebsiteChatbotInactivityTests
         var result = await f.Ingestion.IngestAsync(
             ServiceAccount, new GenesysInquiryDto(conv, channel, CustomerPhone: Phone, DepartmentId: department.DepartmentId));
         Assert.Equal(GenesysIngestionOutcome.TicketCreated, result.Outcome);
+        await f.ConversationEnd.AppendTranscriptAsync(
+            ServiceAccount, conv, [new GenesysTranscriptMessageDto("VirtualAgent", DateTime.UtcNow, "How can I help?", ExternalMessageId: "bot-hello")], ticketId: result.Ticket!.TicketId);
         return (f, result.Ticket!.TicketId, conv);
     }
 

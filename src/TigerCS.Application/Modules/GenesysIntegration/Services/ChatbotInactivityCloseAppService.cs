@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using TigerCS.Application.Abstractions;
 using TigerCS.Application.Modules.GenesysIntegration.Abstractions;
 using TigerCS.Application.Modules.IdentityAndAccess.Abstractions;
@@ -21,7 +22,10 @@ public enum ChatbotInactivityCloseOutcome
     Excluded,
 
     /// <summary>A customer reply, another worker or a ticket edit won the race; this call changed nothing. Safe — the other writer's outcome stands.</summary>
-    LostRace
+    LostRace,
+
+    /// <summary>Timed out, but nothing stored shows the bot is waiting on the customer: left open, logged.</summary>
+    LeftOpenUnknown
 }
 
 /// <summary>
@@ -86,7 +90,11 @@ public sealed class ChatbotInactivityCloseAppService(
     TicketLifecycleAppService lifecycleAppService,
     ITicketingUnitOfWork unitOfWork,
     TimeProvider timeProvider,
-    IAuditEntryWriter? auditWriter = null)
+    TicketHumanInvolvementEvaluator involvementEvaluator,
+    InteractionClockStopper clockStopper,
+    ITicketInteractionRepository interactionRepository,
+    IAuditEntryWriter? auditWriter = null,
+    ILogger<ChatbotInactivityCloseAppService>? logger = null)
 {
     /// <summary>Upper bound on candidates examined per job run; the next run takes the rest.</summary>
     public const int BatchSize = 100;
@@ -181,7 +189,7 @@ public sealed class ChatbotInactivityCloseAppService(
             return await SaveExcludedAsync(cancellationToken);
         }
 
-        return await CloseAsync(
+        return await CloseIfAiOnlyAsync(
             interaction, ticket!, reporter!.Value, CustomerInactiveReasonFor((int)timeout.TotalMinutes), cancellationToken);
     }
 
@@ -213,12 +221,103 @@ public sealed class ChatbotInactivityCloseAppService(
             return await CancelTimerAsync(interaction, cancellationToken);
         }
 
-        return await CloseAsync(interaction, ticket!, reporter!.Value, ReasonFor((int)timeout.TotalMinutes), cancellationToken);
+        return await CloseIfAiOnlyAsync(interaction, ticket!, reporter!.Value, ReasonFor((int)timeout.TotalMinutes), cancellationToken);
     }
 
     private async Task<bool> HumanAgentHasSpokenAsync(TicketInteraction interaction, CancellationToken cancellationToken) =>
         (await conversationRepository.ListMessagesAsync(interaction.TicketInteractionId, cancellationToken))
         .Any(m => m.Sender == InteractionMessageSender.HumanAgent);
+
+    /// <summary>The ticket-level checks every closure must pass, after the interaction's own timer and exclusions.</summary>
+    private async Task<ChatbotInactivityCloseOutcome> CloseIfAiOnlyAsync(
+        TicketInteraction interaction, Ticket ticket, Guid reporter, string reason, CancellationToken cancellationToken)
+    {
+        var involvement = await involvementEvaluator.EvaluateAsync(ticket, cancellationToken);
+        if (involvement.Kind != HumanInvolvementKind.AiOnly)
+        {
+            return await StandDownAsync(interaction, ticket, reporter, involvement, cancellationToken);
+        }
+
+        if (!await IsWaitingOnCustomerAsync(interaction, cancellationToken))
+        {
+            // The timers are kept: a bot line that is delivered late makes the conversation eligible.
+            logger?.LogDebug(
+                "Inactivity closure left ticket {TicketId} open: interaction {TicketInteractionId} has no stored evidence the bot is waiting ({Reason}).",
+                ticket.TicketId, interaction.TicketInteractionId, "NoWaitingEvidence");
+            return ChatbotInactivityCloseOutcome.LeftOpenUnknown;
+        }
+
+        if (await HasAnotherActiveInteractionAsync(interaction, cancellationToken))
+        {
+            return ChatbotInactivityCloseOutcome.NotDue;
+        }
+
+        return await CloseAsync(interaction, ticket, reporter, reason, cancellationToken);
+    }
+
+    /// <summary>
+    /// Positive evidence only: the last non-system line is the bot's, or Genesys reported <c>awaitingCustomerReply</c> and no customer line is
+    /// the last one. Silence with nothing stored is an unknown state, not inactivity.
+    /// </summary>
+    private async Task<bool> IsWaitingOnCustomerAsync(TicketInteraction interaction, CancellationToken cancellationToken)
+    {
+        var last = (await conversationRepository.ListMessagesAsync(interaction.TicketInteractionId, cancellationToken))
+            .Where(m => m.Sender != InteractionMessageSender.System)
+            .OrderByDescending(m => m.SentAtUtc)
+            .ThenByDescending(m => m.Sequence)
+            .FirstOrDefault();
+
+        return last is null
+            ? interaction.AwaitingCustomerReplySinceUtc is not null
+            : last.Sender == InteractionMessageSender.VirtualAgent
+                || (last.Sender != InteractionMessageSender.Customer && interaction.AwaitingCustomerReplySinceUtc is not null);
+    }
+
+    /// <summary>Another conversation of the same ticket whose clock has not run out: the ticket is not inactive.</summary>
+    private async Task<bool> HasAnotherActiveInteractionAsync(TicketInteraction interaction, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        return (await interactionRepository.ListByTicketIdAsync(interaction.TicketId, cancellationToken))
+            .Any(i => i.TicketInteractionId != interaction.TicketInteractionId
+                && !i.IsEnded
+                && ((i.LastCustomerInteractionAtUtc is { } last && options.CustomerInactivityTimeout is { } inactivity && now - last <= inactivity)
+                    || (i.AwaitingCustomerReplySinceUtc is { } since && options.AwaitingReplyTimeout is { } awaiting && now - since <= awaiting)));
+    }
+
+    /// <summary>A person is, or may be, involved: stop the clocks on the whole ticket and close nothing. Never changes owner, department or flags.</summary>
+    private async Task<ChatbotInactivityCloseOutcome> StandDownAsync(
+        TicketInteraction interaction, Ticket ticket, Guid reporter, HumanInvolvement involvement, CancellationToken cancellationToken)
+    {
+        await clockStopper.StopAllAsync(ticket.TicketId, cancellationToken);
+        logger?.LogInformation(
+            "Inactivity closure left ticket {TicketId} open: interaction {TicketInteractionId}, involvement {InvolvementKind}, reason {Reason}.",
+            ticket.TicketId, interaction.TicketInteractionId, involvement.Kind, involvement.Reason);
+        if (involvement.Kind != HumanInvolvementKind.Unknown && auditWriter is not null)
+        {
+            await auditWriter.WriteAsync(
+                reporter,
+                "ChatbotInactivityCloseSkippedHumanActive",
+                "Ticket",
+                ticket.TicketId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                beforeValue: null,
+                afterValue: $"TicketId={ticket.TicketId};InteractionId={interaction.TicketInteractionId};Reason={involvement.Reason};TicketStatus={ticket.TicketStatus}",
+                correlationId: Guid.NewGuid(),
+                cancellationToken);
+        }
+
+        return await SaveExcludedAsync(cancellationToken);
+    }
+
+    /// <summary>Run again inside the closing transaction, immediately before it is saved: true only while the closure is still right.</summary>
+    private async Task<bool> IsStillEligibleAsync(TicketInteraction interaction, Ticket ticket, CancellationToken cancellationToken) =>
+        !interaction.IsEnded
+        && !interaction.RequiresHumanFollowUp
+        && (interaction.LastCustomerInteractionAtUtc is not null
+            ? options.CustomerInactivityTimeout is { } inactivity && interaction.IsCustomerInactive(timeProvider.GetUtcNow().UtcDateTime, inactivity)
+            : options.AwaitingReplyTimeout is { } awaiting && interaction.IsInactivityTimeoutDue(timeProvider.GetUtcNow().UtcDateTime, awaiting))
+        && (await involvementEvaluator.EvaluateAsync(ticket, cancellationToken)).Kind == HumanInvolvementKind.AiOnly
+        && await IsWaitingOnCustomerAsync(interaction, cancellationToken)
+        && !await HasAnotherActiveInteractionAsync(interaction, cancellationToken);
 
     /// <summary>
     /// A person has spoken in the conversation: mark the ticket as human work (sticky, stops both clocks) and record why nothing was closed.
@@ -253,7 +352,8 @@ public sealed class ChatbotInactivityCloseAppService(
             result = await lifecycleAppService.CloseForCustomerInactivityAsync(
                 reporter, ticket.TicketId, reason,
                 beforeCommit: closedAtUtc => interaction.RecordInactivityClosure(closedAtUtc),
-                cancellationToken);
+                cancellationToken: cancellationToken,
+                confirmStillEligible: ct => IsStillEligibleAsync(interaction, ticket, ct));
         }
         catch (TicketConcurrentlyModifiedException)
         {

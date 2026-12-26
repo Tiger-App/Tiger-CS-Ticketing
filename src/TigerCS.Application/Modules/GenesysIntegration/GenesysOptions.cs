@@ -148,6 +148,15 @@ public sealed class GenesysOptions
     /// </summary>
     public string? ClassificationDepartmentCode { get; set; }
 
+    /// <summary>
+    /// Genesys agent ids that are bots / virtual agents (<c>Genesys:BotAgentIds</c>). The chatbot inactivity job does not treat them as a person.
+    /// Any other agent id keeps the ticket open, mapped to a TigerCS user or not. Empty by default.
+    /// </summary>
+    public string[] BotAgentIds { get; set; } = [];
+
+    public bool IsBotAgent(string? agentId) =>
+        !string.IsNullOrWhiteSpace(agentId) && BotAgentIds.Contains(agentId.Trim(), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The configured timeout, or null when automatic closure is switched off.</summary>
     public TimeSpan? CustomerInactivityTimeout =>
         CustomerInactivityTimeoutMinutes > 0 ? TimeSpan.FromMinutes(CustomerInactivityTimeoutMinutes) : null;

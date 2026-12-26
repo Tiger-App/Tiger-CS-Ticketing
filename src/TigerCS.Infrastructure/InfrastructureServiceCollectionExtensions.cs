@@ -403,6 +403,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<TigerCS.Application.Modules.QueueingIntegration.Abstractions.IQueueingStore, TigerCS.Infrastructure.Modules.QueueingIntegration.Repositories.QueueingStore>();
         services.AddSingleton<TigerCS.Application.Modules.QueueingIntegration.Abstractions.IQueueingEventLock, TigerCS.Infrastructure.Modules.QueueingIntegration.Repositories.InProcessQueueingEventLock>();
         services.AddScoped<TigerCS.Application.Modules.QueueingIntegration.Services.QueueingEventProcessor>();
+        services.AddScoped<InteractionClockStopper>();
+        services.AddScoped<TicketHumanInvolvementEvaluator>();
         services.AddScoped<ChatbotInactivityCloseAppService>();
         // AI-only 18-hour closure. Off unless AiOnlyAutoClose:Enabled is set; the job is registered only then (see Program.cs).
         services.Configure<AiOnlyAutoCloseOptions>(configuration.GetSection(AiOnlyAutoCloseOptions.SectionName));

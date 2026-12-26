@@ -205,7 +205,8 @@ public class ChatbotInactivityCloseTests
 
         // A brand-new closer over the same stores — as after an API restart or deploy.
         var restarted = new ChatbotInactivityCloseAppService(
-            f.Options, f.Conversations, f.Tickets, f.Handoffs, f.Departments, f.Lifecycle, f.UnitOfWork, f.Clock);
+            f.Options, f.Conversations, f.Tickets, f.Handoffs, f.Departments, f.Lifecycle, f.UnitOfWork, f.Clock,
+            f.Involvement, new InteractionClockStopper(f.Interactions), f.Interactions);
 
         var due = await restarted.ListDueAsync();
         Assert.Equal(ChatbotInactivityCloseOutcome.Closed, await restarted.TryCloseAsync(Assert.Single(due)));
@@ -270,7 +271,9 @@ public class ChatbotInactivityCloseTests
             ServiceAccount, new GenesysHandoffRequestDto(conv, AgentAvailable: false, Reason: "Customer asked for a person"));
         f.Clock.Advance(TimeSpan.FromMinutes(30));
 
-        Assert.Equal(ChatbotInactivityCloseOutcome.Excluded, await RunJobAsync(f));
+        // The handoff itself stops the clock, so there is no candidate left.
+        Assert.Null(f.InteractionFor(conv)!.AwaitingCustomerReplySinceUtc);
+        Assert.Equal(ChatbotInactivityCloseOutcome.NotDue, await RunJobAsync(f));
         Assert.NotEqual(TicketStatus.Closed, f.Tickets.All.Single().TicketStatus);
         Assert.Empty(f.Resolutions.Added);
     }

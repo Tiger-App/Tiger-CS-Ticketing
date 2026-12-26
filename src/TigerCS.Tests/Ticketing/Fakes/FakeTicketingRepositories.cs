@@ -595,10 +595,19 @@ public sealed class FakeTicketingUnitOfWork : ITicketingUnitOfWork
     /// <summary>1-based SaveChangesAsync call number on which to throw DuplicateWriteException (a TicketNumber collision). Null = never.</summary>
     public int? ThrowDuplicateWriteExceptionOnCall { get; set; }
 
-    public Task<ITicketingTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default)
+    /// <summary>Runs once, when the next transaction opens: stands in for a concurrent writer committing between a caller's decision and its save.</summary>
+    public Func<Task>? BeforeNextTransaction { get; set; }
+
+    public async Task<ITicketingTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default)
     {
+        if (BeforeNextTransaction is { } concurrentWriter)
+        {
+            BeforeNextTransaction = null;
+            await concurrentWriter();
+        }
+
         TransactionsBegun++;
-        return Task.FromResult<ITicketingTransaction>(new FakeTicketingTransaction(this));
+        return new FakeTicketingTransaction(this);
     }
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default)

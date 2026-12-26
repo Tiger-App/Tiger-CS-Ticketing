@@ -42,7 +42,8 @@ public sealed class GenesysAgentContextAppService(
     ITicketRepository ticketRepository,
     ITicketingUnitOfWork unitOfWork,
     IAuditEntryWriter auditWriter,
-    GenesysAgentHandlingHistory handlingHistory)
+    GenesysAgentHandlingHistory handlingHistory,
+    InteractionClockStopper? clockStopper = null)
 {
     public async Task<GenesysAgentContextResult> ResolveAsync(
         Guid callerEmployeeId, GenesysAgentContextDto request, CancellationToken cancellationToken = default)
@@ -105,6 +106,10 @@ public sealed class GenesysAgentContextAppService(
                 cancellationToken);
 
             await handlingHistory.RecordFirstHandlerAsync(interaction.TicketId, conversationId, agent, cancellationToken);
+            if (clockStopper is not null)
+            {
+                await clockStopper.StopAllAsync(interaction.TicketId, cancellationToken);
+            }
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

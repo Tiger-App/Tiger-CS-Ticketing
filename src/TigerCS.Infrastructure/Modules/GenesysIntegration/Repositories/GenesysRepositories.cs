@@ -110,7 +110,12 @@ public sealed class GenesysConversationRepository(TigerCsDbContext dbContext) : 
         await dbContext.TicketInteractions
             .AsNoTracking()
             .Where(i => i.AwaitingCustomerReplySinceUtc != null && i.AwaitingCustomerReplySinceUtc < cutoffUtc)
-            .OrderBy(i => i.AwaitingCustomerReplySinceUtc)
+            // Rows with nothing to suggest they can close (the customer spoke last) sort behind the rest, so they cannot fill every batch.
+            .OrderBy(i => dbContext.TicketInteractionMessages
+                .Where(m => m.TicketInteractionId == i.TicketInteractionId && m.Sender != InteractionMessageSender.System)
+                .OrderByDescending(m => m.SentAtUtc).ThenByDescending(m => m.Sequence)
+                .Select(m => (InteractionMessageSender?)m.Sender).FirstOrDefault() == InteractionMessageSender.Customer ? 1 : 0)
+            .ThenBy(i => i.AwaitingCustomerReplySinceUtc)
             .Select(i => i.TicketInteractionId)
             .Take(batchSize)
             .ToListAsync(cancellationToken);
@@ -121,7 +126,12 @@ public sealed class GenesysConversationRepository(TigerCsDbContext dbContext) : 
             .AsNoTracking()
             .Where(i => i.LastCustomerInteractionAtUtc != null && i.LastCustomerInteractionAtUtc < cutoffUtc
                 && i.InactivityClosedAtUtc == null && i.EndedAtUtc == null)
-            .OrderBy(i => i.LastCustomerInteractionAtUtc)
+            // Rows with evidence the bot is waiting go first: the ones left open as unknown stay tracked and must not starve them.
+            .OrderBy(i => i.AwaitingCustomerReplySinceUtc != null || dbContext.TicketInteractionMessages
+                .Where(m => m.TicketInteractionId == i.TicketInteractionId && m.Sender != InteractionMessageSender.System)
+                .OrderByDescending(m => m.SentAtUtc).ThenByDescending(m => m.Sequence)
+                .Select(m => (InteractionMessageSender?)m.Sender).FirstOrDefault() == InteractionMessageSender.VirtualAgent ? 0 : 1)
+            .ThenBy(i => i.LastCustomerInteractionAtUtc)
             .Select(i => i.TicketInteractionId)
             .Take(batchSize)
             .ToListAsync(cancellationToken);

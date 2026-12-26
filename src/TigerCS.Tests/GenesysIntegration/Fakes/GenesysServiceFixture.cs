@@ -141,6 +141,8 @@ public sealed class GenesysServiceFixture
     /// <summary>The chatbot customer-inactivity closer (the background job's whole body).</summary>
     public ChatbotInactivityCloseAppService InactivityClose { get; }
 
+    public TicketHumanInvolvementEvaluator Involvement { get; }
+
     /// <summary>The AI-only 18-hour closer (the background job's whole body), over the same stores and the REAL lifecycle service.</summary>
     public AiOnlyTicketAutoCloseAppService AiOnlyClose { get; }
 
@@ -285,7 +287,7 @@ public sealed class GenesysServiceFixture
         AgentHandoff = new GenesysAgentHandoffAppService(
             Options, Conversations, Handoffs, WorkflowEvents, Tickets, UnitOfWork, Audit, TimeProvider.System,
             callCenterFirst ? Departments : null, callCenterFirst ? TicketAssignments : null, callCenterFirst ? autoAssignment : null,
-            answeringAgents: AnsweringAgents, offerRecorder: OfferRecorder);
+            answeringAgents: AnsweringAgents, offerRecorder: OfferRecorder, clockStopper: new InteractionClockStopper(Interactions));
 
         RequestTypeClassification = new GenesysRequestTypeClassificationAppService(
             Tickets, Approvals, Conversations, Handoffs,
@@ -321,7 +323,8 @@ public sealed class GenesysServiceFixture
 
         ConversationEnd = new GenesysConversationEndAppService(
             Options, Conversations, Tickets, Handoffs, WorkflowEvents, sla.FirstHumanResponse,
-            UnitOfWork, Audit, TimeProvider.System, outboxWriter: outbox, offerRecorder: OfferRecorder);
+            UnitOfWork, Audit, Clock, outboxWriter: outbox, offerRecorder: OfferRecorder,
+            clockStopper: new InteractionClockStopper(Interactions), departmentRepository: Departments);
 
         var ticketQuery = new TicketQueryAppService(
             Tickets, DepartmentAssignments, new FakeTicketResolutionRepository(),
@@ -349,6 +352,8 @@ public sealed class GenesysServiceFixture
             sla.DueDates,
             new ReopenEligibilityService(StatusHistory, requestTypes, workflowTemplates, ReopenPolicy.Default), handlerRepository: FakeTicketInteractionHandlerRepository.Permissive(), ticketAssignmentRepository: TicketAssignments);
 
+        var auditReader = new AuditBackedReader(Audit);
+
         // Contract #3: the one update facade over the two services above.
         TicketUpdate = new GenesysTicketUpdateAppService(
             Options, Conversations, Tickets, Departments, Handoffs, UnitOfWork, ConversationEnd, AgentHandoff, AgentResolution, Audit,
@@ -358,16 +363,35 @@ public sealed class GenesysServiceFixture
             ticketAssignmentRepository: TicketAssignments,
             ticketNoteRepository: TicketNotes,
             defaultClassification: DefaultClassification,
-            offerRecorder: OfferRecorder);
+            offerRecorder: OfferRecorder,
+            clockStopper: new InteractionClockStopper(Interactions),
+            auditReader: auditReader);
+
+        Involvement = new TicketHumanInvolvementEvaluator(
+            Options, Conversations, Interactions, Tickets.Handlers, Handoffs, TicketAssignments, TicketNotes, auditReader);
 
         InactivityClose = new ChatbotInactivityCloseAppService(
-            Options, Conversations, Tickets, Handoffs, Departments, Lifecycle, UnitOfWork, Clock, Audit);
+            Options, Conversations, Tickets, Handoffs, Departments, Lifecycle, UnitOfWork, Clock,
+            Involvement, new InteractionClockStopper(Interactions), Interactions, Audit);
 
         AiOnlyClose = new AiOnlyTicketAutoCloseAppService(
             AiOnlyOptions, Tickets, Interactions, Conversations, Tickets.Handlers, Handoffs, TicketNotes, Lifecycle, Clock);
 
         AgentContext = new GenesysAgentContextAppService(
-            Options, AgentResolution, Conversations, Tickets, UnitOfWork, Audit, HandlingHistory);
+            Options, AgentResolution, Conversations, Tickets, UnitOfWork, Audit, HandlingHistory, new InteractionClockStopper(Interactions));
+    }
+
+    /// <summary>Reads back what the services wrote to the audit fake.</summary>
+    private sealed class AuditBackedReader(FakeAuditEntryWriter writer) : TigerCS.Application.Abstractions.IAuditEntryReader
+    {
+        public Task<IReadOnlyList<TigerCS.Domain.Audit.AuditEntry>> ListForTicketAsync(
+            long ticketId, IReadOnlyCollection<string> genesysConversationIds, IReadOnlyCollection<string> actions,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<TigerCS.Domain.Audit.AuditEntry>>(
+                writer.Entries
+                    .Where(e => actions.Contains(e.Action) && e.EntityType == "Ticket" && e.EntityId == ticketId.ToString())
+                    .Select(e => new TigerCS.Domain.Audit.AuditEntry(e.ActorEmployeeId, e.Action, e.EntityType, e.EntityId, e.BeforeValue, e.AfterValue, e.CorrelationId, DateTime.UtcNow))
+                    .ToList());
     }
 
     /// <summary>
