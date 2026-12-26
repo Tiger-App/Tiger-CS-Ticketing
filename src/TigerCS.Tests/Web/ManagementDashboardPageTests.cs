@@ -107,7 +107,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
     }
 
     [Fact]
-    public async Task TheDashboard_ShowsOneKpiRow_AndOneCompanyTable_WithTheRequiredFigures()
+    public async Task TheDashboard_ShowsOneKpiRow_AnEqualCardPerCompany_AndTheDepartmentTable()
     {
         var response = await GetAsync("/ManagementDashboard", Roles.CsManager);
         var html = await response.Content.ReadAsStringAsync();
@@ -130,9 +130,11 @@ public sealed class ManagementDashboardPageTests : IDisposable
             Assert.Contains(label, html, StringComparison.Ordinal);
         }
 
-        // One row per company - Sabeel and Hirmas separately - with its departments present but hidden until asked for; no company cards.
+        // One card per company - Sabeel and Hirmas separately - and one detail table with the departments, hidden until asked for.
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "<article class=\"mgmt-co ").Count);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "class=\"mgmt-table\""));
-        Assert.DoesNotContain("mgmt-co ", html, StringComparison.Ordinal);
+        Assert.Contains("mgmt-strip--total", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(" style=\"", html, StringComparison.Ordinal);   // the Content Security Policy blocks style attributes
         Assert.Contains("id=\"mgmt-show-departments\" />", html, StringComparison.Ordinal);   // unchecked
         Assert.DoesNotContain("data-company=\"Leasing\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("· Dubai", html, StringComparison.Ordinal);
@@ -375,6 +377,12 @@ public sealed class ManagementDashboardPageTests : IDisposable
         Assert.Contains("/CampaignTracking?from=2026-09-01&to=2026-09-10&companyId=1", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Reminder 12", html, StringComparison.Ordinal);
         Assert.Contains(">View Report</a>", html, StringComparison.Ordinal);
+        foreach (var column in new[] { ">Attempts</th>", ">Success</th>", ">Failed</th>", ">Unknown</th>", "Tiger Properties · " })
+        {
+            Assert.Contains(column, html, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain(" style=\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("WhatsApp:", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Open the full Campaign Tracking report", html, StringComparison.Ordinal);
     }

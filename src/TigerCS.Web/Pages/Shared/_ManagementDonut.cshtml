@@ -1,0 +1,33 @@
+@using System.Globalization
+@using TigerCS.Web.Pages.ManagementDashboard
+@model TigerCS.Web.Pages.ManagementDashboard.ManagementDonutView
+@{
+    // A circle of circumference 100, so each slice's dash length is its percentage.
+    const string radius = "15.9155";
+    var sum = Model.Slices.Sum(x => x.Count);
+    var offset = 0d;
+    static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+}
+<section class="mgmt-card mgmt-chart" aria-label="@Model.Title">
+    <h2 class="mgmt-section-title">@Model.Title <span>@Model.Unit</span></h2>
+    <div class="mgmt-chart__body">
+        <div class="mgmt-donut">
+            <svg viewBox="0 0 40 40" aria-hidden="true">
+                <circle class="mgmt-donut__track" cx="20" cy="20" r="@radius" />
+                @foreach (var slice in Model.Slices.Where(x => x.Count > 0))
+                {
+                    var length = slice.Count * 100d / sum;
+                    <circle class="mgmt-donut__slice @slice.CssClass" cx="20" cy="20" r="@radius" stroke-dasharray="@N(Math.Max(length - 0.6, 0.4)) 100" stroke-dashoffset="@N(-offset)" />
+                    offset += length;
+                }
+            </svg>
+            <p><strong>@IndexModel.Count(Model.Total)</strong> @Model.Unit</p>
+        </div>
+        <ul>
+            @foreach (var slice in Model.Slices)
+            {
+                <li class="@slice.CssClass"><span>@slice.Name</span><strong>@IndexModel.Count(slice.Count)</strong><em>@IndexModel.ShareText(slice.Count, Model.Total)</em></li>
+            }
+        </ul>
+    </div>
+</section>

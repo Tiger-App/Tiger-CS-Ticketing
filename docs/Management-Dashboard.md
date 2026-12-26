@@ -124,18 +124,16 @@ Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties
 
 ## Layout (executive redesign)
 
-> Written before the Sabeel / Hirmas split: read "three group cards" as one card per company.
+UI only: no calculation, classification, authorization, filter, export or drill-down changed, and there is no migration. Styles are scoped to `.mgmt-page` / `.mgmt-exec` in `site.css`.
 
-UI only: no calculation, classification, authorization, filter, export or drill-down changed, and there is no migration. Styles are scoped to `.mgmt-page` / `.mgmt-exec` in `site.css`; the operational Dashboard and Collections are untouched.
-
-* Compact header: title, period, From / To / Apply (Clear) and Export Excel on one row.
-* An overall KPI strip splits **Selected period** (Tickets Received, Tickets Closed, SLA Compliance with a bar, Average Review Score, and the Human / AI closure split) from **Current backlog** (Open Tickets, SLA Breached - not limited to the period).
-* Three group cards side by side (one accent each: gold, teal, indigo - never a status colour; originally four cards in a 2 x 2 grid, since reduced to three): Received / Closed | Open / SLA Breached, an SLA Compliance bar, gold horizontal stars with the score out of 5, and one row of Closed by Human Agent / AI Agent (count and share). **View Details** opens the company dashboard.
-* **N/A** (never 0% or 0.0) when no SLA was evaluated or no review is eligible. SLA Breached is green at 0 and red above 0.
-* Closed can exceed Received because Closed counts every ticket closed in the period, including ones received earlier; the Closed column header says so in its tooltip.
-* No alert banners or footnotes. SLA breaches and Unclassified tickets are reached through their numbers (Unclassified is a table row); explanations are tooltips.
-* The stars were stacked vertically because their styles lived only under `.dashboard-workspace`; they are now styled for the Management pages.
-* Screenshots: `docs/images/management-dashboard-redesign/`. It fits 1920x1080 and 1440x900 without scrolling.
+* KPI cards, split into **Selected period** (Received, Closed, SLA Compliance, Average Review Score) and **Current backlog** (Open, Awaiting Closure, SLA Breached).
+* One equal-sized card per company (Received, Closed, SLA, Review, Human / AI / Other, Open, Awaiting, Breached), then an overall totals bar. Unclassified tickets get their own bar, only when there are any.
+* **Show departments** opens the detail table with every company and department figure.
+* Donuts for received tickets by company and closures by Human / AI / Other.
+* Latest campaigns: name, company, channel, sending date, Attempts, Success, Failed and Unknown (pending or unrecognised), with each share of attempts.
+* **Sources & closures** opens the source, closed-by and employee closure lists.
+* Charts and bars are SVG: the Content Security Policy does not allow `style` attributes.
+* **N/A** (never 0% or 0.0) when nothing can be measured. Red marks SLA breaches and failures.
 
 ## Ticket Review drill-downs, hover states and the company detail layout
 
