@@ -135,10 +135,10 @@ public sealed class ManagementDashboardPageTests : IDisposable
         Assert.DoesNotContain("mgmt-co ", html, StringComparison.Ordinal);
         Assert.Contains("id=\"mgmt-show-departments\" />", html, StringComparison.Ordinal);   // unchecked
         Assert.DoesNotContain("data-company=\"Leasing\"", html, StringComparison.Ordinal);
-        Assert.Contains("· Dubai", html, StringComparison.Ordinal);
-        Assert.Contains("· Sharjah", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("· Dubai", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("· Sharjah", html, StringComparison.Ordinal);
         Assert.Contains("/ManagementDashboard/Tickets?company=Hirmas&amp;metric=Total&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10&amp;departmentId=3", html, StringComparison.Ordinal);
-        Assert.Contains("data-mgmt=\"unclassified\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("mgmt-alert", html, StringComparison.Ordinal);
         // The numbers are drill-down links carrying the company, the figure and the UAE range.
         Assert.Contains("/ManagementDashboard/Tickets?company=Sabeel&amp;metric=Open&amp;dateFrom=2026-09-01&amp;dateTo=2026-09-10", html, StringComparison.Ordinal);
     }
@@ -153,13 +153,13 @@ public sealed class ManagementDashboardPageTests : IDisposable
         Assert.DoesNotContain("0.0 / 5", html, StringComparison.Ordinal);
         // The overall score is out of 5.
         Assert.Contains("/ 5", html, StringComparison.Ordinal);
-        // Unclassified is an actionable alert with count and share, and a row of the table.
+        // No banners: Unclassified stays a table row whose numbers open its tickets, its share in a tooltip.
         Assert.Contains("data-company=\"Unclassified\"", html, StringComparison.Ordinal);
-        Assert.Contains("mgmt-alert--warn", html, StringComparison.Ordinal);
-        Assert.Contains("Review tickets", html, StringComparison.Ordinal);
-        Assert.Contains("of received", html, StringComparison.Ordinal);
-        // Selected-period figures are told apart from the backlog, and Closed above Received is explained.
-        Assert.Contains("Closed can exceed Received", html, StringComparison.Ordinal);
+        Assert.Contains("/ManagementDashboard/Tickets?company=Unclassified&amp;metric=Total", html, StringComparison.Ordinal);
+        Assert.Contains("of received.\"", html, StringComparison.Ordinal);
+        // The explanation of Closed above Received is a tooltip, not a footnote.
+        Assert.Contains("title=\"Closed = Human + AI + Other. It can exceed Received", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("class=\"mgmt-note\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Total Tickets", html, StringComparison.Ordinal);
     }
 
@@ -374,7 +374,9 @@ public sealed class ManagementDashboardPageTests : IDisposable
         Assert.Contains("/CampaignTracking/Details?campaignId=11&outcome=failed&from=2026-09-08&to=2026-09-08", html, StringComparison.Ordinal);
         Assert.Contains("/CampaignTracking?from=2026-09-01&to=2026-09-10&companyId=1", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Reminder 12", html, StringComparison.Ordinal);
-        Assert.Contains("WhatsApp: no sending recorded", html, StringComparison.Ordinal);
+        Assert.Contains(">View Report</a>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("WhatsApp:", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Open the full Campaign Tracking report", html, StringComparison.Ordinal);
     }
 
     [Fact]

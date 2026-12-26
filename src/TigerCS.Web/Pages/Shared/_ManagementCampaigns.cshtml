@@ -7,7 +7,10 @@
     var report = Model.Report;
     static string Text(MetricCellDto cell) => cell.Value is { } v ? v.ToString("N0", CultureInfo.InvariantCulture) : MetricStates.Label(cell.State);
 }
-<h2 class="mgmt-panel__title">Latest Campaign Summary <span>latest actual sending per company and channel in the period</span></h2>
+<div class="mgmt-card__head">
+    <h2 class="mgmt-panel__title" title="Latest actual sending per company and channel in the period">Latest Campaign Summary</h2>
+    <a class="mgmt-report-link" href="@Model.ReportHref">View Report</a>
+</div>
 @if (report is null)
 {
     <p data-campaigns="unavailable">@(Model.Outcome == ApiOutcome.Forbidden
@@ -38,7 +41,7 @@ else
     {
         <div class="table-scroll">
             <table class="data-table">
-                <thead><tr><th>Company</th><th>Campaign</th><th>Channel</th><th>Sending date (UAE)</th><th>Attempts</th><th>Success</th><th>Failed</th><th>Success rate</th></tr></thead>
+                <thead><tr><th>Company</th><th>Campaign</th><th>Channel</th><th>Sending date (UAE)</th><th>Attempts</th><th title="@(Model.Latest.Any(x => x.Channel == "Voice") ? TigerCS.Web.Pages.CampaignTracking.IndexModel.VoiceSuccessNote : null)">Success</th><th>Failed</th><th>Success rate</th></tr></thead>
                 <tbody>
                     @foreach (var x in Model.Latest)
                     {
@@ -49,26 +52,16 @@ else
                             <td>@x.Channel</td>
                             <td title="Latest conversation @UaeCalendar.ToUae(x.LastUtc).ToString("HH:mm", CultureInfo.InvariantCulture)">@x.SendingDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</td>
                             <td>@if (o.Total.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "all")">@Text(o.Total)</a> } else { @Text(o.Total) }</td>
-                            <td>@if (o.Success.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "success")">@Text(o.Success)</a> } else { @Text(o.Success) }</td>
+                            <td class="mgmt-campaigns__success">@if (o.Success.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "success")">@Text(o.Success)</a> } else { @Text(o.Success) }</td>
                             <td>@if (o.Failed.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "failed")">@Text(o.Failed)</a> } else { @Text(o.Failed) }</td>
-                            <td>@(o.SuccessRate is { } rate ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" + (o.Unclassified > 0 ? " *" : "") : "—")</td>
+                            <td>@(o.SuccessRate is { } rate ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" : "—")@if (o.Unclassified > 0)
+                            {
+                                <a class="mgmt-campaigns__open" data-stat="pending-unknown" href="@ManagementCampaignsView.RecordsHref(x, "open")" title="@o.Unclassified.ToString("N0", CultureInfo.InvariantCulture) attempts are pending or have no recognised outcome"> +@o.Unclassified.ToString("N0", CultureInfo.InvariantCulture) pending/unknown</a>
+                            }</td>
                         </tr>
                     }
                 </tbody>
             </table>
         </div>
-        @if (Model.Latest.Any(x => x.Channel == "Voice"))
-        {
-            <p class="text-secondary">@TigerCS.Web.Pages.CampaignTracking.IndexModel.VoiceSuccessNote</p>
-        }
-        @if (Model.Latest.Any(x => x.Outcome.Unclassified > 0))
-        {
-            <p class="text-secondary">* Some attempts are still pending or have no recognised outcome.</p>
-        }
-    }
-    @if (!report.NoCompanyAccess && !Model.Latest.Any(x => x.Channel == "WhatsApp"))
-    {
-        <p class="text-secondary" data-campaigns="whatsapp">WhatsApp: @(report.Summary.WhatsApp.Total.State == MetricStates.NotActivated ? "Not Activated" : "no sending recorded in this view").</p>
     }
 }
-<p><a href="@Model.ReportHref">Open the full Campaign Tracking report</a></p>

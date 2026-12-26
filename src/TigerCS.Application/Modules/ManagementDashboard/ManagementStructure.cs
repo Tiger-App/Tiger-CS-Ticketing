@@ -9,15 +9,34 @@ public sealed record ManagementUnit(int DepartmentId, string DepartmentName, boo
 public sealed record ManagementCompany(
     int CompanyId, string Key, string Name, TicketCompany? TicketCompany, IReadOnlyList<ManagementUnit> Units);
 
+/// <summary>What marks a ticket as a Leasing ticket: the Leasing department (current or originating) or one of its request types.</summary>
+public sealed record LeasingMarkers(IReadOnlyList<int> DepartmentIds, IReadOnlyList<int> RequestTypeIds)
+{
+    public static readonly LeasingMarkers None = new([], []);
+}
+
 /// <summary>
 /// The configured companies and departments, and the one rule that places a ticket. A company that shares a department (Sabeel, Hirmas) is identified by the
 /// company recorded on the ticket, wherever the ticket currently sits - so a shared intake queue such as the Call Center never takes it over. Inside HCS or SCS any recorded company wins. Otherwise the
 /// department that belongs wholly to one company decides. A ticket that matches nothing is Unclassified - a company is never guessed.
+/// <para/>
+/// While <see cref="TicketCompanyRules.LeasingReportingCompany"/> is set, a Leasing ticket (<see cref="IsLeasing"/>), and every ticket the rule above would give
+/// either Leasing company, is reported under that one company instead.
 /// </summary>
 public sealed class ManagementStructure(
-    IReadOnlyList<ManagementCompany> companies, IReadOnlyDictionary<int, string>? departmentNames = null)
+    IReadOnlyList<ManagementCompany> companies, IReadOnlyDictionary<int, string>? departmentNames = null, LeasingMarkers? leasing = null)
 {
     public IReadOnlyList<ManagementCompany> Companies { get; } = companies;
+
+    public LeasingMarkers Leasing { get; } = leasing ?? LeasingMarkers.None;
+
+    /// <summary>The company Leasing is reported under; null when the split is in force or that company is not configured.</summary>
+    public ManagementCompany? LeasingReportingCompany =>
+        TicketCompanyRules.LeasingReportingCompany is { } target ? Companies.FirstOrDefault(c => c.TicketCompany == target) : null;
+
+    public bool IsLeasing(int currentDepartmentId, int originatingDepartmentId, int? requestTypeId) =>
+        Leasing.DepartmentIds.Contains(currentDepartmentId) || Leasing.DepartmentIds.Contains(originatingDepartmentId)
+        || (requestTypeId is { } type && Leasing.RequestTypeIds.Contains(type));
 
     public ManagementCompany? Find(int? companyId) => Companies.FirstOrDefault(c => c.CompanyId == companyId);
 
@@ -33,7 +52,19 @@ public sealed class ManagementStructure(
     /// <summary>The departments that belong wholly to a company identified by the recorded company (HCS, SCS).</summary>
     public IEnumerable<int> RecordedCompanyDepartmentIds => Recorded.SelectMany(c => c.Units).Where(u => !u.RequiresTicketCompany).Select(u => u.DepartmentId);
 
-    public int? CompanyIdOf(int departmentId, TicketCompany? ticketCompany)
+    /// <summary>The company a ticket is reported under. <paramref name="isLeasing"/> is <see cref="IsLeasing"/> for that ticket.</summary>
+    public int? CompanyIdOf(int departmentId, TicketCompany? ticketCompany, bool isLeasing)
+    {
+        if (LeasingReportingCompany is not { } leasingCompany)
+        {
+            return ConfiguredCompanyIdOf(departmentId, ticketCompany);
+        }
+
+        var configured = isLeasing ? null : ConfiguredCompanyIdOf(departmentId, ticketCompany);
+        return isLeasing || TicketCompanyRules.IsLeasingCompany(Find(configured)?.TicketCompany) ? leasingCompany.CompanyId : configured;
+    }
+
+    private int? ConfiguredCompanyIdOf(int departmentId, TicketCompany? ticketCompany)
     {
         if (Recorded.FirstOrDefault(c => c.TicketCompany == ticketCompany) is { } recorded)
         {
