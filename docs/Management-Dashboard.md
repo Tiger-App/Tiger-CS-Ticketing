@@ -126,10 +126,11 @@ Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties
 
 UI only: no calculation, classification, authorization, filter, export or drill-down changed, and there is no migration. Styles are scoped to `.mgmt-page` / `.mgmt-exec` in `site.css`.
 
-* KPI cards, split into **Selected period** (Received, Closed, SLA Compliance, Average Review Score) and **Current backlog** (Open, Awaiting Closure, SLA Breached).
-* One equal-sized card per company (Received, Closed, SLA, Review, Human / AI / Other, Open, Awaiting, Breached), then an overall totals bar. Unclassified tickets get their own bar, only when there are any.
-* **Show departments** opens the detail table with every company and department figure.
-* Donuts for received tickets by company and closures by Human / AI / Other.
+* A light theme: white panels on off-white, navy type, champagne gold accents, muted chart colours.
+* One KPI band: **Selected period** (Received, Closure Rate, SLA Compliance, Customer Satisfaction) and **Current backlog** (Open, Awaiting Closure, SLA Breached).
+* A company comparison table: Received (with share and bar), Closed, Human / AI / Other, Closure Rate, SLA, CSAT, Open, Awaiting, Breached. Unclassified is a row only when it has tickets.
+* **Show departments** opens the detail table with every company and department figure, and the totals.
+* A Human / AI / Other resolution chart with the Closed total.
 * Latest campaigns: name, company, channel, sending date, Attempts, Success, Failed and Unknown (pending or unrecognised), with each share of attempts.
 * **Sources & closures** opens the source, closed-by and employee closure lists.
 * Charts and bars are SVG: the Content Security Policy does not allow `style` attributes.
