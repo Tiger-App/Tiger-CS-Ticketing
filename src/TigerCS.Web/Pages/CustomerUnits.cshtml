@@ -88,6 +88,7 @@
                         <tr>
                             <th>Customer Name</th>
                             <th>Phone Number</th>
+                            <th>Email</th>
                             <th>Project Name</th>
                             <th>Unit Number</th>
                             <th>Unit Code</th>
@@ -100,6 +101,7 @@
                             <tr data-customer-key="@row.CustomerKey">
                                 <td><a class="cell-primary" href="@CustomersModel.ProfileHref(row.CustomerKey)">@row.CustomerName</a></td>
                                 <td class="text-mono">@(row.PhoneNumber ?? "—")</td>
+                                <td class="cell-email" data-email>@(row.Email ?? "—")</td>
                                 <td>@row.ProjectName</td>
                                 <td>@row.UnitNumber</td>
                                 <td class="text-mono">@row.UnitCode</td>

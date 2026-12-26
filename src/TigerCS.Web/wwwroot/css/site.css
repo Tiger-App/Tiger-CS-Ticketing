@@ -4236,3 +4236,6 @@ body:has(.mgmt-page) { background: #FFFFFF; }
 @media (max-width: 560px) {
   .messages-address, .messages-text, .messages-text--wide { max-width: 140px; }
 }
+
+/* Customer Units: the full e-mail address stays readable in a compact table - long addresses wrap instead of widening it. */
+.cell-email { overflow-wrap: anywhere; min-width: 11rem; max-width: 22rem; }
