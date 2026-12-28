@@ -100,8 +100,7 @@ public sealed class FakeGenesysConversationRepository(FakeTicketInteractionRepos
         Task.FromResult<IReadOnlyList<long>>(
             interactions.All
                 .Where(i => i.AwaitingCustomerReplySinceUtc is { } since && since < cutoffUtc)
-                .OrderBy(i => LastSender(i) == InteractionMessageSender.Customer ? 1 : 0)
-                .ThenBy(i => i.AwaitingCustomerReplySinceUtc)
+                .OrderBy(i => i.AwaitingCustomerReplySinceUtc)
                 .Select(i => i.TicketInteractionId)
                 .Take(batchSize)
                 .ToList());
@@ -111,16 +110,23 @@ public sealed class FakeGenesysConversationRepository(FakeTicketInteractionRepos
         Task.FromResult<IReadOnlyList<long>>(
             interactions.All
                 .Where(i => i.LastCustomerInteractionAtUtc is { } last && last < cutoffUtc && i.InactivityClosedAtUtc is null && i.EndedAtUtc is null)
-                .OrderBy(i => i.AwaitingCustomerReplySinceUtc != null || LastSender(i) == InteractionMessageSender.VirtualAgent ? 0 : 1)
-                .ThenBy(i => i.LastCustomerInteractionAtUtc)
+                .OrderBy(i => i.LastCustomerInteractionAtUtc)
                 .Select(i => i.TicketInteractionId)
                 .Take(batchSize)
                 .ToList());
 
-    private InteractionMessageSender? LastSender(TicketInteraction interaction) => _messages
-        .Where(m => m.TicketInteractionId == interaction.TicketInteractionId && m.Sender != InteractionMessageSender.System)
-        .OrderByDescending(m => m.SentAtUtc).ThenByDescending(m => m.Sequence)
-        .Select(m => (InteractionMessageSender?)m.Sender).FirstOrDefault();
+    public Task<IReadOnlyList<long>> ListSilentWithHumanAgentMessageAsync(
+        DateTime? inactivityCutoffUtc, DateTime? awaitingReplyCutoffUtc, int batchSize, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<long>>(
+            interactions.All
+                .Where(i => i.InactivityClosedAtUtc is null && i.EndedAtUtc is null
+                    && ((i.LastCustomerInteractionAtUtc is { } last && last < inactivityCutoffUtc)
+                        || (i.LastCustomerInteractionAtUtc is null && i.AwaitingCustomerReplySinceUtc is { } since && since < awaitingReplyCutoffUtc))
+                    && _messages.Any(m => m.TicketInteractionId == i.TicketInteractionId && m.Sender == InteractionMessageSender.HumanAgent))
+                .OrderBy(i => i.LastCustomerInteractionAtUtc ?? i.AwaitingCustomerReplySinceUtc)
+                .Select(i => i.TicketInteractionId)
+                .Take(batchSize)
+                .ToList());
 
     public Task<IReadOnlyList<TicketInteractionMessage>> ListMessagesAsync(
         long ticketInteractionId, CancellationToken cancellationToken = default) =>

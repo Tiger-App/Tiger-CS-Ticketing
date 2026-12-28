@@ -76,8 +76,8 @@ public sealed class GenesysTicketUpdateAppService(
     ITicketNoteRepository? ticketNoteRepository = null,
     DefaultClassificationService? defaultClassification = null,
     GenesysAgentOfferRecorder? offerRecorder = null,
-    InteractionClockStopper? clockStopper = null,
-    IAuditEntryReader? auditReader = null)
+    IAuditEntryReader? auditReader = null,
+    TicketHumanInvolvementEvaluator? involvementEvaluator = null)
 {
     /// <summary>The exact closure reason recorded when the AI finishes the conversation.</summary>
     public const string ClosedByAiReason = "Closed by AI";
@@ -235,16 +235,15 @@ public sealed class GenesysTicketUpdateAppService(
         // Closed is terminal: a late event never classifies, routes, assigns or reopens a Closed ticket (see ClosedTicketGuard).
         var ticketIsClosed = ClosedTicketGuard.IsTerminal(ticket);
 
+        // A connected agent whose id maps to nobody leaves no handler, owner or follow-up flag: record the fact, so a later closedByAi sees it.
+        if (!ticketIsClosed)
+        {
+            await RecordUnmappedConnectedAgentAsync(callerEmployeeId, ticket, interaction.ChannelId, conversationId, request, cancellationToken);
+        }
+
         // The new AI-ownership / answering-agent rules apply to PHONE interactions only; every digital channel keeps its previous assignment behaviour
         // (until its own requirements are finalised). Closed-ticket protection is NOT channel-specific and applies everywhere.
         var isVoice = interaction.ChannelId == WellKnownChannels.Phone;
-
-        // Evidence of a person stops every inactivity clock of the ticket FIRST, in its own save, so no part of this update is ever stored
-        // while a closure of the same ticket could still commit.
-        if (!ticketIsClosed && !await StopClocksOnHumanEvidenceAsync(callerEmployeeId, ticket, interaction.ChannelId, conversationId, request, cancellationToken))
-        {
-            return GenesysTicketUpdateResult.Failure(GenesysTicketUpdateOutcome.ConcurrencyConflict, "The ticket changed at the same moment; resend the update.");
-        }
 
         if (defaultClassification is not null
             && !ticketIsClosed
@@ -715,6 +714,26 @@ public sealed class GenesysTicketUpdateAppService(
         return null;
     }
 
+    /// <summary>Recorded once per ticket. <c>routing.agentId</c> is a CONNECTED agent by contract, never one who is only ringing.</summary>
+    private async Task RecordUnmappedConnectedAgentAsync(
+        Guid callerEmployeeId, Ticket ticket, byte? channelId, string conversationId, GenesysTicketUpdateDto request, CancellationToken cancellationToken)
+    {
+        if (auditReader is null
+            || NullIfBlank(request.Routing?.AgentId) is not { } agentId
+            || (await agentResolution.ResolveForChannelAsync(agentId, channelId, cancellationToken)).IsResolved
+            || (await auditReader.ListForTicketAsync(
+                ticket.TicketId, [], [TicketHumanInvolvementEvaluator.ParticipationConfirmedAction], cancellationToken)).Count > 0)
+        {
+            return;
+        }
+
+        await auditWriter.WriteAsync(
+            callerEmployeeId, TicketHumanInvolvementEvaluator.ParticipationConfirmedAction, "Ticket", ticket.TicketId.ToString(),
+            beforeValue: null, afterValue: $"TicketId={ticket.TicketId};ConversationId={conversationId};RoutingAgentId={agentId}",
+            Guid.NewGuid(), cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
     /// <summary>
     /// <c>closedByAi: true</c> — the Genesys AI finished the conversation. Closes through the lifecycle (Resolved → Closed, audit
     /// <c>AutoCloseByAi</c>, history, notification) with the exact reason <see cref="ClosedByAiReason"/>, but ONLY while the AI still owns the
@@ -760,6 +779,12 @@ public sealed class GenesysTicketUpdateAppService(
         if (interaction.HandledByUserId is not null || NullIfBlank(request.Routing?.AgentId) is not null)
         {
             return (false, "Not closed: a human agent is handling this conversation.");
+        }
+
+        // A person anywhere on the ticket (another conversation, an earlier update) is enough: only the employee may close it.
+        if (involvementEvaluator is null || await involvementEvaluator.FindEvidenceAsync(ticket, cancellationToken) is not null)
+        {
+            return (false, "Not closed: a human agent has been involved in this ticket; only an employee may close it.");
         }
 
         // VOICE: a valid AI closure is never refused merely because the ticket sits in (or originated in) the Call Center - voice tickets are created and queued
@@ -812,7 +837,8 @@ public sealed class GenesysTicketUpdateAppService(
                 automaticAssignment?.MarkSuperseded();
             },
             cancellationToken,
-            releaseAutomaticOwner: preAssignedOwner is not null);
+            releaseAutomaticOwner: preAssignedOwner is not null,
+            confirmStillEligible: async ct => await involvementEvaluator.FindEvidenceAsync(ticket, ct) is null);
 
         return result.Outcome switch
         {
@@ -821,63 +847,6 @@ public sealed class GenesysTicketUpdateAppService(
             TicketMutationOutcome.ConcurrencyConflict => (false, "Not closed: the ticket changed at the same moment. Send closedByAi again."),
             _ => (false, "Not closed: the ticket is not in a state the AI may close.")
         };
-    }
-
-    /// <summary>False only when a concurrent writer won the save; the update is then safe to resend.</summary>
-    private async Task<bool> StopClocksOnHumanEvidenceAsync(
-        Guid callerEmployeeId, Ticket ticket, byte? channelId, string conversationId, GenesysTicketUpdateDto request, CancellationToken cancellationToken)
-    {
-        if (clockStopper is null)
-        {
-            return true;
-        }
-
-        bool IsAgent(string? id) => NullIfBlank(id) is not null && !options.IsBotAgent(id);
-        var connected = IsAgent(request.Routing?.AgentId);
-        var evidence = connected
-            || IsAgent(request.AgentId)
-            || IsAgent(request.Handoff?.AssignedAgentId)
-            || request.HumanFollowUpRequired == true
-            || request.Handoff is { Required: true }
-            || (request.Transcript ?? []).Concat(request.Ended?.Transcript ?? []).Any(m =>
-                string.Equals(m.Sender?.Trim(), "HumanAgent", StringComparison.OrdinalIgnoreCase));
-        if (!evidence)
-        {
-            return true;
-        }
-
-        var changed = await clockStopper.StopAllAsync(ticket.TicketId, cancellationToken);
-
-        // Recorded once, and only for an agent that maps to nobody: a mapped one leaves a handler row, but an unmapped one leaves only the
-        // id on the interaction, which cannot tell "connected" from "ringing".
-        if (connected && auditReader is not null
-            && !(await agentResolution.ResolveForChannelAsync(request.Routing!.AgentId!.Trim(), channelId, cancellationToken)).IsResolved
-            && (await auditReader.ListForTicketAsync(
-                ticket.TicketId, [], [TicketHumanInvolvementEvaluator.ParticipationConfirmedAction], cancellationToken)).Count == 0)
-        {
-            await auditWriter.WriteAsync(
-                callerEmployeeId, TicketHumanInvolvementEvaluator.ParticipationConfirmedAction, "Ticket", ticket.TicketId.ToString(),
-                beforeValue: null,
-                afterValue: $"TicketId={ticket.TicketId};ConversationId={conversationId};RoutingAgentId={request.Routing!.AgentId!.Trim()}",
-                Guid.NewGuid(), cancellationToken);
-            changed = true;
-        }
-
-        if (!changed)
-        {
-            return true;
-        }
-
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (TicketConcurrentlyModifiedException)
-        {
-            return false;
-        }
-
-        return true;
     }
 
     private DateTime? InactivityDeadline(TicketInteraction interaction)

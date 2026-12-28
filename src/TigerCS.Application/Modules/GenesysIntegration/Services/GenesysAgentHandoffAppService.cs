@@ -61,8 +61,7 @@ public sealed class GenesysAgentHandoffAppService(
     ITicketAssignmentRepository? ticketAssignmentRepository = null,
     Ticketing.Services.TicketAutoAssignmentService? autoAssignmentService = null,
     GenesysAnsweringAgentAssignmentService? answeringAgents = null,
-    GenesysAgentOfferRecorder? offerRecorder = null,
-    InteractionClockStopper? clockStopper = null)
+    GenesysAgentOfferRecorder? offerRecorder = null)
 {
     public Task<GenesysHandoffResult> RequestAsync(
         Guid callerEmployeeId, GenesysHandoffRequestDto request, CancellationToken cancellationToken = default) =>
@@ -312,11 +311,6 @@ public sealed class GenesysAgentHandoffAppService(
                 + $"WorkItemId={workItemId ?? "(none)"}",
             requestCorrelationId, cancellationToken);
 
-        if (clockStopper is not null)
-        {
-            await clockStopper.StopAllAsync(ticket.TicketId, cancellationToken);
-        }
-
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -483,11 +477,6 @@ public sealed class GenesysAgentHandoffAppService(
             beforeValue: $"Status={beforeStatus}",
             afterValue: $"Status={handoff.Status};GenesysAgentId={agentId}",
             assignCorrelationId, cancellationToken);
-
-        if (clockStopper is not null)
-        {
-            await clockStopper.StopAllAsync(handoff.TicketId, cancellationToken);
-        }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

@@ -1051,8 +1051,7 @@ public sealed class TicketLifecycleAppService(
         long ticketId,
         string reason,
         Action<DateTime>? beforeCommit = null,
-        CancellationToken cancellationToken = default,
-        Func<CancellationToken, Task<bool>>? confirmStillEligible = null)
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
@@ -1134,12 +1133,6 @@ public sealed class TicketLifecycleAppService(
             OutboxEventTypes.TicketClosed, OutboxEventTypes.TicketClosedVersion,
             ticket, integrationEmployeeId, correlationId, now, cancellationToken, ClosureKinds.CustomerInactivity);
 
-        // Last look, immediately before the commit: evidence that arrived since the caller decided rolls the whole closure back.
-        if (confirmStillEligible is not null && !await confirmStillEligible(cancellationToken))
-        {
-            return TicketMutationResult.Failure(TicketMutationOutcome.ConcurrencyConflict);
-        }
-
         beforeCommit?.Invoke(now);
 
         try
@@ -1204,7 +1197,8 @@ public sealed class TicketLifecycleAppService(
         string detail,
         Action<DateTime>? beforeCommit = null,
         CancellationToken cancellationToken = default,
-        bool releaseAutomaticOwner = false) =>
+        bool releaseAutomaticOwner = false,
+        Func<CancellationToken, Task<bool>>? confirmStillEligible = null) =>
         CloseBySystemAsync(
             integrationEmployeeId, ticketId, ResolutionOutcome.Resolved, reason, detail, "AutoCloseByAi", ClosureKinds.AiCompletion,
             ticket =>
@@ -1219,7 +1213,7 @@ public sealed class TicketLifecycleAppService(
 
                 return ticket.CloseForAiCompletion();
             },
-            beforeCommit, cancellationToken);
+            beforeCommit, cancellationToken, confirmStillEligible: confirmStillEligible);
 
     /// <summary>
     /// The Queueing System reported that a queue ticket finished (<paramref name="outcome"/> Resolved: the customer was served) or was cancelled
@@ -1289,7 +1283,8 @@ public sealed class TicketLifecycleAppService(
         Func<Ticket, TicketStatus> close,
         Action<DateTime>? beforeCommit,
         CancellationToken cancellationToken,
-        Guid? closedByEmployeeId = null)
+        Guid? closedByEmployeeId = null,
+        Func<CancellationToken, Task<bool>>? confirmStillEligible = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
@@ -1386,6 +1381,12 @@ public sealed class TicketLifecycleAppService(
         await EnqueueLifecycleEventAsync(
             OutboxEventTypes.TicketClosed, OutboxEventTypes.TicketClosedVersion,
             ticket, integrationEmployeeId, correlationId, now, cancellationToken, closureKind);
+
+        // Last look before the commit: evidence that arrived since the caller decided rolls the whole closure back.
+        if (confirmStillEligible is not null && !await confirmStillEligible(cancellationToken))
+        {
+            return TicketMutationResult.Failure(TicketMutationOutcome.ConcurrencyConflict);
+        }
 
         beforeCommit?.Invoke(now);
 

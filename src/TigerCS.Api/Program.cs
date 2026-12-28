@@ -347,26 +347,19 @@ using (var backgroundJobScope = app.Services.CreateScope())
         .GetRequiredService<IOptions<BackgroundJobOptions>>().Value;
     app.Services.UseTigerCsRecurringSlaSweep(backgroundJobOptions);
 
-    // Chatbot inactivity closure — reads the persisted per-interaction timers,
-    // so it is safe across restarts. Also a no-op when BackgroundJobs:Enabled
-    // is false.
-    app.Services.UseTigerCsRecurringChatbotInactivityClose(backgroundJobOptions);
+    // No automatic closure jobs: drops the registrations older releases stored (inactivity, AI-only time limit).
+    app.Services.RemoveTigerCsAutomaticClosureJobs(backgroundJobOptions);
+    app.Services.UseTigerCsRecurringChatbotHumanFollowUp(backgroundJobOptions);
 
     // Retry of unresolved Queueing System events - registered only while QueueingIntegration:Enabled is true.
     app.Services.UseTigerCsRecurringQueueingEventRetry(
         backgroundJobOptions,
         backgroundJobScope.ServiceProvider.GetRequiredService<TigerCS.Application.Modules.QueueingIntegration.QueueingIntegrationOptions>().Enabled);
 
-    // AI-only 18-hour closure — registered only where AiOnlyAutoClose:Enabled is true (default false everywhere, Production included).
-    app.Services.UseTigerCsRecurringAiOnlyAutoClose(
-        backgroundJobOptions,
-        backgroundJobScope.ServiceProvider.GetRequiredService<IOptions<AiOnlyAutoCloseOptions>>().Value);
-
     if (!backgroundJobOptions.Enabled)
     {
         app.Logger.LogWarning(
-            "BackgroundJobs:Enabled is false: Hangfire is not running, so chatbot customer-inactivity tickets will NOT be closed "
-            + "automatically (timers are still recorded and are honoured once the jobs are enabled), and the Collections receivables snapshot will NOT "
+            "BackgroundJobs:Enabled is false: Hangfire is not running, so silent chats a person answered are not flagged for follow-up, and the Collections receivables snapshot will NOT "
             + "refresh every two hours: the pages show it as stale or not loaded until a Retry runs a refresh in this process.");
     }
 

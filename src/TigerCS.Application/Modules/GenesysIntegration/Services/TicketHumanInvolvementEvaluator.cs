@@ -5,33 +5,11 @@ using TigerCS.Domain.Modules.Ticketing;
 
 namespace TigerCS.Application.Modules.GenesysIntegration.Services;
 
-/// <summary>What the stored facts of a ticket say about a person's involvement, strongest first.</summary>
-public enum HumanInvolvementKind
-{
-    /// <summary>Nothing but the AI: the only answer under which inactivity may close the ticket.</summary>
-    AiOnly,
-
-    /// <summary>A person took part (wrote, connected, was assigned by a person, worked the ticket).</summary>
-    Confirmed,
-
-    /// <summary>A person was asked for. Permanent, like participation.</summary>
-    Requested,
-
-    /// <summary>An agent was only named, offered, ringing or automatically assigned: not proof of a person, and not proof of an AI-only conversation.</summary>
-    Unknown
-}
-
-public sealed record HumanInvolvement(HumanInvolvementKind Kind, string Reason)
-{
-    public static readonly HumanInvolvement None = new(HumanInvolvementKind.AiOnly, "AiOnly");
-}
-
 /// <summary>
-/// The ticket-level "is this conversation still AI-only?" question the chatbot inactivity job asks, over EVERY interaction of the ticket.
-/// Read-only. It never depends on a successful user mapping: an unmapped agent id that is not a configured bot id is enough to keep a ticket open.
+/// "Has a person handled this ticket, or been asked to?" - answered over EVERY interaction of the ticket, for the explicit AI closure
+/// (<c>closedByAi</c>). Read-only. An automatic assignment, or an agent only named or ringing, is not human handling.
 /// </summary>
 public sealed class TicketHumanInvolvementEvaluator(
-    GenesysOptions options,
     IGenesysConversationRepository conversationRepository,
     ITicketInteractionRepository interactionRepository,
     ITicketInteractionHandlerRepository handlerRepository,
@@ -40,56 +18,55 @@ public sealed class TicketHumanInvolvementEvaluator(
     ITicketNoteRepository noteRepository,
     IAuditEntryReader auditReader)
 {
-    /// <summary>Audit action recording that Genesys reported an agent CONNECTED, whether or not the id maps to a TigerCS user.</summary>
+    /// <summary>Audit action recording that Genesys reported an agent CONNECTED whose id maps to no TigerCS user.</summary>
     public const string ParticipationConfirmedAction = "TicketHumanParticipationConfirmed";
 
-    public async Task<HumanInvolvement> EvaluateAsync(Ticket ticket, CancellationToken cancellationToken = default)
+    /// <summary>The first evidence found of a person, or null when there is none.</summary>
+    public async Task<string?> FindEvidenceAsync(Ticket ticket, CancellationToken cancellationToken = default)
     {
         var interactions = await interactionRepository.ListByTicketIdAsync(ticket.TicketId, cancellationToken);
-        var messages = await conversationRepository.ListMessagesForInteractionsAsync(
-            [.. interactions.Select(i => i.TicketInteractionId)], cancellationToken);
-        var handlers = await handlerRepository.ListByTicketIdAsync(ticket.TicketId, cancellationToken);
-        var handoffs = await handoffRepository.ListByTicketIdAsync(ticket.TicketId, cancellationToken);
-
-        var confirmed =
-            messages.Values.Any(list => list.Any(m => m.Sender == InteractionMessageSender.HumanAgent)) ? "HumanAgentActive"
-            : handlers.Any(h => h.Source is not (InteractionHandlerSource.Update or InteractionHandlerSource.ConversationEnd)
-                && !options.IsBotAgent(h.GenesysAgentUserId)) ? "AgentConnected"
-            : handoffs.Any(h => h.Status is AgentHandoffStatus.InProgress or AgentHandoffStatus.Completed) ? "HandoffWorked"
-            : ticket.FirstHumanResponseAtUtc is not null ? "FirstHumanResponse"
-            : interactions.Any(i => i.Source != InteractionContextSource.Genesys) ? "NonGenesysInteraction"
-            : (await assignmentRepository.ListByTicketIdAsync(ticket.TicketId, cancellationToken))
-                .Any(a => a.AssigningActorEmployeeId is not null) ? "AssignedByPerson"
-            : await noteRepository.CountByTicketIdAsync(ticket.TicketId, cancellationToken) > 0 ? "InternalNote"
-            : (await auditReader.ListForTicketAsync(ticket.TicketId, [], [ParticipationConfirmedAction], cancellationToken)).Count > 0 ? "AgentConnected"
-            : null;
-        if (confirmed is not null)
-        {
-            return new HumanInvolvement(HumanInvolvementKind.Confirmed, confirmed);
-        }
-
         if (interactions.Any(i => i.RequiresHumanFollowUp))
         {
-            return new HumanInvolvement(HumanInvolvementKind.Requested, "HumanFollowUpRequired");
+            return "HumanFollowUpRequired";
         }
 
-        if (handoffs.Any(h => h.Status != AgentHandoffStatus.NotRequired))
+        if ((await handoffRepository.ListByTicketIdAsync(ticket.TicketId, cancellationToken)).Any(h => h.Status != AgentHandoffStatus.NotRequired))
         {
-            return new HumanInvolvement(HumanInvolvementKind.Requested, "HandoffRequested");
+            return "Handoff";
         }
 
-        if (ticket.CurrentOwnerEmployeeId is not null)
+        var messages = await conversationRepository.ListMessagesForInteractionsAsync(
+            [.. interactions.Select(i => i.TicketInteractionId)], cancellationToken);
+        if (messages.Values.Any(list => list.Any(m => m.Sender == InteractionMessageSender.HumanAgent)))
         {
-            return new HumanInvolvement(HumanInvolvementKind.Unknown, "AutomaticAssignment");
+            return "HumanAgentMessage";
         }
 
-        if (handlers.Any(h => !options.IsBotAgent(h.GenesysAgentUserId))
-            || interactions.Any(i => (i.HandledByUserId is not null && !options.IsBotAgent(i.GenesysAgentUserId))
-                || (!string.IsNullOrWhiteSpace(i.GenesysAgentId) && !options.IsBotAgent(i.GenesysAgentId))))
+        // A handler taken only from the top-level agentId (Update / ConversationEnd) may be an agent who was merely offered the conversation.
+        if ((await handlerRepository.ListByTicketIdAsync(ticket.TicketId, cancellationToken))
+            .Any(h => h.Source is not (InteractionHandlerSource.Update or InteractionHandlerSource.ConversationEnd)))
         {
-            return new HumanInvolvement(HumanInvolvementKind.Unknown, "AgentNamedNotConfirmed");
+            return "AgentConnected";
         }
 
-        return HumanInvolvement.None;
+        if (ticket.FirstHumanResponseAtUtc is not null)
+        {
+            return "FirstHumanResponse";
+        }
+
+        // An automatic assignment has no assigning actor.
+        if ((await assignmentRepository.ListByTicketIdAsync(ticket.TicketId, cancellationToken)).Any(a => a.AssigningActorEmployeeId is not null))
+        {
+            return "AssignedByPerson";
+        }
+
+        if (await noteRepository.CountByTicketIdAsync(ticket.TicketId, cancellationToken) > 0)
+        {
+            return "InternalNote";
+        }
+
+        return (await auditReader.ListForTicketAsync(ticket.TicketId, [], [ParticipationConfirmedAction], cancellationToken)).Count > 0
+            ? "UnmappedAgentConnected"
+            : null;
     }
 }

@@ -56,34 +56,25 @@ public interface IDocumentDeliveryTicketHandler
 }
 
 /// <summary>
-/// Closes — through the existing lifecycle (Resolved → Closed, audit, history, Outbox) — the ticket behind a Genesys
-/// document request, once the request's workflow has ended.
+/// Applies the outcome of a Genesys document request to the ticket behind it. It <b>never closes</b> a ticket: sent or failed, the ticket
+/// stays open until the AI (<c>closedByAi</c>) or an employee closes it.
 ///
 /// <para>
 /// <b>Which ticket.</b> Only one the existing associations name: the ticket of the Genesys conversation the chatbot sent
 /// (<c>conversationId</c> → its interaction), else the ticket that consumed the verification session. It must still be open, belong to
 /// the same CRM customer when it has one, and — for a conversation — have been started from the verified contact's phone number.
-/// Anything else is left alone: this never searches for "a ticket of this customer". When the conversation carries several tickets, the
-/// request's <c>serviceRequestId</c> picks the right one, and a ticket that is <b>human follow-up</b> (flagged by Genesys, or with an
-/// open handoff) is never closed by a document outcome.
+/// Human follow-up tickets are left alone.
 /// </para>
 ///
 /// <para>
-/// <b>When.</b> Sent closes as Resolved with the fixed reason; a failure closes as Cancelled with
-/// "Document delivery failed — [actual reason]" and the code, document type and time in the history/audit. Both wait while another
-/// request of the same verification session is still being processed. An unconfirmed outcome never closes anything and is
-/// never described as success or failure — it is recorded on the ticket for a person. A failed ticket is never transferred.
-/// Re-running on a closed ticket changes nothing. Failures here never reach the caller: the document has already been dealt with.
+/// A failure or an unconfirmed outcome is recorded on the ticket for a person. Failures here never reach the caller.
 /// </para>
 /// </summary>
 public sealed class DocumentDeliveryTicketService(
-    CrmDocumentOptions options,
     IGenesysConversationRepository conversationRepository,
     ITicketRepository ticketRepository,
     ITicketAgentHandoffRepository handoffRepository,
     ITicketInteractionRepository interactionRepository,
-    ICrmDocumentDeliveryRepository deliveryRepository,
-    TicketLifecycleAppService lifecycleAppService,
     IAuditEntryWriter auditWriter,
     ICustomerVerificationUnitOfWork unitOfWork,
     TimeProvider timeProvider,
@@ -115,18 +106,10 @@ public sealed class DocumentDeliveryTicketService(
                 return;
             }
 
-            var staleAfter = TimeSpan.FromMinutes(Math.Max(1, options.InProgressStaleAfterMinutes));
-            var inFlight = await deliveryRepository.CountInFlightForSessionAsync(
-                context.VerificationSessionId, update.DeliveryRequestId ?? 0, now - staleAfter, cancellationToken);
-
+            // The outcome never closes the ticket: it stays open until the AI (closedByAi) or an employee closes it. A sent document needs
+            // no extra record; a failure is put on the ticket's trail for whoever picks it up.
             if (update.Event == DocumentDeliveryTicketEvent.Sent)
             {
-                if (inFlight == 0)
-                {
-                    await lifecycleAppService.CloseForDocumentDeliveryAsync(
-                        context.CallerEmployeeId, ticket.TicketId, ResolutionOutcome.Resolved, SentReason, detail, cancellationToken);
-                }
-
                 return;
             }
 
@@ -136,17 +119,7 @@ public sealed class DocumentDeliveryTicketService(
                 actual += $" (provider code {context.ProviderFailureCode})";
             }
 
-            var reason = FailureReasonPrefix + actual;
-            var failureDetail = $"{detail};FailedAtUtc={now:O}";
-            if (inFlight > 0)
-            {
-                // The workflow is not over: keep the failure on the ticket's trail; the last request to finish closes it.
-                await RecordOnTicketAsync(context, ticket, "DocumentDeliveryFailed", $"{failureDetail};Reason={actual}");
-                return;
-            }
-
-            await lifecycleAppService.CloseForDocumentDeliveryAsync(
-                context.CallerEmployeeId, ticket.TicketId, ResolutionOutcome.Cancelled, reason, failureDetail, cancellationToken);
+            await RecordOnTicketAsync(context, ticket, "DocumentDeliveryFailed", $"{detail};FailedAtUtc={now:O};Reason={actual}");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

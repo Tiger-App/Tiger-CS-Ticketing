@@ -70,9 +70,7 @@ public sealed class GenesysConversationEndAppService(
     IAuditEntryWriter auditWriter,
     TimeProvider timeProvider,
     IOutboxWriter? outboxWriter = null,
-    GenesysAgentOfferRecorder? offerRecorder = null,
-    InteractionClockStopper? clockStopper = null,
-    TigerCS.Application.Modules.IdentityAndAccess.Abstractions.IDepartmentRepository? departmentRepository = null)
+    GenesysAgentOfferRecorder? offerRecorder = null)
 {
     /// <summary>The internal "customer replied" notification; null when the host wired no Outbox writer (older fixtures).</summary>
     private readonly TicketNotificationEvents? _notificationEvents = TicketNotificationEvents.CreateOrNull(outboxWriter, auditWriter);
@@ -251,7 +249,6 @@ public sealed class GenesysConversationEndAppService(
         var all = stored.Concat(pending).ToList();
         var firstHumanAt = await TryRecordFirstHumanResponseAsync(callerEmployeeId, ticket, all, cancellationToken);
         await ApplyHumanActivityAsync(callerEmployeeId, ticket, interaction, pending, cancellationToken);
-        await ApplyCustomerMessagesAsync(callerEmployeeId, ticket, interaction, all, pending, cancellationToken);
 
         if (ticket is not null && _notificationEvents is not null)
         {
@@ -310,10 +307,6 @@ public sealed class GenesysConversationEndAppService(
 
         interaction.StopTrackingCustomerInteraction();
         interaction.CancelAwaitingCustomerReply();
-        if (clockStopper is not null && ticket is not null)
-        {
-            await clockStopper.StopAllAsync(ticket.TicketId, cancellationToken);
-        }
 
         if (ticket is { TicketStatus: TicketStatus.Closed })
         {
@@ -329,38 +322,6 @@ public sealed class GenesysConversationEndAppService(
                 correlationId: Guid.NewGuid(),
                 cancellationToken);
         }
-    }
-
-    /// <summary>
-    /// A newly stored customer line is real customer activity: it restarts the Website/Chatbot clock (TigerCS's own time) and ends a running
-    /// "waiting for the reply" timer it was sent after. A redelivered line is not new and changes nothing.
-    /// </summary>
-    private async Task ApplyCustomerMessagesAsync(
-        Guid callerEmployeeId, Ticket? ticket, TicketInteraction interaction, IReadOnlyList<TicketInteractionMessage> all,
-        IReadOnlyList<TicketInteractionMessage> appended, CancellationToken cancellationToken)
-    {
-        var fromCustomer = appended.Where(m => m.Sender == InteractionMessageSender.Customer).ToList();
-        if (fromCustomer.Count == 0 || ticket is null || all.Any(m => m.Sender == InteractionMessageSender.HumanAgent))
-        {
-            return;
-        }
-
-        if (interaction.AwaitingCustomerReplySinceUtc is { } since && fromCustomer.Any(m => m.SentAtUtc > since))
-        {
-            interaction.CancelAwaitingCustomerReply();
-        }
-
-        // The same eligibility as customerActive: an open, unowned Website/Chatbot ticket outside the Call Center.
-        if (departmentRepository is null
-            || !interaction.IsWebsiteOrChatbotConversation
-            || ticket.TicketStatus is TicketStatus.Closed or TicketStatus.Resolved
-            || ticket.CurrentOwnerEmployeeId is not null
-            || await CustomerInactivityScope.IsCallCenterTicketAsync(ticket, departmentRepository, cancellationToken))
-        {
-            return;
-        }
-
-        interaction.RecordCustomerInteraction(timeProvider.GetUtcNow().UtcDateTime, callerEmployeeId);
     }
 
     /// <summary>Adds every message not already stored, in delivered order, continuing the stored sequence.</summary>

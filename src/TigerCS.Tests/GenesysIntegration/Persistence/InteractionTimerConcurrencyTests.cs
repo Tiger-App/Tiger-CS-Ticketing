@@ -136,6 +136,34 @@ public sealed class InteractionTimerConcurrencyTests : IDisposable
     }
 
     [Fact]
+    public async Task HumanFollowUpQuery_ReturnsOnlySilentLiveChatsHoldingAHumanAgentLine_OldestFirst()
+    {
+        var now = DashboardSqliteFixture.Now;
+        var promptClock = Seed(now.AddMinutes(-40)).InteractionId;
+        var customerClock = SeedTracked(now.AddMinutes(-30));
+        var noHuman = SeedTracked(now.AddMinutes(-30));
+        var active = SeedTracked(now.AddMinutes(-3));
+        var ended = SeedTracked(now.AddMinutes(-30), ended: true);
+
+        await using (var write = _db.CreateContext())
+        {
+            foreach (var id in new[] { promptClock, customerClock, active, ended })
+            {
+                write.TicketInteractionMessages.Add(new TicketInteractionMessage(id, 1, InteractionMessageSender.HumanAgent, "A", null, now, "Hello"));
+            }
+
+            write.TicketInteractionMessages.Add(new TicketInteractionMessage(noHuman, 1, InteractionMessageSender.VirtualAgent, "Bot", null, now, "Hi"));
+            await write.SaveChangesAsync();
+        }
+
+        await using var context = _db.CreateContext();
+        var repository = new GenesysConversationRepository(context);
+
+        Assert.Equal([promptClock, customerClock], await repository.ListSilentWithHumanAgentMessageAsync(now.AddMinutes(-10), now.AddMinutes(-5), 10));
+        Assert.Empty(await repository.ListSilentWithHumanAgentMessageAsync(null, null, 10));
+    }
+
+    [Fact]
     public async Task CustomerMessageCommittingFirst_MakesTheInactivityClosureFail()
     {
         var now = DashboardSqliteFixture.Now;

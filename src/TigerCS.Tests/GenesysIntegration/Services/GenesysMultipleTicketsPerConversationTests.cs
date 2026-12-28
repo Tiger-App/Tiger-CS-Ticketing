@@ -78,8 +78,7 @@ public class GenesysMultipleTicketsPerConversationTests
     private static DocumentDeliveryTicketService DocumentsFor(GenesysServiceFixture f)
     {
         var deliveries = new FakeCrmDocumentDeliveryRepository();
-        return new DocumentDeliveryTicketService(
-            new CrmDocumentOptions { Enabled = true }, f.Conversations, f.Tickets, f.Handoffs, f.Interactions, deliveries, f.Lifecycle,
+        return new DocumentDeliveryTicketService( f.Conversations, f.Tickets, f.Handoffs, f.Interactions, 
             f.Audit, new CommittingUnitOfWork(deliveries), f.Clock, NullLogger<DocumentDeliveryTicketService>.Instance);
     }
 
@@ -89,17 +88,6 @@ public class GenesysMultipleTicketsPerConversationTests
     private static DocumentDeliveryTicketUpdate Sent() =>
         new(DocumentDeliveryTicketEvent.Sent, "Contract", "REC-1", null, "The document was sent to the customer's email on record.", 1);
 
-    private static async Task<ChatbotInactivityCloseOutcome> RunJobAsync(GenesysServiceFixture f)
-    {
-        var outcome = ChatbotInactivityCloseOutcome.NotDue;
-        foreach (var id in await f.InactivityClose.ListDueAsync())
-        {
-            outcome = await f.InactivityClose.TryCloseAsync(id);
-        }
-
-        return outcome;
-    }
-
     // ---- 1 & 2. The UAT scenario: documents completed, then leasing, in the same conversation ----
 
     [Fact]
@@ -108,8 +96,9 @@ public class GenesysMultipleTicketsPerConversationTests
         var w = Build();
         var documents = await IngestAsync(w, DocumentsInquiry());
 
-        // Step 2 of the scenario: the document is emailed and its ticket is closed (existing, valid behaviour).
+        // Step 2 of the scenario: the document is emailed and its ticket is closed through the AI's own closedByAi.
         await DocumentsFor(w.F).HandleAsync(DocContext(DocumentsRequest), Sent());
+        await w.F.TicketUpdate.UpdateAsync(ServiceAccount, documents.TicketId, new GenesysTicketUpdateDto(Conversation, ClosedByAi: true));
         Assert.Equal(TicketStatus.Closed, documents.TicketStatus);
 
         // Step 3: the same conversation asks for apartment leasing.
@@ -370,64 +359,6 @@ public class GenesysMultipleTicketsPerConversationTests
     }
 
     [Fact]
-    public async Task TheChatbotInactivityRules_NeverCloseAHumanFollowUpTicket_ButStillCloseACompletedChatbotRequest()
-    {
-        var w = Build();
-        var documents = await IngestAsync(w, DocumentsInquiry());
-        var leasing = await IngestAsync(w, LeasingInquiry(w));
-        // The bot keeps asking questions on BOTH requests (awaitingCustomerReply) — the 5-minute rule — and the customer goes silent.
-        await w.F.TicketUpdate.UpdateAsync(ServiceAccount, documents.TicketId, new GenesysTicketUpdateDto(Conversation, AwaitingCustomerReply: true));
-        var timer = await w.F.TicketUpdate.UpdateAsync(ServiceAccount, leasing.TicketId, new GenesysTicketUpdateDto(Conversation, AwaitingCustomerReply: true));
-        Assert.False(timer.AwaitingCustomerReply);
-        Assert.Contains("human follow-up", timer.AwaitingCustomerReplyNote, StringComparison.OrdinalIgnoreCase);
-
-        w.F.Clock.Advance(TimeSpan.FromMinutes(45));
-        while (await RunJobAsync(w.F) == ChatbotInactivityCloseOutcome.Closed)
-        {
-        }
-
-        Assert.Equal(TicketStatus.Closed, documents.TicketStatus);   // existing, valid chatbot closure is preserved
-        Assert.Equal(TicketStatus.Open, leasing.TicketStatus);       // human follow-up stays open
-        Assert.Null(w.F.Interactions.All.Single(i => i.TicketId == leasing.TicketId).InactivityClosedAtUtc);
-    }
-
-    [Fact]
-    public async Task ATicketCreatedAsHumanFollowUp_IsNeverTrackedForCustomerInactivity()
-    {
-        var w = Build();
-        var leasing = await IngestAsync(w, LeasingInquiry(w));
-        var interaction = w.F.Interactions.All.Single();
-
-        await w.F.TicketUpdate.UpdateAsync(ServiceAccount, leasing.TicketId, new GenesysTicketUpdateDto(Conversation, CustomerActive: true));
-
-        Assert.Null(interaction.LastCustomerInteractionAtUtc);
-        w.F.Clock.Advance(TimeSpan.FromHours(3));
-        Assert.Empty(await w.F.InactivityClose.ListDueAsync());
-        Assert.Equal(TicketStatus.Open, leasing.TicketStatus);
-    }
-
-    [Fact]
-    public async Task HumanFollowUpRequired_OnAPatch_StopsTheClocks_ForGood_AndIsIdempotent()
-    {
-        var w = Build();
-        var ticket = await IngestAsync(w, LeasingInquiry(w, humanFollowUp: false));
-        var interaction = w.F.Interactions.All.Single();
-        await w.F.TicketUpdate.UpdateAsync(ServiceAccount, ticket.TicketId, new GenesysTicketUpdateDto(Conversation, CustomerActive: true));
-        Assert.NotNull(interaction.LastCustomerInteractionAtUtc); // tracked until the AI says a person is needed
-
-        await w.F.TicketUpdate.UpdateAsync(ServiceAccount, ticket.TicketId, new GenesysTicketUpdateDto(Conversation, HumanFollowUpRequired: true));
-        await w.F.TicketUpdate.UpdateAsync(ServiceAccount, ticket.TicketId, new GenesysTicketUpdateDto(Conversation, HumanFollowUpRequired: true));
-        await w.F.TicketUpdate.UpdateAsync(ServiceAccount, ticket.TicketId, new GenesysTicketUpdateDto(Conversation, CustomerActive: true));
-
-        Assert.True(interaction.RequiresHumanFollowUp);
-        Assert.Null(interaction.LastCustomerInteractionAtUtc);
-        Assert.Single(w.F.Audit.Entries, e => e.Action == GenesysAuditActions.HumanFollowUpRequired);
-        w.F.Clock.Advance(TimeSpan.FromHours(2));
-        Assert.Empty(await w.F.InactivityClose.ListDueAsync());
-        Assert.Equal(TicketStatus.Open, ticket.TicketStatus);
-    }
-
-    [Fact]
     public async Task ClosedByAi_IsRefusedOnAHumanFollowUpTicket_ButHonouredOnTheCompletedChatbotRequest()
     {
         var w = Build();
@@ -445,15 +376,18 @@ public class GenesysMultipleTicketsPerConversationTests
     }
 
     [Fact]
-    public async Task DocumentDelivery_ClosesOnlyTheDocumentsTicket_NeverTheLeasingTicketOfTheSameConversation()
+    public async Task DocumentDelivery_TouchesOnlyTheDocumentsTicket_AndClosesNeither()
     {
         var w = Build();
         var documents = await IngestAsync(w, DocumentsInquiry());
         var leasing = await IngestAsync(w, LeasingInquiry(w));
 
-        await DocumentsFor(w.F).HandleAsync(DocContext(DocumentsRequest), Sent());
+        await DocumentsFor(w.F).HandleAsync(
+            DocContext(DocumentsRequest),
+            new DocumentDeliveryTicketUpdate(DocumentDeliveryTicketEvent.Failed, "Contract", "REC-1", "DELIVERY_FAILED", "The channel rejected it.", 1));
 
-        Assert.Equal(TicketStatus.Closed, documents.TicketStatus);
+        Assert.Equal(documents.TicketId.ToString(), Assert.Single(w.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed").EntityId);
+        Assert.Equal(TicketStatus.Open, documents.TicketStatus);
         Assert.Equal(TicketStatus.Open, leasing.TicketStatus);
     }
 
@@ -470,17 +404,17 @@ public class GenesysMultipleTicketsPerConversationTests
     }
 
     [Fact]
-    public async Task DocumentDelivery_WithoutAServiceRequestId_ResolvesTheConversationsDefaultTicket_AsBefore()
+    public async Task DocumentDelivery_WithoutAServiceRequestId_UsesTheConversationsDefaultTicket_AsBefore()
     {
         var w = Build();
         var documents = await IngestAsync(w, DocumentsInquiry());
-        var leasing = await IngestAsync(w, LeasingInquiry(w));
+        await IngestAsync(w, LeasingInquiry(w));
 
-        await DocumentsFor(w.F).HandleAsync(DocContext(null), Sent());
+        await DocumentsFor(w.F).HandleAsync(
+            DocContext(null),
+            new DocumentDeliveryTicketUpdate(DocumentDeliveryTicketEvent.Failed, "Contract", "REC-1", "DELIVERY_FAILED", "The channel rejected it.", 1));
 
-        // The default is the first (documents) ticket; the later, flagged leasing ticket is not touched.
-        Assert.Equal(TicketStatus.Closed, documents.TicketStatus);
-        Assert.Equal(TicketStatus.Open, leasing.TicketStatus);
+        Assert.Equal(documents.TicketId.ToString(), Assert.Single(w.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed").EntityId);
     }
 
     [Fact]
@@ -509,26 +443,6 @@ public class GenesysMultipleTicketsPerConversationTests
         await DocumentsFor(w.F).HandleAsync(DocContext(null), Sent());
 
         Assert.Equal(TicketStatus.Open, only.TicketStatus);
-    }
-
-    [Fact]
-    public async Task CompletedDocumentRequests_KeepTheirLifecycle_SentResolvesAndFailedCancels()
-    {
-        var sent = Build();
-        var sentTicket = await IngestAsync(sent, DocumentsInquiry());
-        await DocumentsFor(sent.F).HandleAsync(DocContext(DocumentsRequest), Sent());
-        Assert.Equal(TicketStatus.Closed, sentTicket.TicketStatus);
-        var resolution = Assert.Single(sent.F.Resolutions.Added);
-        Assert.Equal(DocumentDeliveryTicketService.SentReason, resolution.ResolutionNote);
-        Assert.Equal(ResolutionOutcome.Resolved, resolution.ResolutionOutcome);
-
-        var failed = Build();
-        var failedTicket = await IngestAsync(failed, DocumentsInquiry());
-        await DocumentsFor(failed.F).HandleAsync(
-            DocContext(DocumentsRequest),
-            new DocumentDeliveryTicketUpdate(DocumentDeliveryTicketEvent.Failed, "Contract", "REC-1", "DELIVERY_FAILED", "The channel rejected it.", 1));
-        Assert.Equal(TicketStatus.Closed, failedTicket.TicketStatus);
-        Assert.Equal(ResolutionOutcome.Cancelled, Assert.Single(failed.F.Resolutions.Added).ResolutionOutcome);
     }
 
     [Fact]

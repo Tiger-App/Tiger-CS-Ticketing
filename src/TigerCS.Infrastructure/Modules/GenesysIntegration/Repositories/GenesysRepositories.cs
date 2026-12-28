@@ -110,12 +110,7 @@ public sealed class GenesysConversationRepository(TigerCsDbContext dbContext) : 
         await dbContext.TicketInteractions
             .AsNoTracking()
             .Where(i => i.AwaitingCustomerReplySinceUtc != null && i.AwaitingCustomerReplySinceUtc < cutoffUtc)
-            // Rows with nothing to suggest they can close (the customer spoke last) sort behind the rest, so they cannot fill every batch.
-            .OrderBy(i => dbContext.TicketInteractionMessages
-                .Where(m => m.TicketInteractionId == i.TicketInteractionId && m.Sender != InteractionMessageSender.System)
-                .OrderByDescending(m => m.SentAtUtc).ThenByDescending(m => m.Sequence)
-                .Select(m => (InteractionMessageSender?)m.Sender).FirstOrDefault() == InteractionMessageSender.Customer ? 1 : 0)
-            .ThenBy(i => i.AwaitingCustomerReplySinceUtc)
+            .OrderBy(i => i.AwaitingCustomerReplySinceUtc)
             .Select(i => i.TicketInteractionId)
             .Take(batchSize)
             .ToListAsync(cancellationToken);
@@ -126,12 +121,22 @@ public sealed class GenesysConversationRepository(TigerCsDbContext dbContext) : 
             .AsNoTracking()
             .Where(i => i.LastCustomerInteractionAtUtc != null && i.LastCustomerInteractionAtUtc < cutoffUtc
                 && i.InactivityClosedAtUtc == null && i.EndedAtUtc == null)
-            // Rows with evidence the bot is waiting go first: the ones left open as unknown stay tracked and must not starve them.
-            .OrderBy(i => i.AwaitingCustomerReplySinceUtc != null || dbContext.TicketInteractionMessages
-                .Where(m => m.TicketInteractionId == i.TicketInteractionId && m.Sender != InteractionMessageSender.System)
-                .OrderByDescending(m => m.SentAtUtc).ThenByDescending(m => m.Sequence)
-                .Select(m => (InteractionMessageSender?)m.Sender).FirstOrDefault() == InteractionMessageSender.VirtualAgent ? 0 : 1)
-            .ThenBy(i => i.LastCustomerInteractionAtUtc)
+            .OrderBy(i => i.LastCustomerInteractionAtUtc)
+            .Select(i => i.TicketInteractionId)
+            .Take(batchSize)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<long>> ListSilentWithHumanAgentMessageAsync(
+        DateTime? inactivityCutoffUtc, DateTime? awaitingReplyCutoffUtc, int batchSize, CancellationToken cancellationToken = default) =>
+        await dbContext.TicketInteractions
+            .AsNoTracking()
+            .Where(i => i.InactivityClosedAtUtc == null && i.EndedAtUtc == null
+                && ((i.LastCustomerInteractionAtUtc != null && i.LastCustomerInteractionAtUtc < inactivityCutoffUtc)
+                    || (i.LastCustomerInteractionAtUtc == null && i.AwaitingCustomerReplySinceUtc != null
+                        && i.AwaitingCustomerReplySinceUtc < awaitingReplyCutoffUtc))
+                && dbContext.TicketInteractionMessages.Any(
+                    m => m.TicketInteractionId == i.TicketInteractionId && m.Sender == InteractionMessageSender.HumanAgent))
+            .OrderBy(i => i.LastCustomerInteractionAtUtc ?? i.AwaitingCustomerReplySinceUtc)
             .Select(i => i.TicketInteractionId)
             .Take(batchSize)
             .ToListAsync(cancellationToken);

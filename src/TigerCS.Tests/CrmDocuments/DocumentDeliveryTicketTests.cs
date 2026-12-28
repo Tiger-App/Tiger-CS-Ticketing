@@ -56,8 +56,7 @@ public class DocumentDeliveryTicketTests
         Assert.Equal(GenesysIngestionOutcome.TicketCreated, result.Outcome);
 
         var deliveries = new FakeCrmDocumentDeliveryRepository();
-        var service = new DocumentDeliveryTicketService(
-            new CrmDocumentOptions { Enabled = true }, f.Conversations, f.Tickets, f.Handoffs, f.Interactions, deliveries, f.Lifecycle, f.Audit,
+        var service = new DocumentDeliveryTicketService( f.Conversations, f.Tickets, f.Handoffs, f.Interactions, f.Audit,
             new CommittingUnitOfWork(deliveries), f.Clock, NullLogger<DocumentDeliveryTicketService>.Instance);
 
         return new Rig { F = f, Deliveries = deliveries, Service = service, Ticket = f.Tickets.All.Single(), ConversationId = conversationId };
@@ -72,82 +71,30 @@ public class DocumentDeliveryTicketTests
     private static DocumentDeliveryTicketUpdate Unconfirmed(long? id = 1) =>
         new(DocumentDeliveryTicketEvent.Unconfirmed, "Contract", "REC-1", "DELIVERY_UNCONFIRMED", "May already be in the mailbox.", id);
 
-    // ---- success ----
+    // ---- no outcome closes the ticket ----
 
-    [Fact]
-    public async Task Sent_ClosesTheTicketThroughResolved_WithTheSuccessReason()
+    private static void AssertStillOpen(Rig r)
     {
-        var r = await NewRigAsync();
-
-        await r.Service.HandleAsync(r.Context(), Sent());
-
-        Assert.Equal(TicketStatus.Closed, r.Ticket.TicketStatus);
-        Assert.Equal((byte)ResolutionOutcome.Resolved, r.Ticket.ResolutionOutcome);
-        var resolution = Assert.Single(r.F.Resolutions.Added);
-        Assert.Equal("Requested document successfully sent via email.", resolution.ResolutionNote);
-        // Open → Resolved, outcome, Resolved → Closed — all carrying the reason.
-        Assert.Equal(3, r.F.StatusHistory.Added.Count(h => h.TicketId == r.Ticket.TicketId && h.Note == resolution.ResolutionNote));
-        Assert.Contains(r.F.StatusHistory.Added, h =>
-            h.Dimension == TicketStatusDimension.TicketStatus && h.OldValue == (byte)TicketStatus.Resolved && h.NewValue == (byte)TicketStatus.Closed);
-        Assert.Single(r.F.Audit.Entries, e => e.Action == "AutoCloseDocumentDelivery");
-    }
-
-    [Fact]
-    public async Task Sent_WhileAnotherRequestOfTheSessionIsStillBeingProcessed_DoesNotCloseYet_AndTheLastOneDoes()
-    {
-        var r = await NewRigAsync();
-        var first = r.AddRequest("a");
-        var second = r.AddRequest("b");
-        first.MarkDispatching(r.F.Clock.GetUtcNow().UtcDateTime);
-        first.MarkSent(r.F.Clock.GetUtcNow().UtcDateTime);
-
-        // First finishes while the second is still in progress: not complete.
-        await r.Service.HandleAsync(r.Context(), Sent(first.CrmDocumentDeliveryRequestId));
         Assert.NotEqual(TicketStatus.Closed, r.Ticket.TicketStatus);
+        Assert.Empty(r.F.Resolutions.Added);
         Assert.DoesNotContain(r.F.Audit.Entries, e => e.Action == "AutoCloseDocumentDelivery");
-
-        second.MarkDispatching(r.F.Clock.GetUtcNow().UtcDateTime);
-        second.MarkSent(r.F.Clock.GetUtcNow().UtcDateTime);
-        await r.Service.HandleAsync(r.Context(), Sent(second.CrmDocumentDeliveryRequestId));
-
-        Assert.Equal(TicketStatus.Closed, r.Ticket.TicketStatus);
-        Assert.Single(r.F.Audit.Entries, e => e.Action == "AutoCloseDocumentDelivery");
+        Assert.DoesNotContain(r.F.Outbox.Committed, m => m.EventType == "TicketClosed");
     }
 
     [Fact]
-    public async Task AnAbandonedRequest_IsNotInFlight_AndDoesNotHoldTheClosureForever()
-    {
-        var r = await NewRigAsync();
-        var abandoned = r.AddRequest("old");
-        var current = r.AddRequest("now");
-        r.F.Clock.Advance(TimeSpan.FromMinutes(6)); // past InProgressStaleAfterMinutes (5)
-        current.MarkDispatching(r.F.Clock.GetUtcNow().UtcDateTime);
-        current.MarkSent(r.F.Clock.GetUtcNow().UtcDateTime);
-
-        await r.Service.HandleAsync(r.Context(), Sent(current.CrmDocumentDeliveryRequestId));
-
-        Assert.NotNull(abandoned);
-        Assert.Equal(TicketStatus.Closed, r.Ticket.TicketStatus);
-    }
-
-    [Fact]
-    public async Task ReportingTheSameOutcomeTwice_ClosesAndAuditsOnce()
+    public async Task Sent_LeavesTheTicketOpen_AndRecordsNoFailure()
     {
         var r = await NewRigAsync();
 
         await r.Service.HandleAsync(r.Context(), Sent());
         await r.Service.HandleAsync(r.Context(), Sent());
-        await r.Service.HandleAsync(r.Context(), Failed());
 
-        Assert.Single(r.F.Resolutions.Added);
-        Assert.Single(r.F.Audit.Entries, e => e.Action == "AutoCloseDocumentDelivery");
-        Assert.Equal((byte)ResolutionOutcome.Resolved, r.Ticket.ResolutionOutcome);
+        AssertStillOpen(r);
+        Assert.DoesNotContain(r.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed");
     }
 
-    // ---- failure ----
-
     [Fact]
-    public async Task Failed_ClosesTheTicketWithTheActualReason_Code_DocumentType_AndTime_NeverAsSuccess_AndWithoutTransfer()
+    public async Task Failed_LeavesTheTicketOpen_AndRecordsReason_Code_DocumentType_AndTime_WithoutTransfer()
     {
         var r = await NewRigAsync();
         var departmentBefore = r.Ticket.CurrentDepartmentId;
@@ -156,21 +103,13 @@ public class DocumentDeliveryTicketTests
 
         await r.Service.HandleAsync(context, Failed());
 
-        Assert.Equal(TicketStatus.Closed, r.Ticket.TicketStatus);
-        // Not "Resolved": nothing was delivered.
-        Assert.Equal((byte)ResolutionOutcome.Cancelled, r.Ticket.ResolutionOutcome);
-        var resolution = Assert.Single(r.F.Resolutions.Added);
-        Assert.Equal(
-            "Document delivery failed — The delivery channel rejected the document. (provider code SMTP_550)", resolution.ResolutionNote);
-        Assert.DoesNotContain("successfully", resolution.ResolutionNote);
-        var audit = Assert.Single(r.F.Audit.Entries, e => e.Action == "AutoCloseDocumentDelivery");
+        AssertStillOpen(r);
+        var audit = Assert.Single(r.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed");
         Assert.Contains("DocumentType=Contract", audit.AfterValue);
         Assert.Contains("ErrorCode=DELIVERY_FAILED", audit.AfterValue);
         Assert.Contains($"FailedAtUtc={r.F.Clock.GetUtcNow().UtcDateTime:O}", audit.AfterValue);
-        Assert.Contains("Document delivery failed — The delivery channel rejected", audit.AfterValue);
-        // Never handed to the Call Center (or anyone): same department, no assignment.
+        Assert.Contains("Reason=The delivery channel rejected the document. (provider code SMTP_550)", audit.AfterValue);
         Assert.Equal(departmentBefore, r.Ticket.CurrentDepartmentId);
-        Assert.Equal(departmentBefore, r.Ticket.OriginatingDepartmentId);
         Assert.Empty(r.F.TicketAssignments.Added);
     }
 
@@ -208,7 +147,7 @@ public class DocumentDeliveryTicketTests
     // ---- the right ticket only ----
 
     [Fact]
-    public async Task AnotherConversationsTicket_IsNeverClosed()
+    public async Task AnotherConversationsTicket_IsNeverTouched()
     {
         var r = await NewRigAsync();
         var other = await r.F.Ingestion.IngestAsync(
@@ -216,44 +155,43 @@ public class DocumentDeliveryTicketTests
                 DepartmentId: r.Ticket.CurrentDepartmentId));
         var otherTicket = r.F.Tickets.All.Single(t => t.TicketId == other.Ticket!.TicketId);
 
-        await r.Service.HandleAsync(r.Context(), Sent());
+        await r.Service.HandleAsync(r.Context(), Failed());
 
-        Assert.Equal(TicketStatus.Closed, r.Ticket.TicketStatus);
+        Assert.Equal(r.Ticket.TicketId.ToString(), Assert.Single(r.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed").EntityId);
         Assert.NotEqual(TicketStatus.Closed, otherTicket.TicketStatus);
     }
 
     [Theory]
     [InlineData("unknown-conversation")]
     [InlineData(null)]
-    public async Task NoTicketNamedByTheAssociations_MeansNothingIsClosed(string? conversation)
+    public async Task NoTicketNamedByTheAssociations_MeansNothingIsRecorded(string? conversation)
     {
         var r = await NewRigAsync();
 
-        await r.Service.HandleAsync(r.Context(conversation), Sent());
+        await r.Service.HandleAsync(r.Context(conversation), Failed());
 
-        Assert.NotEqual(TicketStatus.Closed, r.Ticket.TicketStatus);
-        Assert.DoesNotContain(r.F.Audit.Entries, e => e.Action == "AutoCloseDocumentDelivery");
+        Assert.DoesNotContain(r.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed");
     }
 
     [Fact]
-    public async Task AConversationFromAnotherCaller_IsNotClosedByThisCustomersRequest()
+    public async Task AConversationFromAnotherCaller_IsNotTouchedByThisCustomersRequest()
     {
         var r = await NewRigAsync(phone: "+971500000099");
 
-        await r.Service.HandleAsync(r.Context(phone: Phone), Sent());
+        await r.Service.HandleAsync(r.Context(phone: Phone), Failed());
 
-        Assert.NotEqual(TicketStatus.Closed, r.Ticket.TicketStatus);
+        Assert.DoesNotContain(r.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed");
     }
 
     [Fact]
-    public async Task ATicketAlreadyBoundToAnotherCrmCustomer_IsNotClosed()
+    public async Task ATicketAlreadyBoundToAnotherCrmCustomer_IsNotTouched()
     {
         var r = await NewRigAsync();
         typeof(Ticket).GetProperty(nameof(Ticket.CrmBuyerCustomerId))!.SetValue(r.Ticket, 4242);
 
-        await r.Service.HandleAsync(r.Context(), Sent());
+        await r.Service.HandleAsync(r.Context(), Failed());
 
-        Assert.NotEqual(TicketStatus.Closed, r.Ticket.TicketStatus);
+        Assert.DoesNotContain(r.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed");
     }
 
     [Fact]
@@ -261,9 +199,10 @@ public class DocumentDeliveryTicketTests
     {
         var r = await NewRigAsync();
 
-        await r.Service.HandleAsync(r.Context(conversation: null, consumed: r.Ticket.TicketId), Sent());
+        await r.Service.HandleAsync(r.Context(conversation: null, consumed: r.Ticket.TicketId), Failed());
 
-        Assert.Equal(TicketStatus.Closed, r.Ticket.TicketStatus);
+        Assert.Equal(r.Ticket.TicketId.ToString(), Assert.Single(r.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed").EntityId);
+        AssertStillOpen(r);
     }
 
     [Fact]
@@ -276,7 +215,7 @@ public class DocumentDeliveryTicketTests
         await r.Service.HandleAsync(r.Context(), Sent());
 
         Assert.Equal(resolutionsBefore, r.F.Resolutions.Added.Count);
-        Assert.DoesNotContain(r.F.Audit.Entries, e => e.Action == "AutoCloseDocumentDelivery");
+        Assert.DoesNotContain(r.F.Audit.Entries, e => e.Action == "DocumentDeliveryFailed");
     }
 
     // ---- the document service reports exactly the right events ----

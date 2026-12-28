@@ -71,23 +71,13 @@ public class ClosedTicketIsTerminalTests
                 Assert.True(update.ClosedByAi, update.ClosedByAiNote);
                 break;
 
+            // Historical: earlier releases closed these automatically. The lifecycle method builds the same stored state.
             case Closer.Inactivity:
-                await f.TicketUpdate.UpdateAsync(ServiceAccount, ticket.TicketId, new GenesysTicketUpdateDto(conv, AwaitingCustomerReply: true));
-                f.Clock.Advance(TimeSpan.FromMinutes(11));
-                foreach (var id in await f.InactivityClose.ListDueAsync())
-                {
-                    await f.InactivityClose.TryCloseAsync(id);
-                }
-
+                await f.Lifecycle.CloseForCustomerInactivityAsync(ServiceAccount, ticket.TicketId, "Automatically closed — customer inactive.");
                 break;
 
             case Closer.AiOnlyTimeout:
-                f.Clock.Advance(TimeSpan.FromHours(18) + TimeSpan.FromMinutes(1));
-                foreach (var id in await f.AiOnlyClose.ListCandidatesAsync(afterTicketId: 0))
-                {
-                    await f.AiOnlyClose.TryCloseAsync(id);
-                }
-
+                await f.Lifecycle.CloseForAiOnlyTimeoutAsync(ServiceAccount, ticket.TicketId, "Automatically closed — AI only.", "historical");
                 break;
         }
 
