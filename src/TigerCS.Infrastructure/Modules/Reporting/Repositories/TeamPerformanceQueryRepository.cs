@@ -233,6 +233,17 @@ public sealed class TeamPerformanceQueryRepository(TigerCsDbContext dbContext) :
                     || (h.CompletedAtUtc != null && h.CompletedAtUtc >= start && h.CompletedAtUtc < end)))
             .Select(h => new ActorTicket { EmployeeId = h.AssignedEmployeeId!.Value, TicketId = h.TicketId });
 
+        // A Queueing System closure is credited to whoever held the ticket at that moment, even when assigned before the window
+        // and the event named somebody else or nobody (closure releases the owner in the same instant).
+        var queueClosures = dbContext.TicketResolutions.AsNoTracking()
+            .Where(r => r.ResolvedAtUtc >= start && r.ResolvedAtUtc < end
+                && dbContext.Tickets.Any(t => t.TicketId == r.TicketId && t.IntegrationSource == TicketIntegrationSources.QueueingSystem))
+            .Join(dbContext.TicketAssignments.AsNoTracking().Where(a => ids.Contains(a.AssignedEmployeeId)), r => r.TicketId, a => a.TicketId,
+                (r, a) => new { Resolution = r, Assignment = a })
+            .Where(x => x.Assignment.AssignedAtUtc <= x.Resolution.ResolvedAtUtc
+                && (x.Assignment.IsCurrent || x.Assignment.SupersededAtUtc >= x.Resolution.ResolvedAtUtc))
+            .Select(x => new ActorTicket { EmployeeId = x.Assignment.AssignedEmployeeId, TicketId = x.Assignment.TicketId });
+
         // Union (not Concat) is the de-duplication: one pair however many
         // actions the employee took on the ticket.
         return assignments
@@ -240,7 +251,8 @@ public sealed class TeamPerformanceQueryRepository(TigerCsDbContext dbContext) :
             .Union(notes)
             .Union(resolutions)
             .Union(workflowEvents)
-            .Union(handoffs);
+            .Union(handoffs)
+            .Union(queueClosures);
     }
 
     /// <summary>Customer follow-ups assigned to the employee and completed in the window.</summary>

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TigerCS.Application.Modules.ManagementDashboard;
 using TigerCS.Application.Modules.QueueingIntegration.Dto;
 using TigerCS.Application.Modules.Reporting.Abstractions;
+using TigerCS.Application.Modules.Reporting.Dto;
 using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Application.Modules.Ticketing.ActivityTimeline;
 using TigerCS.Domain.Modules.IdentityAndAccess;
@@ -115,6 +116,23 @@ public sealed class QueueingServedByAttributionTests(QueueingFixture f) : IClass
         Assert.Equal((byte)ResolutionOutcome.Resolved, ticket.ResolutionOutcome);
 
         await AssertCountedUnderAsync(ticket.TicketId, f.EmployeeB, performer: null);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("queue-user-a")]
+    public async Task TicketsWorked_InARangeHoldingOnlyTheClosure_IncludesTheServingEmployee(string? closer)
+    {
+        var ticketId = await ServeAsync(closer is null ? null : f.QueueUserA);
+
+        using var scope = f.Factory.Services.CreateScope();
+        var performance = scope.ServiceProvider.GetRequiredService<ITeamPerformanceQueryRepository>();
+        var (from, to) = (Base.AddMinutes(20), DateTime.UtcNow.AddHours(1)); // assigned at +10, closed at +30
+
+        var records = await performance.GetRecordsAsync(f.EmployeeB, TeamPerformanceMetric.TicketsWorked, from, to);
+        Assert.Contains(records, r => r.TicketId == ticketId);
+        var metrics = await performance.GetMetricsAsync([f.EmployeeB], from, to);
+        Assert.Equal(records.Count, metrics.TicketsWorked[f.EmployeeB]);
     }
 
     [Fact]
