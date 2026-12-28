@@ -31,27 +31,9 @@ public class HumanActiveInactivityGuardTests
         f.ConversationEnd.AppendTranscriptAsync(
             ServiceAccount, conv, [new GenesysTranscriptMessageDto(sender, DateTime.UtcNow, body, SenderName: sender, ExternalMessageId: id)], ticketId: ticketId);
 
-    private static async Task<ChatbotInactivityCloseOutcome> RunJobAsync(GenesysServiceFixture f)
-    {
-        var outcome = ChatbotInactivityCloseOutcome.NotDue;
-        foreach (var id in await f.InactivityClose.ListDueAsync())
-        {
-            outcome = await f.InactivityClose.TryCloseAsync(id);
-        }
-
-        return outcome;
-    }
-
-    [Fact]
-    public async Task Control_WithoutAHumanLine_TheSilentChatStillClosesAfterTenMinutes()
-    {
-        var (f, _, _) = await IngestAsync();
-
-        f.Clock.Advance(TimeSpan.FromMinutes(11));
-
-        Assert.Equal(ChatbotInactivityCloseOutcome.Closed, await RunJobAsync(f));
-        Assert.Equal(TicketStatus.Closed, f.Tickets.All.Single().TicketStatus);
-    }
+    /// <summary>A closure an earlier release made automatically; nothing calls it any more.</summary>
+    private static Task CloseHistoricallyAsync(GenesysServiceFixture f, long ticketId) =>
+        f.Lifecycle.CloseForCustomerInactivityAsync(ServiceAccount, ticketId, "Automatically closed — customer inactive.");
 
     [Fact]
     public async Task AVirtualAgentLine_DoesNotStopTheClock()
@@ -59,9 +41,7 @@ public class HumanActiveInactivityGuardTests
         var (f, ticketId, conv) = await IngestAsync();
         await SayAsync(f, ticketId, conv, "VirtualAgent", "How can I help?", "m1");
 
-        f.Clock.Advance(TimeSpan.FromMinutes(11));
-
-        Assert.Equal(ChatbotInactivityCloseOutcome.Closed, await RunJobAsync(f));
+        Assert.NotNull(f.InteractionFor(conv)!.LastCustomerInteractionAtUtc);
     }
 
     [Fact]
@@ -74,43 +54,45 @@ public class HumanActiveInactivityGuardTests
         Assert.Equal(GenesysTranscriptAppendOutcome.Appended, stored.Outcome);
 
         Assert.Null(f.InteractionFor(conv)!.LastCustomerInteractionAtUtc);
-        f.Clock.Advance(TimeSpan.FromMinutes(30));
-        Assert.Equal(ChatbotInactivityCloseOutcome.NotDue, await RunJobAsync(f));
         Assert.NotEqual(TicketStatus.Closed, f.Tickets.All.Single().TicketStatus);
     }
 
     [Fact]
-    public async Task ACustomerMessageAfterTheHumanLine_RestartsTheClock_ButTheJobStandsDownAndRecordsWhy()
+    public async Task ASilentChatAPersonAnswered_IsFlaggedForFollowUp_AndStaysOpen()
     {
         var (f, ticketId, conv) = await IngestAsync();
         await SayAsync(f, ticketId, conv, "HumanAgent", "Hi, this is Kawther.", "m1");
-
-        // The customer answers; the clock starts again (no owner, no handoff — nothing else says a person is here).
-        var reported = await f.TicketUpdate.UpdateAsync(ServiceAccount, ticketId, new GenesysTicketUpdateDto(conv, CustomerActive: true));
-        Assert.Equal(GenesysTicketUpdateOutcome.Applied, reported.Outcome);
-        Assert.NotNull(f.InteractionFor(conv)!.LastCustomerInteractionAtUtc);
+        await f.TicketUpdate.UpdateAsync(ServiceAccount, ticketId, new GenesysTicketUpdateDto(conv, CustomerActive: true));
+        Assert.Empty(await f.HumanFollowUp.ListDueAsync()); // not silent long enough yet
 
         f.Clock.Advance(TimeSpan.FromMinutes(11));
-        var outcome = await RunJobAsync(f);
+        Assert.True(await f.HumanFollowUp.TryFlagAsync(Assert.Single(await f.HumanFollowUp.ListDueAsync())));
 
-        Assert.Equal(ChatbotInactivityCloseOutcome.Excluded, outcome);
         Assert.NotEqual(TicketStatus.Closed, f.Tickets.All.Single().TicketStatus);
         Assert.Empty(f.Resolutions.Added);
-        Assert.DoesNotContain(f.Audit.Entries, e => e.Action == "AutoCloseCustomerInactivity");
-        var skipped = Assert.Single(f.Audit.Entries, e => e.Action == "ChatbotInactivityCloseSkippedHumanActive");
-        Assert.Contains("Reason=HumanAgentActive", skipped.AfterValue);
-        Assert.Contains($"TicketId={ticketId}", skipped.AfterValue);
+        var audit = Assert.Single(f.Audit.Entries, e => e.Action == "ChatbotInactivityCloseSkippedHumanActive");
+        Assert.Contains("Reason=HumanAgentActive", audit.AfterValue);
         Assert.True(f.InteractionFor(conv)!.RequiresHumanFollowUp);
         Assert.Null(f.InteractionFor(conv)!.LastCustomerInteractionAtUtc);
-        Assert.Null(f.InteractionFor(conv)!.InactivityClosedAtUtc);
+        Assert.Empty(await f.HumanFollowUp.ListDueAsync());
+    }
+
+    [Fact]
+    public async Task ASilentChatNobodyAnswered_IsNotFlagged_AndKeepsItsTimer()
+    {
+        var (f, _, conv) = await IngestAsync();
+        f.Clock.Advance(TimeSpan.FromDays(1));
+
+        Assert.Empty(await f.HumanFollowUp.ListDueAsync());
+        Assert.False(f.InteractionFor(conv)!.RequiresHumanFollowUp);
+        Assert.NotNull(f.InteractionFor(conv)!.LastCustomerInteractionAtUtc);
     }
 
     [Fact]
     public async Task AHumanReplyReachingAClosedTicket_IsAuditedAsHumanActivityAfterClosure_WithoutReopeningOrRewriting()
     {
         var (f, ticketId, conv) = await IngestAsync();
-        f.Clock.Advance(TimeSpan.FromMinutes(11));
-        Assert.Equal(ChatbotInactivityCloseOutcome.Closed, await RunJobAsync(f));
+        await CloseHistoricallyAsync(f, ticketId);
         var closedBefore = f.StatusHistory.Added.Count;
         var resolutionsBefore = f.Resolutions.Added.Count;
 
@@ -134,8 +116,7 @@ public class HumanActiveInactivityGuardTests
     public async Task ACustomerLineOnAClosedTicket_LeavesNoHumanActivityEvidence()
     {
         var (f, ticketId, conv) = await IngestAsync();
-        f.Clock.Advance(TimeSpan.FromMinutes(11));
-        await RunJobAsync(f);
+        await CloseHistoricallyAsync(f, ticketId);
 
         await SayAsync(f, ticketId, conv, "Customer", "Hello?", "m2");
 

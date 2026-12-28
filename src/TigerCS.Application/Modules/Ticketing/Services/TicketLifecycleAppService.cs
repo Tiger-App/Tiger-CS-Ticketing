@@ -55,7 +55,8 @@ public sealed class TicketLifecycleAppService(
     ITicketAssignmentRepository? ticketAssignmentRepository = null,
     CollectionsTransferGuard? collectionsGuard = null,
     TigerCS.Application.Modules.Collections.TowerAssignments.CollectionsTicketRoutingService? collectionsRouting = null,
-    TigerCS.Application.Modules.QueueingIntegration.QueueingIntegrationOptions? queueingOptions = null)
+    TigerCS.Application.Modules.QueueingIntegration.QueueingIntegrationOptions? queueingOptions = null,
+    IAuditEntryReader? auditReader = null)
 {
     /// <summary>Matches the <c>TicketStatusHistory.Note</c> column, so a long reason is never lost to a database truncation error mid-transaction.</summary>
     public const int ReopenReasonMaxLength = 1000;
@@ -965,6 +966,15 @@ public sealed class TicketLifecycleAppService(
                 actorEmployeeId: closedByEmployeeId, actorIsSystem: closedByEmployeeId is null, trimmed, correlationId, now),
             cancellationToken);
 
+        // The owner was released when the ticket was cancelled: carry the serving employee over from that closure.
+        if (auditReader is not null
+            && (await auditReader.ListForTicketAsync(ticketId, [], [TicketClosureAuditActions.ClosedByQueueingSystem], cancellationToken))
+                .Select(a => TicketClosureAuditActions.ServedBy(a.AfterValue))
+                .LastOrDefault(id => id is not null) is { } servedBy)
+        {
+            detail = $"{detail};{TicketClosureAuditActions.ServedByKey}{servedBy}";
+        }
+
         await auditWriter.WriteAsync(
             actor, TicketClosureAuditActions.ClosedByQueueingSystem, "Ticket", ticketId.ToString(),
             beforeValue: $"{TicketStatus.Closed};ResolutionOutcome={ResolutionOutcome.Cancelled}",
@@ -1197,7 +1207,8 @@ public sealed class TicketLifecycleAppService(
         string detail,
         Action<DateTime>? beforeCommit = null,
         CancellationToken cancellationToken = default,
-        bool releaseAutomaticOwner = false) =>
+        bool releaseAutomaticOwner = false,
+        Func<CancellationToken, Task<bool>>? confirmStillEligible = null) =>
         CloseBySystemAsync(
             integrationEmployeeId, ticketId, ResolutionOutcome.Resolved, reason, detail, "AutoCloseByAi", ClosureKinds.AiCompletion,
             ticket =>
@@ -1212,7 +1223,7 @@ public sealed class TicketLifecycleAppService(
 
                 return ticket.CloseForAiCompletion();
             },
-            beforeCommit, cancellationToken);
+            beforeCommit, cancellationToken, confirmStillEligible: confirmStillEligible);
 
     /// <summary>
     /// The Queueing System reported that a queue ticket finished (<paramref name="outcome"/> Resolved: the customer was served) or was cancelled
@@ -1282,7 +1293,8 @@ public sealed class TicketLifecycleAppService(
         Func<Ticket, TicketStatus> close,
         Action<DateTime>? beforeCommit,
         CancellationToken cancellationToken,
-        Guid? closedByEmployeeId = null)
+        Guid? closedByEmployeeId = null,
+        Func<CancellationToken, Task<bool>>? confirmStillEligible = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
@@ -1356,6 +1368,12 @@ public sealed class TicketLifecycleAppService(
                 actorEmployeeId: closedByEmployeeId, actorIsSystem: closedByEmployeeId is null, note, correlationId, now),
             cancellationToken);
 
+        // A queue closure is counted under whoever held the ticket at this moment (closure releases the owner just below).
+        if (auditAction == TicketClosureAuditActions.ClosedByQueueingSystem && ownerBeforeClosure is { } servedBy)
+        {
+            detail = $"{detail};{TicketClosureAuditActions.ServedByKey}{servedBy}";
+        }
+
         await auditWriter.WriteAsync(
             closedByEmployeeId ?? integrationEmployeeId, auditAction, "Ticket", ticketId.ToString(),
             beforeValue: oldStatus.ToString(),
@@ -1379,6 +1397,12 @@ public sealed class TicketLifecycleAppService(
         await EnqueueLifecycleEventAsync(
             OutboxEventTypes.TicketClosed, OutboxEventTypes.TicketClosedVersion,
             ticket, integrationEmployeeId, correlationId, now, cancellationToken, closureKind);
+
+        // Last look before the commit: evidence that arrived since the caller decided rolls the whole closure back.
+        if (confirmStillEligible is not null && !await confirmStillEligible(cancellationToken))
+        {
+            return TicketMutationResult.Failure(TicketMutationOutcome.ConcurrencyConflict);
+        }
 
         beforeCommit?.Invoke(now);
 

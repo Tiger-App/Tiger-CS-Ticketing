@@ -37,7 +37,7 @@ secret, a `TrustServerCertificate=True`, a test-mode redirect or an enabled outb
 | Web `TigerCsApi:BaseUrl` | `http://localhost:8091/` | See §1.1. |
 
 **Decision needed before go-live — `BackgroundJobs:Enabled`.** While `false`, no Hangfire server runs: the SLA safety
-sweep, the notification Outbox dispatcher and chatbot inactivity closure do **not** run (Outbox rows stay `Pending`; SLA
+sweep, the notification Outbox dispatcher and human follow-up flagging do **not** run (Outbox rows stay `Pending`; SLA
 breaches are not detected by sweep). Enabling it requires Hangfire to create its `HangfireSla` schema on first start
 (`PrepareSchemaIfNecessary=true`), which `TigerCS_App` as a read/write-only login cannot do — see §6.
 

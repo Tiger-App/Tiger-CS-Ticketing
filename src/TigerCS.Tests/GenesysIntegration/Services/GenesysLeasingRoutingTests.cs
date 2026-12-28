@@ -158,23 +158,16 @@ public class GenesysLeasingRoutingTests
 
         // document delivery (even when it names this very service request)
         var deliveries = new TigerCS.Tests.CrmDocuments.FakeCrmDocumentDeliveryRepository();
-        var docs = new DocumentDeliveryTicketService(
-            new TigerCS.Application.Modules.CrmDocuments.CrmDocumentOptions { Enabled = true }, w.F.Conversations, w.F.Tickets, w.F.Handoffs,
-            w.F.Interactions, deliveries, w.F.Lifecycle, w.F.Audit, new TigerCS.Tests.CrmDocuments.CommittingUnitOfWork(deliveries), w.F.Clock,
+        var docs = new DocumentDeliveryTicketService( w.F.Conversations, w.F.Tickets, w.F.Handoffs,
+            w.F.Interactions, w.F.Audit, new TigerCS.Tests.CrmDocuments.CommittingUnitOfWork(deliveries), w.F.Clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DocumentDeliveryTicketService>.Instance);
         await docs.HandleAsync(
             new DocumentDeliveryTicketContext(ServiceAccount, Guid.NewGuid(), "TEST-CONVERSATION-001", null, TigerCS.Tests.CrmDocuments.DocumentServiceFixture.CustomerId, "+971500000001", "leasing-001"),
             new DocumentDeliveryTicketUpdate(DocumentDeliveryTicketEvent.Sent, "Contract", "REC-1", null, "sent", 1));
 
-        // the 5-minute bot-prompt timer and the 10-minute customer-inactivity clock, long overdue
+        // long silence: no timer closes anything
         await w.F.TicketUpdate.UpdateAsync(ServiceAccount, ticket.TicketId, new GenesysTicketUpdateDto("TEST-CONVERSATION-001", AwaitingCustomerReply: true, CustomerActive: true));
         w.F.Clock.Advance(TimeSpan.FromHours(6));
-        Assert.Empty(await w.F.InactivityClose.ListDueAsync());
-        foreach (var id in await w.F.InactivityClose.ListDueAsync())
-        {
-            await w.F.InactivityClose.TryCloseAsync(id);
-        }
-
         Assert.Equal(TicketStatus.Open, ticket.TicketStatus);
         Assert.Empty(w.F.Resolutions.Added);
     }

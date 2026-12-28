@@ -1,5 +1,7 @@
 # UAT release notes — chatbot inactivity closure and document copies
 
+> **Superseded for closure behaviour:** TigerCS no longer closes tickets on its own. See [the closure rules](UAT-Release-Ticket-Closure-Rules.md).
+
 Branch `claude/admiring-brown-73jnmx`. **Nothing here has been deployed.** What was verified is listed
 under [Verification](#verification); what could not be verified is listed under
 [Not verified / blocked](#not-verified--blocked).

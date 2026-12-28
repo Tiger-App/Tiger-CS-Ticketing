@@ -354,14 +354,13 @@ Migrations: `AddChatbotInactivityAndCrmDocumentCopies`, `AddCustomerOtpVerificat
 
 ## Ticket closure
 
-The outcome of a request closes the ticket named by `conversationId` (or the one that consumed the session) through the normal
-lifecycle (Resolved → Closed, status history, audit, notification). Only a ticket that is still open, was started from the verified
+The outcome of a request is applied to, but never closes, the ticket named by `conversationId` (or the one that consumed the session). Only a ticket that is still open, was started from the verified
 contact's phone number and is not bound to another CRM customer is ever touched.
 
 | Outcome | Ticket |
 | --- | --- |
-| `Sent` | Closed as **Resolved**: `Requested document successfully sent via email.` |
-| Delivery failure (`DeliveryFailed`, `DocumentUnavailable`) | Closed as **Cancelled**: `Document delivery failed — [actual reason]`; the code, document type and time are in the status history/audit. Never transferred to the Call Center. |
+| `Sent` | Stays open. |
+| Delivery failure (`DeliveryFailed`, `DocumentUnavailable`) | Stays open; `DocumentDeliveryFailed` with the reason is recorded on the ticket. |
 | `DeliveryUnconfirmed` | Not closed. The uncertain outcome is recorded on the ticket; the document is never resent. |
 | `SelectionRequired`, `Queued`, refusals before delivery | Nothing happens; the workflow stays open. |
 

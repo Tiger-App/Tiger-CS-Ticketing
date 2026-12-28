@@ -119,15 +119,15 @@ public sealed class QueueingLifecycleAttributionTests(QueueingFixture f) : IClas
     }
 
     [Fact]
-    public async Task AClosureByAnUnmappedQueueUser_IsAQueueingSystemAction_NotTheIntegrationAccountAndNotAGuess()
+    public async Task AClosureByAnUnmappedQueueUser_IsCountedUnderTheServingEmployee_AndRecordedAsASystemAction()
     {
         var (_, ticketId) = await RunFullLifecycleAsync(closer: "queue-user-nobody-knows");
 
         var closing = await f.ReadAsync(db => db.TicketStatusHistoryEntries.AsNoTracking().Where(h => h.TicketId == ticketId && h.NewValue == (byte)TicketStatus.Closed).ToListAsync());
         Assert.All(closing, h => { Assert.Null(h.ActorEmployeeId); Assert.True(h.ActorIsSystem); });
         var closure = (await TimelineAsync(ticketId)).Closures.Single();
-        Assert.Equal(ClosedByTypes.SystemAutomation, closure.ClosedByType);
-        Assert.Equal("Queueing System", closure.ClosedByName);
+        Assert.Equal(ClosedByTypes.HumanAgent, closure.ClosedByType); // counted under B, who was serving; the recorded actor above stays the system
+        Assert.NotEqual("Queueing System", closure.ClosedByName);
     }
 
     // ---- 5. comment author
@@ -229,7 +229,7 @@ public sealed class QueueingLifecycleAttributionTests(QueueingFixture f) : IClas
     }
 
     [Fact]
-    public async Task AClosureTheQueueCouldNotAttribute_IsNotCountedAsAHumanAgentClosure()
+    public async Task AClosureByAnUnmappedQueueUser_CountsAsTheServingEmployeesHumanAgentClosure()
     {
         var (_, ticketId) = await RunFullLifecycleAsync(closer: "queue-user-nobody-knows");
 
@@ -237,7 +237,7 @@ public sealed class QueueingLifecycleAttributionTests(QueueingFixture f) : IClas
         var found = (await scope.ServiceProvider.GetRequiredService<ITicketRepository>().SearchAsync(new TicketQuery(
             null, null, null, null, null, null, null, null, TicketSortBy.CreatedAtUtc, true, 1, 50,
             ClosureCategory: TicketClosureCategory.ClosedByAgent, ClosedAssigneeEmployeeId: f.EmployeeB))).Items;
-        Assert.DoesNotContain(found, t => t.TicketId == ticketId);
+        Assert.Contains(found, t => t.TicketId == ticketId);
     }
 
     [Fact]

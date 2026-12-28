@@ -68,6 +68,13 @@ public interface IGenesysConversationRepository
     /// </summary>
     Task<IReadOnlyList<long>> ListCustomerInactiveOlderThanAsync(DateTime cutoffUtc, int batchSize, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Interactions silent past either clock (customer-interaction clock when tracked, otherwise the bot-prompt clock) whose transcript holds a
+    /// human agent's line. Oldest first. A null cutoff switches that clock off.
+    /// </summary>
+    Task<IReadOnlyList<long>> ListSilentWithHumanAgentMessageAsync(
+        DateTime? inactivityCutoffUtc, DateTime? awaitingReplyCutoffUtc, int batchSize, CancellationToken cancellationToken = default);
+
     /// <summary>Every transcript message of one interaction, in <c>Sequence</c> order.</summary>
     Task<IReadOnlyList<TicketInteractionMessage>> ListMessagesAsync(long ticketInteractionId, CancellationToken cancellationToken = default);
 

@@ -1,5 +1,7 @@
 # Several tickets under one Genesys conversation — root causes, contract, Genesys changes
 
+> **Superseded for closure behaviour:** TigerCS no longer closes tickets on its own. See [the closure rules](../releases/UAT-Release-Ticket-Closure-Rules.md).
+
 Trigger (UAT): a customer asked the Genesys AI Agent for CRM documents (emailed, ticket created), then — in the **same conversation** —
 asked for apartment leasing. No Leasing ticket appeared, the original ticket was closed although the leasing request needed a person, and the
 AI transcript was not visible in Ticketing.

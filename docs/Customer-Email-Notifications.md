@@ -18,7 +18,7 @@ a department employee, the Genesys AI, or an automatic rule):
 | Waiting for customer | `POST /api/tickets/{id}/status` to `PendingCustomer` | `We need your input – Ticket {TicketNumber}` | `PendingCustomer` |
 | Ticket resolved | `POST /api/tickets/{id}/resolution` (outcomes Resolved, Rejected, Duplicate) | `Your Ticket #{TicketNumber} Has Been Resolved` | `Resolved` |
 | Ticket cancelled | `POST /api/tickets/{id}/resolution` with outcome `Cancelled` | `Your request has been cancelled – Ticket {TicketNumber}` | `Cancelled` |
-| Ticket closed | `POST /api/tickets/{id}/close`; Genesys `closedByAi`; document-delivery closure; the chatbot customer-inactivity closure; the AI-only 18-hour auto-close | `Your Ticket #{TicketNumber} Has Been Closed` | `Closed` |
+| Ticket closed | `POST /api/tickets/{id}/close`; Genesys `closedByAi` (no automatic TigerCS closures) | `Your Ticket #{TicketNumber} Has Been Closed` | `Closed` |
 | Ticket reopened | `POST /api/tickets/{id}/reopen` | `Your request has been reopened – Ticket {TicketNumber}` | `Reopened` |
 
 **Internal (staff) emails**, delivered through the same Outbox and SMTP account, never redirected by the customer test mode:

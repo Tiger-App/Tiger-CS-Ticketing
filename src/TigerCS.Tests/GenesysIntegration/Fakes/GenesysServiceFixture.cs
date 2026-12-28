@@ -138,14 +138,8 @@ public sealed class GenesysServiceFixture
     /// <summary>Controllable clock shared by the update facade, the lifecycle service and the inactivity closer — advance it to cross the timeout.</summary>
     public FakeTimeProvider Clock { get; } = new(DateTime.UtcNow);
 
-    /// <summary>The chatbot customer-inactivity closer (the background job's whole body).</summary>
-    public ChatbotInactivityCloseAppService InactivityClose { get; }
 
-    /// <summary>The AI-only 18-hour closer (the background job's whole body), over the same stores and the REAL lifecycle service.</summary>
-    public AiOnlyTicketAutoCloseAppService AiOnlyClose { get; }
 
-    /// <summary>The settings <see cref="AiOnlyClose"/> reads — mutate before use to change threshold or batch size.</summary>
-    public AiOnlyAutoCloseOptions AiOnlyOptions { get; } = new() { Enabled = true };
 
     /// <summary>The REAL lifecycle service the closer calls — over the same ticket, status-history, audit and Outbox fakes.</summary>
     public TicketLifecycleAppService Lifecycle { get; }
@@ -350,6 +344,13 @@ public sealed class GenesysServiceFixture
             new ReopenEligibilityService(StatusHistory, requestTypes, workflowTemplates, ReopenPolicy.Default), handlerRepository: FakeTicketInteractionHandlerRepository.Permissive(), ticketAssignmentRepository: TicketAssignments);
 
         // Contract #3: the one update facade over the two services above.
+        HumanFollowUp = new ChatbotHumanFollowUpAppService(
+            Options, Conversations, Tickets, Handoffs, Departments, UnitOfWork, Clock, Audit);
+
+        var auditReader = new AuditBackedReader(Audit);
+        Involvement = new TicketHumanInvolvementEvaluator(
+            Conversations, Interactions, Tickets.Handlers, Handoffs, TicketAssignments, TicketNotes, auditReader);
+
         TicketUpdate = new GenesysTicketUpdateAppService(
             Options, Conversations, Tickets, Departments, Handoffs, UnitOfWork, ConversationEnd, AgentHandoff, AgentResolution, Audit,
             WorkflowEvents, Clock, RequestTypeClassification, Lifecycle, HandlingHistory, HandlerRecorder,
@@ -358,13 +359,11 @@ public sealed class GenesysServiceFixture
             ticketAssignmentRepository: TicketAssignments,
             ticketNoteRepository: TicketNotes,
             defaultClassification: DefaultClassification,
-            offerRecorder: OfferRecorder);
+            offerRecorder: OfferRecorder,
+            auditReader: auditReader,
+            involvementEvaluator: Involvement);
 
-        InactivityClose = new ChatbotInactivityCloseAppService(
-            Options, Conversations, Tickets, Handoffs, Departments, Lifecycle, UnitOfWork, Clock, Audit);
 
-        AiOnlyClose = new AiOnlyTicketAutoCloseAppService(
-            AiOnlyOptions, Tickets, Interactions, Conversations, Tickets.Handlers, Handoffs, TicketNotes, Lifecycle, Clock);
 
         AgentContext = new GenesysAgentContextAppService(
             Options, AgentResolution, Conversations, Tickets, UnitOfWork, Audit, HandlingHistory);
@@ -461,4 +460,21 @@ public sealed class GenesysServiceFixture
     /// <summary>The originating interaction recorded for one Genesys conversation, or null.</summary>
     public TicketInteraction? InteractionFor(string conversationId) =>
         Interactions.All.FirstOrDefault(i => i.GenesysConversationId == conversationId);
+
+    /// <summary>Reads back what the services wrote to the audit fake.</summary>
+    private sealed class AuditBackedReader(FakeAuditEntryWriter writer) : TigerCS.Application.Abstractions.IAuditEntryReader
+    {
+        public Task<IReadOnlyList<TigerCS.Domain.Audit.AuditEntry>> ListForTicketAsync(
+            long ticketId, IReadOnlyCollection<string> genesysConversationIds, IReadOnlyCollection<string> actions,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<TigerCS.Domain.Audit.AuditEntry>>(
+                writer.Entries
+                    .Where(e => actions.Contains(e.Action) && e.EntityType == "Ticket" && e.EntityId == ticketId.ToString())
+                    .Select(e => new TigerCS.Domain.Audit.AuditEntry(e.ActorEmployeeId, e.Action, e.EntityType, e.EntityId, e.BeforeValue, e.AfterValue, e.CorrelationId, DateTime.UtcNow))
+                    .ToList());
+    }
+
+    public ChatbotHumanFollowUpAppService HumanFollowUp { get; private set; } = null!;
+
+    public TicketHumanInvolvementEvaluator Involvement { get; private set; } = null!;
 }

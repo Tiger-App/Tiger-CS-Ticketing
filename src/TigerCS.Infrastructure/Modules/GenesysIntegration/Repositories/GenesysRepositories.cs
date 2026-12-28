@@ -126,6 +126,21 @@ public sealed class GenesysConversationRepository(TigerCsDbContext dbContext) : 
             .Take(batchSize)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<long>> ListSilentWithHumanAgentMessageAsync(
+        DateTime? inactivityCutoffUtc, DateTime? awaitingReplyCutoffUtc, int batchSize, CancellationToken cancellationToken = default) =>
+        await dbContext.TicketInteractions
+            .AsNoTracking()
+            .Where(i => i.InactivityClosedAtUtc == null && i.EndedAtUtc == null
+                && ((i.LastCustomerInteractionAtUtc != null && i.LastCustomerInteractionAtUtc < inactivityCutoffUtc)
+                    || (i.LastCustomerInteractionAtUtc == null && i.AwaitingCustomerReplySinceUtc != null
+                        && i.AwaitingCustomerReplySinceUtc < awaitingReplyCutoffUtc))
+                && dbContext.TicketInteractionMessages.Any(
+                    m => m.TicketInteractionId == i.TicketInteractionId && m.Sender == InteractionMessageSender.HumanAgent))
+            .OrderBy(i => i.LastCustomerInteractionAtUtc ?? i.AwaitingCustomerReplySinceUtc)
+            .Select(i => i.TicketInteractionId)
+            .Take(batchSize)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<TicketInteractionMessage>> ListMessagesAsync(
         long ticketInteractionId, CancellationToken cancellationToken = default) =>
         await dbContext.TicketInteractionMessages

@@ -316,7 +316,8 @@ internal static class TicketQueryFilters
             && a.EntityId == t.TicketId.ToString()
             && (a.Action == action
                 || (queueingClosuresByEmployee && a.Action == TicketClosureAuditActions.ClosedByQueueingSystem
-                    && a.AfterValue != null && a.AfterValue.Contains("ClosedByEmployeeId=") && !a.AfterValue.Contains("ClosedByEmployeeId=(none)")))
+                    && a.AfterValue != null && (a.AfterValue.Contains(TicketClosureAuditActions.ServedByKey)
+                        || (a.AfterValue.Contains("ClosedByEmployeeId=") && !a.AfterValue.Contains("ClosedByEmployeeId=(none)")))))
             && !dbContext.AuditEntries.Any(later =>
                 later.EntityType == TicketClosureAuditActions.EntityType
                 && later.EntityId == a.EntityId

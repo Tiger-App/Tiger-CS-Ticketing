@@ -1,5 +1,7 @@
 # Voice calls — ownership, closure, the last offered agent, SLA and time (PR #292)
 
+> **Superseded for closure behaviour:** TigerCS no longer closes tickets on its own. See [the closure rules](../releases/UAT-Release-Ticket-Closure-Rules.md).
+
 Supersedes §6–§7 of `Ticket-1878-AiEnded-Hotfix-Investigation.md` wherever they differ. Approved decisions of 20 Nov 2026.
 
 > **P0 update (27 Nov 2026) — superseded rules:** rule 3 below ("no automatic assignment, no Round Robin") and the shipped `DryRun = true` caused tickets to stay assigned to the AI Agent in the

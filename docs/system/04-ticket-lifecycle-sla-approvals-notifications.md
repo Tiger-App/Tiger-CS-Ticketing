@@ -17,7 +17,7 @@ stateDiagram-v2
     Resolved --> Closed: Close (CS Agent/Supervisor/Manager)
     Closed --> InProgress: Reopen (CS layer, in window, new dept, owner cleared)
     PendingThirdParty --> InProgress: legacy exit only
-    Open --> Closed: chatbot inactivity (system, unowned only)
+    Open --> Closed: AI (closedByAi) or Queueing System only
 ```
 
 Rules (`TicketStatusTransitions.cs:58-72`, `Ticket.cs:676-692, 712-723, 765-780, 834-858`):
@@ -26,8 +26,8 @@ Rules (`TicketStatusTransitions.cs:58-72`, `Ticket.cs:676-692, 712-723, 765-780,
 - Closed tickets are immutable (assign, transfer, status, resolve, close, first response, escalation all refuse). Reopen is the only exit.
 - **Pending Third Party**: no arm of the table produces it; `ChangeStatusAsync` refuses it explicitly (`:90-93`); pickers use `ActiveStatuses`; dashboard/queue filters omit it; legacy tickets still display, count as active (`TicketQueryFilters.cs:23-39`), resume their open pending record on exit (`:163-171`) and must return to InProgress before Resolve (`Ticket.cs:704-712`). Residual config surface: see audit F-1.
 
-### Inactivity closure and timeout
-Automatic closures: **AI conversation completion** (`closedByAi: true` on the Genesys PATCH, reason `Closed by AI`, audit `AutoCloseByAi`, `TicketLifecycleAppService.CloseForAiCompletionAsync`), document delivery, and **chatbot customer inactivity** (`ChatbotInactivityCloseAppService.cs`, `Ticket.CloseForCustomerInactivity` `Ticket.cs:746`). Config: `Genesys:Enabled` and `Genesys:CustomerInactivityTimeoutMinutes` (default 5; <=0 disables) (`GenesysOptions.cs`, `Api/appsettings.json`). A recurring Hangfire job (`ChatbotInactivityCloseJob`, batch 100) re-checks at fire time: integration on, timer older than timeout, conversation not ended, no open handoff, **no human owner**, status Open/InProgress/PendingCustomer. Result: Resolved then Closed in one step, outcome **Cancelled**, `ClosedForCustomerInactivity=true`, history rows `actorIsSystem`, audit `AutoCloseCustomerInactivity`, only the `TicketClosed` email. Reopenable (see section 7). `BackgroundJobs:Enabled` is `false` in the committed appsettings, so the job runs only where that is overridden. There is **no** generic auto-close of Resolved or PendingCustomer tickets owned by a human (not implemented).
+### Automatic closure
+TigerCS never closes a ticket on its own ([closure rules](../releases/UAT-Release-Ticket-Closure-Rules.md)). Besides an employee's Close, only **AI conversation completion** (`closedByAi: true` on the Genesys PATCH, reason `Closed by AI`, audit `AutoCloseByAi`, refused when a person has been involved) and the **Queueing System** events close tickets. Inactivity, time-limit and document-delivery closures were removed; `ChatbotHumanFollowUpJob` only flags silent chats a person answered. Tickets closed for inactivity before the removal stay reopenable (see section 7).
 
 ## 2. Departments
 
@@ -78,7 +78,7 @@ Pipeline: state change writes an `OutboxMessage` in the same transaction (events
 - A `TicketAgentHandoff` is the business state of pending human work (WaitingForAgent -> InProgress -> Completed/Cancelled). Raised only by an explicit Genesys signal (`handoff.required = true` with `CustomerRequestedHuman`, `AiEscalated`, `RoutingDecision`, `AiConnectionLost` or `AgentTransfer`). A missing request type, a conversation starting, an AI message, or a conversation ending never creates one; the old end-of-conversation auto-raise survives only behind `Genesys:AutoRaiseHandoffOnConversationEnd` (default off). At most one open handoff per interaction (filtered unique index).
 - Accept (`AgentHandoffAppService.AcceptAsync`): caller can view the department AND must be an active member of the ticket's current department (not bypassed by System Administrator); claims exclusively, assigns the ticket, Open->InProgress, one transaction; does **not** record First Response. Cancel when the AI reconnects.
 - Unavailable agents / routing: TigerCS does not route or check availability (Genesys owns it); work simply stays WaitingForAgent. Dashboard exposes "awaiting human agent" count and oldest wait (risk threshold `Dashboard:HumanWaitRiskThresholdSeconds`, default 900 s; not an SLA). **Gap**: that KPI is computed by the API but not rendered as a card (audit F-10).
-- A human-owned ticket is excluded from inactivity closure.
+- A silent human-handled chat is flagged for follow-up and stays open.
 
 ## 9. Visibility and views
 

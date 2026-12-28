@@ -59,14 +59,14 @@ Defaults that need no setting: `MaxRetryAttempts 12`, `RetryBaseDelaySeconds 30`
 | Job | Production default after enabling |
 |---|---|
 | SLA sweep | **runs** - SLA breach/notification behaviour starts |
-| Chatbot inactivity closure | **runs** - tickets are closed automatically for inactive customers |
+| Chatbot inactivity closure | removed; only human follow-up flagging runs ([closure rules](UAT-Release-Ticket-Closure-Rules.md)) |
 | Outbox dispatcher | **runs** - held Outbox rows (customer/internal e-mails) are delivered, including any backlog |
 | Queueing event retry (`queueing-event-retry`, 1 min) and payload retention (`queueing-payload-retention`, 02:17 UTC) | run only while `QueueingIntegration:Enabled` |
-| AI-only auto close | off (`AiOnlyAutoClose:Enabled` false) |
+| AI-only auto close | removed |
 | Collections reminders, receivables refresh (`RefreshEnabled` false), CRM owners, Genesys suppression, auto dispatch | **off** in the Production file |
 | Genesys voice reconciliation (#307) | its own setting, `DryRun=false` already shipped; independent of this flag |
 
-So the safe statement is: check the live value first (`BackgroundJobs__Enabled` in the App Service). If it is already `true`, no side effects. If it is `false`, enabling it also starts SLA sweep, chatbot closure and the Outbox backlog; decide that deliberately, or set it in a separate change window.
+So the safe statement is: check the live value first (`BackgroundJobs__Enabled` in the App Service). If it is already `true`, no side effects. If it is `false`, enabling it also starts SLA sweep, follow-up flagging and the Outbox backlog; decide that deliberately, or set it in a separate change window.
 
 ## 4. Queueing System (sender) configuration - section `TigerCs`
 

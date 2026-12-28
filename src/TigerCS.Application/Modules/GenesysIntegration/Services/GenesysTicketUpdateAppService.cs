@@ -75,7 +75,9 @@ public sealed class GenesysTicketUpdateAppService(
     ITicketAssignmentRepository? ticketAssignmentRepository = null,
     ITicketNoteRepository? ticketNoteRepository = null,
     DefaultClassificationService? defaultClassification = null,
-    GenesysAgentOfferRecorder? offerRecorder = null)
+    GenesysAgentOfferRecorder? offerRecorder = null,
+    IAuditEntryReader? auditReader = null,
+    TicketHumanInvolvementEvaluator? involvementEvaluator = null)
 {
     /// <summary>The exact closure reason recorded when the AI finishes the conversation.</summary>
     public const string ClosedByAiReason = "Closed by AI";
@@ -232,6 +234,12 @@ public sealed class GenesysTicketUpdateAppService(
         // department, the priority, the SLA and the status are untouched, and a valid classification is never replaced.
         // Closed is terminal: a late event never classifies, routes, assigns or reopens a Closed ticket (see ClosedTicketGuard).
         var ticketIsClosed = ClosedTicketGuard.IsTerminal(ticket);
+
+        // A connected agent whose id maps to nobody leaves no handler, owner or follow-up flag: record the fact, so a later closedByAi sees it.
+        if (!ticketIsClosed)
+        {
+            await RecordUnmappedConnectedAgentAsync(callerEmployeeId, ticket, interaction.ChannelId, conversationId, request, cancellationToken);
+        }
 
         // The new AI-ownership / answering-agent rules apply to PHONE interactions only; every digital channel keeps its previous assignment behaviour
         // (until its own requirements are finalised). Closed-ticket protection is NOT channel-specific and applies everywhere.
@@ -706,6 +714,26 @@ public sealed class GenesysTicketUpdateAppService(
         return null;
     }
 
+    /// <summary>Recorded once per ticket. <c>routing.agentId</c> is a CONNECTED agent by contract, never one who is only ringing.</summary>
+    private async Task RecordUnmappedConnectedAgentAsync(
+        Guid callerEmployeeId, Ticket ticket, byte? channelId, string conversationId, GenesysTicketUpdateDto request, CancellationToken cancellationToken)
+    {
+        if (auditReader is null
+            || NullIfBlank(request.Routing?.AgentId) is not { } agentId
+            || (await agentResolution.ResolveForChannelAsync(agentId, channelId, cancellationToken)).IsResolved
+            || (await auditReader.ListForTicketAsync(
+                ticket.TicketId, [], [TicketHumanInvolvementEvaluator.ParticipationConfirmedAction], cancellationToken)).Count > 0)
+        {
+            return;
+        }
+
+        await auditWriter.WriteAsync(
+            callerEmployeeId, TicketHumanInvolvementEvaluator.ParticipationConfirmedAction, "Ticket", ticket.TicketId.ToString(),
+            beforeValue: null, afterValue: $"TicketId={ticket.TicketId};ConversationId={conversationId};RoutingAgentId={agentId}",
+            Guid.NewGuid(), cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
     /// <summary>
     /// <c>closedByAi: true</c> — the Genesys AI finished the conversation. Closes through the lifecycle (Resolved → Closed, audit
     /// <c>AutoCloseByAi</c>, history, notification) with the exact reason <see cref="ClosedByAiReason"/>, but ONLY while the AI still owns the
@@ -751,6 +779,12 @@ public sealed class GenesysTicketUpdateAppService(
         if (interaction.HandledByUserId is not null || NullIfBlank(request.Routing?.AgentId) is not null)
         {
             return (false, "Not closed: a human agent is handling this conversation.");
+        }
+
+        // A person anywhere on the ticket (another conversation, an earlier update) is enough: only the employee may close it.
+        if (involvementEvaluator is null || await involvementEvaluator.FindEvidenceAsync(ticket, cancellationToken) is not null)
+        {
+            return (false, "Not closed: a human agent has been involved in this ticket; only an employee may close it.");
         }
 
         // VOICE: a valid AI closure is never refused merely because the ticket sits in (or originated in) the Call Center - voice tickets are created and queued
@@ -803,7 +837,8 @@ public sealed class GenesysTicketUpdateAppService(
                 automaticAssignment?.MarkSuperseded();
             },
             cancellationToken,
-            releaseAutomaticOwner: preAssignedOwner is not null);
+            releaseAutomaticOwner: preAssignedOwner is not null,
+            confirmStillEligible: async ct => await involvementEvaluator.FindEvidenceAsync(ticket, ct) is null);
 
         return result.Outcome switch
         {

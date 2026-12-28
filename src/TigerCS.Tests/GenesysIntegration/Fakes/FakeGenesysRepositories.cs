@@ -115,6 +115,19 @@ public sealed class FakeGenesysConversationRepository(FakeTicketInteractionRepos
                 .Take(batchSize)
                 .ToList());
 
+    public Task<IReadOnlyList<long>> ListSilentWithHumanAgentMessageAsync(
+        DateTime? inactivityCutoffUtc, DateTime? awaitingReplyCutoffUtc, int batchSize, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<long>>(
+            interactions.All
+                .Where(i => i.InactivityClosedAtUtc is null && i.EndedAtUtc is null
+                    && ((i.LastCustomerInteractionAtUtc is { } last && last < inactivityCutoffUtc)
+                        || (i.LastCustomerInteractionAtUtc is null && i.AwaitingCustomerReplySinceUtc is { } since && since < awaitingReplyCutoffUtc))
+                    && _messages.Any(m => m.TicketInteractionId == i.TicketInteractionId && m.Sender == InteractionMessageSender.HumanAgent))
+                .OrderBy(i => i.LastCustomerInteractionAtUtc ?? i.AwaitingCustomerReplySinceUtc)
+                .Select(i => i.TicketInteractionId)
+                .Take(batchSize)
+                .ToList());
+
     public Task<IReadOnlyList<TicketInteractionMessage>> ListMessagesAsync(
         long ticketInteractionId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<TicketInteractionMessage>>(

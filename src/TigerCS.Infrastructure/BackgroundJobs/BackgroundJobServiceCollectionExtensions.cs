@@ -74,11 +74,9 @@ public static class BackgroundJobServiceCollectionExtensions
         services.AddScoped<CollectionsDispatchJob>();
         services.AddScoped<CollectionsSuppressionJob>();
         services.AddScoped<CollectionsAutoDispatchJob>();
-        // Holds only the scope factory; it opens one scope per candidate itself.
-        services.AddScoped<ChatbotInactivityCloseJob>();
+        services.AddScoped<ChatbotHumanFollowUpJob>();
         services.AddScoped<QueueingEventRetryJob>();
         services.AddScoped<QueueingPayloadRetentionJob>();
-        services.AddScoped<AiOnlyAutoCloseJob>();
 
         if (!options.Enabled)
         {
@@ -157,15 +155,11 @@ public static class BackgroundJobServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers the recurring chatbot-inactivity closure. Runs every minute
-    /// (Hangfire's finest recurring granularity), so a ticket is closed within
-    /// about a minute of its customer-silence deadline passing. It reads the
-    /// persisted timers, so a restart or deploy loses nothing: the next run
-    /// closes whatever became due meanwhile. A no-op when
-    /// <c>BackgroundJobs:Enabled</c> is false — the timers are still recorded
-    /// and are honoured as soon as the job runs.
+    /// TigerCS never closes a ticket on its own: the former chatbot-inactivity and AI-only time-limit jobs no longer exist. This deletes the
+    /// recurring registrations an earlier release left in Hangfire storage. A ticket is closed only by an explicit AI <c>closedByAi</c> event
+    /// or by an employee.
     /// </summary>
-    public static void UseTigerCsRecurringChatbotInactivityClose(this IServiceProvider services, BackgroundJobOptions options)
+    public static void RemoveTigerCsAutomaticClosureJobs(this IServiceProvider services, BackgroundJobOptions options)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
@@ -175,10 +169,26 @@ public static class BackgroundJobServiceCollectionExtensions
             return;
         }
 
-        services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<ChatbotInactivityCloseJob>(
-            ChatbotInactivityCloseJob.RecurringJobId,
-            job => job.RunAsync(CancellationToken.None),
-            "* * * * *");
+        var manager = services.GetRequiredService<IRecurringJobManager>();
+        manager.RemoveIfExists("chatbot-inactivity-close");
+        manager.RemoveIfExists("ai-only-auto-close");
+    }
+
+    /// <summary>
+    /// Registers the every-minute human follow-up check on silent chats. It only flags; it never closes a ticket.
+    /// </summary>
+    public static void UseTigerCsRecurringChatbotHumanFollowUp(this IServiceProvider services, BackgroundJobOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (!options.Enabled)
+        {
+            return;
+        }
+
+        services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<ChatbotHumanFollowUpJob>(
+            ChatbotHumanFollowUpJob.RecurringJobId, job => job.RunAsync(CancellationToken.None), "* * * * *");
     }
 
     /// <summary>
@@ -207,36 +217,6 @@ public static class BackgroundJobServiceCollectionExtensions
         manager.AddOrUpdate<QueueingEventRetryJob>(QueueingEventRetryJob.RecurringJobId, job => job.RunAsync(CancellationToken.None), "* * * * *");
         // Daily, in the quiet hours (UTC): erases the payload of successfully processed events past QueueingIntegration:PayloadRetentionDays.
         manager.AddOrUpdate<QueueingPayloadRetentionJob>(QueueingPayloadRetentionJob.RecurringJobId, job => job.RunAsync(CancellationToken.None), "17 2 * * *");
-    }
-
-    /// <summary>
-    /// Registers the recurring AI-only closure (every 15 minutes) <b>only</b> when <c>AiOnlyAutoClose:Enabled</c> is true, and removes any existing
-    /// registration otherwise — so the rule is never active in an environment until someone deliberately turns it on. A no-op when
-    /// <c>BackgroundJobs:Enabled</c> is false.
-    /// </summary>
-    public static void UseTigerCsRecurringAiOnlyAutoClose(
-        this IServiceProvider services, BackgroundJobOptions backgroundJobOptions, AiOnlyAutoCloseOptions aiOnlyOptions)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(backgroundJobOptions);
-        ArgumentNullException.ThrowIfNull(aiOnlyOptions);
-
-        if (!backgroundJobOptions.Enabled)
-        {
-            return;
-        }
-
-        var manager = services.GetRequiredService<IRecurringJobManager>();
-        if (!aiOnlyOptions.Enabled)
-        {
-            manager.RemoveIfExists(AiOnlyAutoCloseJob.RecurringJobId);
-            return;
-        }
-
-        manager.AddOrUpdate<AiOnlyAutoCloseJob>(
-            AiOnlyAutoCloseJob.RecurringJobId,
-            job => job.RunAsync(CancellationToken.None),
-            AiOnlyAutoCloseJob.Cron);
     }
 
     /// <summary>

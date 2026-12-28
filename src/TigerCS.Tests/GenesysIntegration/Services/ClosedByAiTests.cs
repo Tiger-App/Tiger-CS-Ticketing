@@ -61,22 +61,6 @@ public class ClosedByAiTests
     }
 
     [Fact]
-    public async Task AiCompletion_StopsBothInactivityClocks_SoTheFallbackNeverFiresOnAFinishedConversation()
-    {
-        var (f, ticketId, conv) = await IngestAsync();
-        await f.TicketUpdate.UpdateAsync(ServiceAccount, ticketId, new GenesysTicketUpdateDto(conv, AwaitingCustomerReply: true));
-
-        await CloseByAiAsync(f, ticketId, conv);
-
-        var interaction = f.InteractionFor(conv)!;
-        Assert.Null(interaction.LastCustomerInteractionAtUtc);
-        Assert.Null(interaction.AwaitingCustomerReplySinceUtc);
-        f.Clock.Advance(TimeSpan.FromHours(1));
-        Assert.Empty(await f.InactivityClose.ListDueAsync());
-        Assert.DoesNotContain(f.Audit.Entries, e => e.Action == "AutoCloseCustomerInactivity");
-    }
-
-    [Fact]
     public async Task AiCompletion_AlsoClosesAVoicebotConversation()
     {
         var (f, ticketId, conv) = await IngestAsync(channel: GenesysChannel.Phone, conv: "conv-voice");
@@ -270,27 +254,12 @@ public class ClosedByAiTests
         Assert.NotEqual(f.Clock.GetUtcNow().UtcDateTime, afterCustomer);
     }
 
-    [Fact]
-    public async Task WithoutTheAiSignal_TheTenMinuteInactivityFallbackStillClosesTheTicket()
-    {
-        var (f, _, _) = await IngestAsync();
-        f.Clock.Advance(TimeSpan.FromMinutes(10).Add(TimeSpan.FromSeconds(1)));
-
-        foreach (var id in await f.InactivityClose.ListDueAsync())
-        {
-            Assert.Equal(ChatbotInactivityCloseOutcome.Closed, await f.InactivityClose.TryCloseAsync(id));
-        }
-
-        Assert.Equal("Automatically closed — customer inactive for more than 10 minutes.", Assert.Single(f.Resolutions.Added).ResolutionNote);
-    }
-
     // ---- document delivery ----
 
     private static DocumentDeliveryTicketService DocumentsFor(GenesysServiceFixture f)
     {
         var deliveries = new FakeCrmDocumentDeliveryRepository();
-        return new DocumentDeliveryTicketService(
-            new CrmDocumentOptions { Enabled = true }, f.Conversations, f.Tickets, f.Handoffs, f.Interactions, deliveries, f.Lifecycle, f.Audit,
+        return new DocumentDeliveryTicketService( f.Conversations, f.Tickets, f.Handoffs, f.Interactions, f.Audit,
             new CommittingUnitOfWork(deliveries), f.Clock, NullLogger<DocumentDeliveryTicketService>.Instance);
     }
 
@@ -298,20 +267,19 @@ public class ClosedByAiTests
         new(ServiceAccount, Guid.NewGuid(), conv, null, DocumentServiceFixture.CustomerId, Phone);
 
     [Theory]
-    [InlineData(DocumentDeliveryTicketEvent.Sent, "Requested document successfully sent via email.")]
-    [InlineData(DocumentDeliveryTicketEvent.Failed, "Document delivery failed — The channel rejected it.")]
-    public async Task AnEarlierDocumentDeliveryClosure_IsNeverOverwrittenByTheAiSignal(DocumentDeliveryTicketEvent outcome, string expectedReason)
+    [InlineData(DocumentDeliveryTicketEvent.Sent)]
+    [InlineData(DocumentDeliveryTicketEvent.Failed)]
+    public async Task ADocumentOutcome_LeavesTheTicketOpen_ForTheAiToClose(DocumentDeliveryTicketEvent outcome)
     {
         var (f, ticketId, conv) = await IngestAsync();
         await DocumentsFor(f).HandleAsync(
             DocContext(conv), new DocumentDeliveryTicketUpdate(outcome, "Contract", "REC-1", "DELIVERY_FAILED", "The channel rejected it.", 1));
+        Assert.Empty(f.Resolutions.Added);
 
         var result = await CloseByAiAsync(f, ticketId, conv);
 
-        Assert.False(result.ClosedByAi);
-        Assert.Contains("already closed", result.ClosedByAiNote);
-        Assert.Equal(expectedReason, Assert.Single(f.Resolutions.Added).ResolutionNote);
-        Assert.DoesNotContain(f.Audit.Entries, e => e.Action == "AutoCloseByAi");
+        Assert.True(result.ClosedByAi);
+        Assert.Equal("Closed by AI", Assert.Single(f.Resolutions.Added).ResolutionNote);
     }
 
     [Fact]

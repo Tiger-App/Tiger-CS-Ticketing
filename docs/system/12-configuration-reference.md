@@ -25,7 +25,7 @@
 |---|---|---|
 | `Crm:Provider` | `Http` | `Http` real CRM; `Mock` only in Development/Testing (startup guard) |
 | `Pact:Provider` | `Http` | |
-| `BackgroundJobs:Enabled` | `false` | **Must be `true`** for outbox/e‑mail dispatch, SLA sweeps, chatbot inactivity closure, reminder scheduler |
+| `BackgroundJobs:Enabled` | `false` | **Must be `true`** for outbox/e‑mail dispatch, SLA sweeps, human follow-up flagging, reminder scheduler |
 | `Genesys:Enabled` | `true` | `false` → every `/api/genesys/*` returns 503 |
 | `Genesys:CustomerInactivityTimeoutMinutes` | `10` | Website/Chatbot "customer inactive" rule (from the last customer interaction); `Genesys:AwaitingReplyTimeoutMinutes` (`5`) keeps the original bot-prompt rule for untracked tickets |
 | `Genesys:ClassificationDepartmentCode` | unset | Code of the department that acts as the safe classification queue. Used only when configuration cannot place a Genesys ticket (no department/queue mapping/valid request type, or an unusable request type): the ticket is created Unclassified there instead of being refused or mis-routed. Unset keeps the previous 422 behaviour. See `docs/Genesys/Multiple-Service-Requests-Per-Conversation.md` |

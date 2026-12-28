@@ -12,7 +12,7 @@
 | Data action fails to parse response | template renders invalid JSON (fixed in 08/12 in this PR) or string input unquoted | re-import corrected JSON | use `$esc.jsonString` for strings |
 | Duplicate tickets for one chat | `conversationId` differs between calls | audit `GenesysInquiryIngested` | pass the same Genesys conversation id on every call |
 | Customer returns, no reopen | by design: new conversation = new ticket (D1) | — | agent reopens manually (7‑day window, reason + department) |
-| Inactivity closure never happens | `BackgroundJobs:Enabled=false`, SQL scripts missing, `awaitingCustomerReply` not sent | Hangfire dashboard/tables | enable, apply scripts, add data action 10 |
+| Silent ticket is not closed | Expected: TigerCS never closes on inactivity | [closure rules](../releases/UAT-Release-Ticket-Closure-Rules.md) | the AI sends `closedByAi: true`, or an employee closes |
 | No customer e‑mail / OTP e‑mail | `EmailNotifications:Enabled=false`, SMTP creds, outbox job off | `Notifications` table, outbox | enable + creds + `BackgroundJobs` |
 | OTP `503 DOCUMENT_COPY_DISABLED` | `CrmDocuments:Enabled=false` | config | enable in UAT |
 | Host won't start: `OtpCodePepper` | startup guard | env | set `CrmDocuments__OtpCodePepper` |

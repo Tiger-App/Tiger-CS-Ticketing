@@ -1,6 +1,7 @@
 using TigerCS.Application.Modules.Ticketing.CustomerNames;
 using System.Globalization;
 using TigerCS.Application.Modules.Notifications;
+using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Domain.Audit;
 using TigerCS.Domain.Modules.Ticketing;
 
@@ -967,10 +968,13 @@ public static class TicketActivityTimelineBuilder
                 severity = "Warning";
             }
 
+            // The closure above says who it is COUNTED under; the history row keeps who actually PERFORMED it (they differ for a queue closure someone else, or nobody named, made).
+            var (actorType, actorName) = PerformedBy(s, ctx, closing, type, name);
+
             closures.Add(closure);
             entries.Add(Make(
                 at, "TicketClosed", "Ticket closed", "Closure",
-                type switch
+                actorType switch
                 {
                     ClosedByTypes.Ai => TimelineActorTypes.Ai,
                     ClosedByTypes.SystemAutomation => TimelineActorTypes.System,
@@ -978,8 +982,8 @@ public static class TicketActivityTimelineBuilder
                     ClosedByTypes.HumanAgent => TimelineActorTypes.Agent,
                     _ => TimelineActorTypes.Unknown
                 },
-                name,
-                $"Closed by {type}.",
+                actorName,
+                actorName == name ? $"Closed by {type}." : $"Closed by {actorName}; counted under {name}, who was serving the customer.",
                 SourceHistory, rank: 7, reason: reasonText,
                 previous: StatusName(closing.OldValue), next: nameof(TicketStatus.Closed), severity: severity, closure: closure));
 
@@ -996,6 +1000,19 @@ public static class TicketActivityTimelineBuilder
         return closures;
     }
 
+    private static (string Type, string Name) PerformedBy(TicketTimelineSources s, Context ctx, TicketStatusHistory closing, string countedType, string countedName)
+    {
+        var queueAudit = s.AuditEntries.FirstOrDefault(a => a.CorrelationId == closing.CorrelationId && a.Action == TimelineAuditActions.AutoCloseQueueingSystem);
+        if (queueAudit is null || TicketClosureAuditActions.ServedBy(queueAudit.AfterValue) is null)
+        {
+            return (countedType, countedName);
+        }
+
+        return closing.ActorEmployeeId is { } actor && !closing.ActorIsSystem
+            ? (s.SupervisorIds.Contains(actor) ? ClosedByTypes.Supervisor : ClosedByTypes.HumanAgent, ctx.Name(actor))
+            : (ClosedByTypes.SystemAutomation, "Queueing System");
+    }
+
     private static (string Type, string Name, string Reason, string Code, string Evidence) Attribute(
         TicketTimelineSources s, Context ctx, TicketStatusHistory closing, List<TicketStatusHistory> history, List<string> gaps)
     {
@@ -1009,6 +1026,11 @@ public static class TicketActivityTimelineBuilder
         if (queueAudit is not null)
         {
             var queueReason = Pick(ParseKv(queueAudit.AfterValue), "Reason", note ?? TimelineWording.NotRecorded);
+            if (TicketClosureAuditActions.ServedBy(queueAudit.AfterValue) is { } servedBy)
+            {
+                return (s.SupervisorIds.Contains(servedBy) ? ClosedByTypes.Supervisor : ClosedByTypes.HumanAgent, ctx.Name(servedBy), queueReason, "QueueClosedByEmployee", "Queueing System event (serving employee)");
+            }
+
             if (closing.ActorEmployeeId is { } employee && !closing.ActorIsSystem)
             {
                 // The queue named the employee who closed it (PerformedByUserId, mapped through QueueingUserMappings): that person is the closure actor.

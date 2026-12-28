@@ -1,5 +1,7 @@
 # Ticket Activity Timeline & Closure Audit
 
+> **Superseded for closure behaviour:** TigerCS no longer closes tickets on its own. See [the closure rules](releases/UAT-Release-Ticket-Closure-Rules.md).
+
 Covers: the root-cause analysis for ticket **TG-FM-20261103-0001 (TicketId 187)**, the full chronological Activity timeline, the
 inactivity-closure guard, tests, migration requirements and the production deployment steps.
 

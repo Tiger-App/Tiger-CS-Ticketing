@@ -621,11 +621,10 @@ public sealed class QueueingStrictMirrorTests(QueueingFixture f) : IClassFixture
         // until someone reviews it and adds it here - the domain guard (Ticket.EnsureQueueMutationAllowed) is the safety net, this is the review.
         var reviewed = new Dictionary<string, string>
         {
-            ["AiOnlyAutoCloseJob"] = "closes only Genesys AI-only tickets; TicketLifecycleAppService.CloseBySystemAsync refuses a queue ticket (QueueManagedTicketGuard) and the domain throws",
             ["CallCenterReconciliationRunLock"] = "a run lock, not a mutator",
             ["CallCenterUnassignedWorkHostedService"] = "schedules CallCenterUnassignedWorkJob",
             ["CallCenterUnassignedWorkJob"] = "reads TicketUnassignedWorkRepository, which excludes queue-managed tickets",
-            ["ChatbotInactivityCloseJob"] = "closes website/chatbot conversations via CloseForCustomerInactivityAsync, which refuses a queue ticket",
+            ["ChatbotHumanFollowUpJob"] = "flags a chat interaction for human follow-up only; no lifecycle or assignment change",
             ["CollectionsAutoDispatchJob"] = "Collections customer dispatch (messages), no ticket lifecycle or assignment",
             ["CollectionsCrmOwnersRefreshJob"] = "Collections CRM owner data, no tickets",
             ["CollectionsDispatchJob"] = "Collections customer dispatch (messages), no ticket lifecycle or assignment",
