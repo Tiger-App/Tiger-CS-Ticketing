@@ -968,10 +968,13 @@ public static class TicketActivityTimelineBuilder
                 severity = "Warning";
             }
 
+            // The closure above says who it is COUNTED under; the history row keeps who actually PERFORMED it (they differ for a queue closure someone else, or nobody named, made).
+            var (actorType, actorName) = PerformedBy(s, ctx, closing, type, name);
+
             closures.Add(closure);
             entries.Add(Make(
                 at, "TicketClosed", "Ticket closed", "Closure",
-                type switch
+                actorType switch
                 {
                     ClosedByTypes.Ai => TimelineActorTypes.Ai,
                     ClosedByTypes.SystemAutomation => TimelineActorTypes.System,
@@ -979,8 +982,8 @@ public static class TicketActivityTimelineBuilder
                     ClosedByTypes.HumanAgent => TimelineActorTypes.Agent,
                     _ => TimelineActorTypes.Unknown
                 },
-                name,
-                $"Closed by {type}.",
+                actorName,
+                actorName == name ? $"Closed by {type}." : $"Closed by {actorName}; counted under {name}, who was serving the customer.",
                 SourceHistory, rank: 7, reason: reasonText,
                 previous: StatusName(closing.OldValue), next: nameof(TicketStatus.Closed), severity: severity, closure: closure));
 
@@ -995,6 +998,19 @@ public static class TicketActivityTimelineBuilder
         }
 
         return closures;
+    }
+
+    private static (string Type, string Name) PerformedBy(TicketTimelineSources s, Context ctx, TicketStatusHistory closing, string countedType, string countedName)
+    {
+        var queueAudit = s.AuditEntries.FirstOrDefault(a => a.CorrelationId == closing.CorrelationId && a.Action == TimelineAuditActions.AutoCloseQueueingSystem);
+        if (queueAudit is null || TicketClosureAuditActions.ServedBy(queueAudit.AfterValue) is null)
+        {
+            return (countedType, countedName);
+        }
+
+        return closing.ActorEmployeeId is { } actor && !closing.ActorIsSystem
+            ? (s.SupervisorIds.Contains(actor) ? ClosedByTypes.Supervisor : ClosedByTypes.HumanAgent, ctx.Name(actor))
+            : (ClosedByTypes.SystemAutomation, "Queueing System");
     }
 
     private static (string Type, string Name, string Reason, string Code, string Evidence) Attribute(

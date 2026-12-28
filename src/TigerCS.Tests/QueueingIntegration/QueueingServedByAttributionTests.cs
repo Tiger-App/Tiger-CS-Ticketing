@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TigerCS.Application.Modules.ManagementDashboard;
 using TigerCS.Application.Modules.QueueingIntegration.Dto;
@@ -37,8 +38,19 @@ public sealed class QueueingServedByAttributionTests(QueueingFixture f) : IClass
     }
 
     /// <summary>Every "closed by" view of one ticket, as (dashboard category is Human Agent, Management Dashboard closer, its closed-by label, timeline type).</summary>
-    private async Task AssertCountedUnderAsync(long ticketId, Guid employee)
+    /// <param name="performer">The employee the closing event identified, or null when it identified nobody: the audit history must keep exactly that.</param>
+    private async Task AssertCountedUnderAsync(long ticketId, Guid employee, Guid? performer)
     {
+        var history = await f.ReadAsync(db => db.TicketStatusHistoryEntries.AsNoTracking()
+            .Where(h => h.TicketId == ticketId && h.NewValue == (byte)TicketStatus.Closed).ToListAsync());
+        Assert.All(history, h => Assert.Equal(performer, h.ActorEmployeeId));
+        var key = ticketId.ToString();
+        var audit = (await f.ReadAsync(db => db.AuditEntries.AsNoTracking()
+            .Where(a => a.EntityId == key && a.Action == "AutoCloseQueueingSystem").ToListAsync())).MaxBy(a => a.AuditEntryId)!;
+        Assert.Contains($"ClosedByEmployeeId={performer?.ToString() ?? "(none)"}", audit.AfterValue);
+        Assert.Equal(performer ?? f.ServiceAccountId, audit.ActorEmployeeId);
+        Assert.Contains($"ServedByEmployeeId={employee}", audit.AfterValue);
+
         var manager = (await f.Factory.SeedEmployeeAsync(Roles.CsManager)).EmployeeId;
         using var scope = f.Factory.Services.CreateScope();
         var services = scope.ServiceProvider;
@@ -70,10 +82,13 @@ public sealed class QueueingServedByAttributionTests(QueueingFixture f) : IClass
         var closure = timeline.Closures.Last();
         Assert.Equal(ClosedByTypes.HumanAgent, closure.ClosedByType);
         Assert.Equal(name, closure.ClosedByName);
+        var performerName = performer is null ? "Queueing System" : names.Single(e => e.EmployeeId == performer).DisplayName;
+        Assert.Equal(performerName, timeline.Events.Last(e => e.EventType == "TicketClosed").ActorName);
 
         // Employee performance: the resolution is credited to the same person.
         var events = await services.GetRequiredService<ITeamPerformanceQueryRepository>().GetSlaEventsAsync([f.EmployeeA, f.EmployeeB], from, to);
-        Assert.All(events.Met.Where(e => e.TicketId == ticketId && e.SlaType == SlaDeadlineType.Resolution), e => Assert.Equal(employee, e.EmployeeId));
+        var met = Assert.Single(events.Met, e => e.TicketId == ticketId && e.SlaType == SlaDeadlineType.Resolution);
+        Assert.Equal(employee, met.EmployeeId);
     }
 
     [Theory]
@@ -85,7 +100,7 @@ public sealed class QueueingServedByAttributionTests(QueueingFixture f) : IClass
     {
         var ticketId = await ServeAsync(closer == "queue-user-a" ? f.QueueUserA : closer, closeType: closeType);
 
-        await AssertCountedUnderAsync(ticketId, f.EmployeeB);
+        await AssertCountedUnderAsync(ticketId, f.EmployeeB, performer: closer == "queue-user-a" ? f.EmployeeA : null);
     }
 
     [Fact]
@@ -99,7 +114,7 @@ public sealed class QueueingServedByAttributionTests(QueueingFixture f) : IClass
         var ticket = (await f.FindTicketAsync(id))!;
         Assert.Equal((byte)ResolutionOutcome.Resolved, ticket.ResolutionOutcome);
 
-        await AssertCountedUnderAsync(ticket.TicketId, f.EmployeeB);
+        await AssertCountedUnderAsync(ticket.TicketId, f.EmployeeB, performer: null);
     }
 
     [Fact]
