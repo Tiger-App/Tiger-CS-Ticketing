@@ -49,6 +49,13 @@ public static class ClosureAttribution
             return new(ClosureActor.Unknown, null, "No closing audit entry since the ticket was reopened");
         }
 
+        // A queue closure belongs to the employee who was serving the ticket, whoever or nobody the event named.
+        if (action == TicketClosureAuditActions.ClosedByQueueingSystem
+            && TicketClosureAuditActions.ServedBy(afterValue) is { } servedBy && !isNonHuman(servedBy))
+        {
+            return new(ClosureActor.Human, servedBy, "Served in the Queueing System");
+        }
+
         switch (action)
         {
             case TicketClosureAuditActions.ClosedByAi:

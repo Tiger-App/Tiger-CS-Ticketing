@@ -69,6 +69,22 @@ public static class TicketClosureAuditActions
     /// <summary>The Queueing System closed or cancelled the ticket it owns. Attributed to the employee it names (<c>ClosedByEmployeeId=</c> in the audit value) when it identified one.</summary>
     public const string ClosedByQueueingSystem = "AutoCloseQueueingSystem";
 
+    /// <summary>
+    /// In a Queueing System closure's audit value: the employee who held the ticket when it closed, i.e. who received and served the customer. The closure is
+    /// counted under them, whoever or nobody the event named; the audit actor and <c>ClosedByEmployeeId=</c> still record who performed it.
+    /// </summary>
+    public const string ServedByKey = "ServedByEmployeeId=";
+
+    /// <summary>The serving employee named in a closure's audit value, or null.</summary>
+    public static Guid? ServedBy(string? afterValue)
+    {
+        // Last occurrence: the free-text reason precedes the recorded facts.
+        var at = afterValue?.LastIndexOf(ServedByKey, StringComparison.Ordinal) ?? -1;
+        return at >= 0 && at + ServedByKey.Length + 36 <= afterValue!.Length && Guid.TryParse(afterValue.AsSpan(at + ServedByKey.Length, 36), out var id)
+            ? id
+            : null;
+    }
+
     /// <summary>Every action that closes a ticket, so "the latest closure" considers all of them.</summary>
     public static readonly IReadOnlyList<string> AllClosures =
         [ClosedByAgent, ClosedByAi, ClosedForCustomerInactivity, ClosedForDocumentDelivery, ClosedForAiOnlyTimeout, ClosedByQueueingSystem];

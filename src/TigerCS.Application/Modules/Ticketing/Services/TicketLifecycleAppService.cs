@@ -55,7 +55,8 @@ public sealed class TicketLifecycleAppService(
     ITicketAssignmentRepository? ticketAssignmentRepository = null,
     CollectionsTransferGuard? collectionsGuard = null,
     TigerCS.Application.Modules.Collections.TowerAssignments.CollectionsTicketRoutingService? collectionsRouting = null,
-    TigerCS.Application.Modules.QueueingIntegration.QueueingIntegrationOptions? queueingOptions = null)
+    TigerCS.Application.Modules.QueueingIntegration.QueueingIntegrationOptions? queueingOptions = null,
+    IAuditEntryReader? auditReader = null)
 {
     /// <summary>Matches the <c>TicketStatusHistory.Note</c> column, so a long reason is never lost to a database truncation error mid-transaction.</summary>
     public const int ReopenReasonMaxLength = 1000;
@@ -965,6 +966,15 @@ public sealed class TicketLifecycleAppService(
                 actorEmployeeId: closedByEmployeeId, actorIsSystem: closedByEmployeeId is null, trimmed, correlationId, now),
             cancellationToken);
 
+        // The owner was released when the ticket was cancelled: carry the serving employee over from that closure.
+        if (auditReader is not null
+            && (await auditReader.ListForTicketAsync(ticketId, [], [TicketClosureAuditActions.ClosedByQueueingSystem], cancellationToken))
+                .Select(a => TicketClosureAuditActions.ServedBy(a.AfterValue))
+                .LastOrDefault(id => id is not null) is { } servedBy)
+        {
+            detail = $"{detail};{TicketClosureAuditActions.ServedByKey}{servedBy}";
+        }
+
         await auditWriter.WriteAsync(
             actor, TicketClosureAuditActions.ClosedByQueueingSystem, "Ticket", ticketId.ToString(),
             beforeValue: $"{TicketStatus.Closed};ResolutionOutcome={ResolutionOutcome.Cancelled}",
@@ -1357,6 +1367,12 @@ public sealed class TicketLifecycleAppService(
                 ticketId, TicketStatusDimension.TicketStatus, (byte)TicketStatus.Resolved, (byte)TicketStatus.Closed,
                 actorEmployeeId: closedByEmployeeId, actorIsSystem: closedByEmployeeId is null, note, correlationId, now),
             cancellationToken);
+
+        // A queue closure is counted under whoever held the ticket at this moment (closure releases the owner just below).
+        if (auditAction == TicketClosureAuditActions.ClosedByQueueingSystem && ownerBeforeClosure is { } servedBy)
+        {
+            detail = $"{detail};{TicketClosureAuditActions.ServedByKey}{servedBy}";
+        }
 
         await auditWriter.WriteAsync(
             closedByEmployeeId ?? integrationEmployeeId, auditAction, "Ticket", ticketId.ToString(),

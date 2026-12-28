@@ -1,6 +1,7 @@
 using TigerCS.Application.Modules.Ticketing.CustomerNames;
 using System.Globalization;
 using TigerCS.Application.Modules.Notifications;
+using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Domain.Audit;
 using TigerCS.Domain.Modules.Ticketing;
 
@@ -1009,6 +1010,11 @@ public static class TicketActivityTimelineBuilder
         if (queueAudit is not null)
         {
             var queueReason = Pick(ParseKv(queueAudit.AfterValue), "Reason", note ?? TimelineWording.NotRecorded);
+            if (TicketClosureAuditActions.ServedBy(queueAudit.AfterValue) is { } servedBy)
+            {
+                return (s.SupervisorIds.Contains(servedBy) ? ClosedByTypes.Supervisor : ClosedByTypes.HumanAgent, ctx.Name(servedBy), queueReason, "QueueClosedByEmployee", "Queueing System event (serving employee)");
+            }
+
             if (closing.ActorEmployeeId is { } employee && !closing.ActorIsSystem)
             {
                 // The queue named the employee who closed it (PerformedByUserId, mapped through QueueingUserMappings): that person is the closure actor.
