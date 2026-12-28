@@ -1,5 +1,7 @@
 # Chatbot inactivity closure — UAT configuration, PATCH payloads, reopen policy
 
+> **Superseded for closure behaviour:** TigerCS no longer closes tickets on its own. See [the closure rules](../releases/UAT-Release-Ticket-Closure-Rules.md).
+
 Outcome stays **Cancelled** ("the customer's request was not resolved"). Behaviour of the timer is in
 `docs/releases/UAT-Chatbot-Inactivity-And-Document-Copy.md`; this page is what to change and what to send.
 

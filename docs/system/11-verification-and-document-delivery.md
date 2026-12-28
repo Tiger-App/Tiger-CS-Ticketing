@@ -28,7 +28,7 @@ State vocabulary: **Implemented** (code + tests in repo), **Gated** (implemented
 | Chatbot-to-app deep links | Missing | no code |
 | Payment links | Missing | no code. Collections `AlreadyPaid` only opens verification follow-up, posts nothing |
 | Welcome / Arabic messages | External (content draft) | TigerCS returns no greeting text; `docs/Genesys/Welcome-And-Arabic-Content.md` is DRAFT, needs business approval and native-Arabic review. Reminder email is English only |
-| Inactivity close of chatbot tickets | Implemented, Gated | `awaitingCustomerReply` timer, `Genesys:CustomerInactivityTimeoutMinutes=5`, runs only if `BackgroundJobs:Enabled=true` (false) |
+| Inactivity close of chatbot tickets | Removed | TigerCS never closes tickets on its own; [closure rules](../releases/UAT-Release-Ticket-Closure-Rules.md) |
 
 ## 2. Agent verification sessions (`VerificationSessionAppService`)
 * Flow (agent UI): intake record -> customer lookup (CRM/PACT/Tasleeh by phone) -> optional `GET /api/crm/units/...` (fills `UnitReferences`/`ContactReferences` cache) -> `POST /api/verification-sessions` with `unitReferenceId`, `contactReferenceId`, `confirmed=true`, method.

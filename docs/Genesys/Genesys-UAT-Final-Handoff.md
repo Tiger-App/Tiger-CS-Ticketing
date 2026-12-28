@@ -1,5 +1,7 @@
 # Genesys UAT — final integration handoff
 
+> **Superseded for closure behaviour:** TigerCS no longer closes tickets on its own. See [the closure rules](../releases/UAT-Release-Ticket-Closure-Rules.md).
+
 **Audience:** the Genesys Cloud / Architect team, the TigerGroupWeb operator, and the Ticketing UAT lead.
 **Scope:** the Ticketing API and Web as implemented on branch `claude/zealous-albattani-m8qt71`. No feature is added by this document.
 Background and rationale: [Integration-Audit-TG-LCS-20261021-0002.md](Integration-Audit-TG-LCS-20261021-0002.md) and
