@@ -10,10 +10,14 @@
     static string Share(decimal? part, MetricCellDto total) =>
         part is { } p && total.Value is { } t && t > 0 ? Math.Round(p * 100m / t, 2).ToString("0.00", CultureInfo.InvariantCulture) + "%" : "—";
 }
-<div class="mgmt-card__head">
-    <h2 class="mgmt-panel__title" title="Latest actual sending per company and channel in the period">Latest Campaigns</h2>
-    <a class="mgmt-report-link" href="@Model.ReportHref">View Report</a>
+<div class="panel__header">
+    <div class="panel__lead">
+        <span class="panel__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M21 3 3 10l7 3 3 7 8-17Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 13l11-10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <h2 class="panel__title" title="Latest actual sending per company and channel in the period">Latest Campaigns</h2>
+    </div>
+    <a class="link-muted" href="@Model.ReportHref">View Report</a>
 </div>
+<div class="mgmt-campaigns__body">
 @if (report is null)
 {
     <p data-campaigns="unavailable">@(Model.Outcome == ApiOutcome.Forbidden
@@ -77,3 +81,4 @@ else
         </div>
     }
 }
+</div>
