@@ -111,18 +111,18 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
     }
 
     [Theory]
-    [InlineData(Roles.GeneralManager, true)]
-    [InlineData(Roles.ChairmanCeo, true)]
-    [InlineData(Roles.CsAgent, false)]
-    [InlineData(Roles.DepartmentHead, false)]
-    public async Task AnExplicitGrant_OpensTheDashboard_ForGeneralManagerAndChairmanOnly(string role, bool opens)
+    [InlineData(Roles.GeneralManager)]
+    [InlineData(Roles.ChairmanCeo)]
+    [InlineData(Roles.CsAgent)]
+    [InlineData(Roles.DepartmentHead)]
+    public async Task AGrant_OpensTheDashboard_ForNoOtherRole(string role)
     {
         var client = await ClientForAsync(role);
         await factory.SetPermissionOverrideAsync(TigerCsApiFactory.UserIdOf(client), "ManagementDashboard.View", PermissionEffect.Grant);
 
         foreach (var endpoint in Endpoints)
         {
-            Assert.Equal(opens ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await client.GetAsync(endpoint)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(endpoint)).StatusCode);
         }
     }
 

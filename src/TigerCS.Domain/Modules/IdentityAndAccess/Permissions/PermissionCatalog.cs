@@ -133,7 +133,7 @@ public static class Permissions
 
     public const string DashboardView = "Dashboard.View";
 
-    /// <summary>Open the Management Dashboard. Management, CS Manager and System Administrator hold it by role; a grant opens it for a General Manager or the Chairman/CEO only.</summary>
+    /// <summary>Open the Management Dashboard. Management, CS Manager and System Administrator hold it by role; a grant opens it for nobody else.</summary>
     public const string ManagementDashboardView = "ManagementDashboard.View";
 
     /// <summary>Open the Employee Reviews dashboard: customer star ratings of employees, within the caller's own scope (everyone for management, their departments for supervisors, only themselves otherwise).</summary>
@@ -203,7 +203,7 @@ public static class PermissionCatalog
 
         new(Permissions.DashboardView, PermissionModules.Dashboard, PermissionAction.View, "View dashboard", "Dashboard KPIs and overview."),
         new(Permissions.ManagementDashboardView, PermissionModules.Dashboard, PermissionAction.View, "View Management Dashboard",
-            "The executive Management Dashboard across every company. Management, CS Managers and System Administrators have it by role. A grant applies to a General Manager or the Chairman/CEO only; granting it to anyone else has no effect."),
+            "The executive Management Dashboard across every company. Management, CS Managers and System Administrators have it by role. Granting it to any other role has no effect."),
 
         new(Permissions.EmployeeReviewsView, PermissionModules.EmployeeReviews, PermissionAction.View, "View employee reviews",
             "Customer star ratings and comments left for employees on review tablets. Management sees every employee, a supervisor the employees of their departments, anyone else only their own reviews.",

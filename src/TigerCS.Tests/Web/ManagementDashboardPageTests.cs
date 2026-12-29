@@ -415,14 +415,14 @@ public sealed class ManagementDashboardPageTests : IDisposable
     }
 
     [Theory]
-    [InlineData(Roles.GeneralManager, HttpStatusCode.OK)]
-    [InlineData(Roles.ChairmanCeo, HttpStatusCode.OK)]
-    [InlineData(Roles.CsAgent, HttpStatusCode.Forbidden)]
-    public async Task AnExplicitGrant_OpensThePage_ForGeneralManagerAndChairmanOnly_WithoutANavigationItem(string role, HttpStatusCode expected)
+    [InlineData(Roles.GeneralManager)]
+    [InlineData(Roles.ChairmanCeo)]
+    [InlineData(Roles.CsAgent)]
+    public async Task AGrant_OpensThePage_ForNoOtherRole(string role)
     {
         _granted = ["ManagementDashboard.View"];
 
-        Assert.Equal(expected, (await GetAsync("/ManagementDashboard", role)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync("/ManagementDashboard", role)).StatusCode);
         Assert.DoesNotContain(Link, Nav(await (await GetAsync("/Tickets", role)).Content.ReadAsStringAsync()), StringComparison.Ordinal);
     }
 

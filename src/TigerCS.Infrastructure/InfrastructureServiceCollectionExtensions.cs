@@ -157,7 +157,6 @@ public static class InfrastructureServiceCollectionExtensions
         // state and touches no scoped service; the other two are scoped
         // because they inject scoped repositories.
         services.AddSingleton<IAuthorizationHandler, SystemAdministratorOverrideHandler>();
-        services.AddScoped<TigerCS.Application.Modules.ManagementDashboard.ManagementDashboardGrant>();
         services.AddScoped<IAuthorizationHandler, ManagementDashboardHandler>();
         services.AddSingleton<TigerCS.Application.Modules.Notifications.Abstractions.IReadOnlyRecipientDirectory, TigerCS.Infrastructure.Modules.IdentityAndAccess.ReadOnlyRecipientDirectory>();
 

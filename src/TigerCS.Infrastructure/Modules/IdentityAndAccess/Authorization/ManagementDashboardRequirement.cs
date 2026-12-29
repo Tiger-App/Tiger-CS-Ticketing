@@ -12,7 +12,7 @@ namespace TigerCS.Infrastructure.Modules.IdentityAndAccess.Authorization;
 /// </summary>
 public sealed class ManagementDashboardRequirement : IAuthorizationRequirement;
 
-public sealed class ManagementDashboardHandler(IUserPermissionOverrideRepository overrides, ManagementDashboardGrant grant)
+public sealed class ManagementDashboardHandler(IUserPermissionOverrideRepository overrides)
     : AuthorizationHandler<ManagementDashboardRequirement>
 {
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, ManagementDashboardRequirement requirement)
@@ -27,7 +27,6 @@ public sealed class ManagementDashboardHandler(IUserPermissionOverrideRepository
         PermissionEffect? effect = effects.TryGetValue(Permissions.ManagementDashboardView, out var found) ? found : null;
         if (ManagementDashboardAccess.IsAllowed(roles, effect))
         {
-            grant.Granted = effect == PermissionEffect.Grant;
             context.Succeed(requirement);
         }
         else
