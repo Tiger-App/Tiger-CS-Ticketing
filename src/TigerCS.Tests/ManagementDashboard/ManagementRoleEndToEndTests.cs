@@ -1,3 +1,10 @@
+using TigerCS.Application.Modules.EmployeeReviews.Abstractions;
+using TigerCS.Application.Modules.Notifications.Abstractions;
+using TigerCS.Application.Modules.Notifications.Dto;
+using TigerCS.Application.Modules.Notifications.Services;
+using TigerCS.Domain.Infrastructure;
+using TigerCS.Domain.Modules.Notifications;
+using TigerCS.Domain.Modules.Ticketing;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -172,5 +179,64 @@ public sealed class ManagementRoleEndToEndTests : IDisposable
         Assert.DoesNotContain(db.UserDepartmentAssignments, x => x.EmployeeId == login.EmployeeId);
         Assert.DoesNotContain(db.TicketAssignments, x => x.AssignedEmployeeId == login.EmployeeId);
         Assert.NotEqual(login.EmployeeId, await _factory.GetTicketCurrentOwnerAsync(ticketId));
+    }
+
+    [Fact]
+    public async Task Amer_IsSentNoOperationalMessage_EvenWithAnEmailAddressAndAPhoneNumber()
+    {
+        var (_, login, _) = await SignInAsAmerAsync();
+        var ticketId = await CreateTicketAsync();
+        var (_, _, other) = await _factory.SeedEmployeeAsync(Roles.CsAgent);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TigerCsDbContext>();
+        var account = db.Users.Single(u => u.Id == login.EmployeeId);
+        account.Email = "amer@example.test";
+        account.NormalizedEmail = "AMER@EXAMPLE.TEST";
+        account.PhoneNumber = "+971501112233";
+        await db.SaveChangesAsync();
+
+        var directory = scope.ServiceProvider.GetRequiredService<IReadOnlyRecipientDirectory>();
+        Assert.True(await directory.IsReadOnlyEmployeeAsync(login.EmployeeId));
+        Assert.False(await directory.IsReadOnlyEmployeeAsync(other));
+        Assert.False(await directory.IsReadOnlyEmailAsync("someone@example.test"));
+        Assert.False(await directory.IsReadOnlyPhoneAsync("+971509998877"));
+
+        var email = await scope.ServiceProvider.GetRequiredService<IEmailSender>().SendAsync(
+            new EmailMessage("Amer@Example.Test", "s", "b", Guid.NewGuid(), Audience: EmailAudience.Internal));
+        Assert.Equal(EmailSendOutcome.Suppressed, email.Outcome);
+        Assert.Equal(CustomerEmailSkipReasons.ReadOnlyRecipient, email.Error);
+        var sms = await scope.ServiceProvider.GetRequiredService<ISmsSender>().SendAsync(new SmsMessage("0501112233", "text", "en"));
+        Assert.Equal(SmsSendOutcome.Suppressed, sms.Outcome);
+
+        // A staff notification addressed to the account (no flow can assign it a ticket; this is the handler's own refusal).
+        var payload = new TicketAssignedEventPayload(ticketId, 1, 0, login.EmployeeId, null, null, (byte)TicketStatus.Open, 1).ToJson();
+        var message = new OutboxMessage(
+            Guid.NewGuid(), OutboxEventTypes.TicketAssignedToAgent, payload, Guid.NewGuid(),
+            new IdempotencyRecord(Guid.NewGuid().ToString("N"), "test", DateTime.UtcNow), DateTime.UtcNow);
+        db.Add(message);
+        await db.SaveChangesAsync();
+        var handler = scope.ServiceProvider.GetServices<IOutboxEventHandler>().OfType<AgentAssignedNotificationHandler>().Single();
+        // The ticket is made to look assigned to the account, so nothing but the role rule can stop the message.
+        await _factory.AssignOwnerAsync(ticketId, login.EmployeeId);
+
+        Assert.Equal(OutboxHandlingOutcome.Succeeded, (await handler.HandleAsync(message)).Outcome);
+        await db.SaveChangesAsync();
+
+        var notification = db.Set<Notification>().Single(n => n.RecipientEmployeeId == login.EmployeeId);
+        Assert.Equal(NotificationDeliveryStatus.Skipped, notification.DeliveryStatus);
+        Assert.Contains(db.AuditEntries, a => a.AfterValue != null && a.AfterValue.Contains("Reason=ReadOnlyRecipient"));
+    }
+
+    [Fact]
+    public async Task Amer_IsNotAnEmployeeAnyoneCanReview()
+    {
+        var (_, login, _) = await SignInAsAmerAsync();
+        var (_, _, agent) = await _factory.SeedEmployeeAsync(Roles.CsAgent);
+        using var scope = _factory.Services.CreateScope();
+
+        var eligible = await scope.ServiceProvider.GetRequiredService<IEmployeeReviewRepository>().ListEligibleEmployeesAsync();
+
+        Assert.Contains(eligible, e => e.EmployeeId == agent);
+        Assert.DoesNotContain(eligible, e => e.EmployeeId == login.EmployeeId);
     }
 }

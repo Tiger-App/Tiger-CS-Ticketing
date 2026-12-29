@@ -47,6 +47,13 @@ public sealed record ManagementCampaignsView(
             ? null
             : companies.Where(c => string.Equals(c.Key, company, StringComparison.OrdinalIgnoreCase)).Select(c => c.CompanyId).ToList();
 
+    /// <summary>The one campaign company to ask the report for, so its totals are Campaign Tracking's own; null = every company.</summary>
+    public static int? ReportCompanyId(string? company, IReadOnlyList<ManagementCompanyOptionDto> companies) =>
+        CampaignCompanyIds(company, companies) is [var only] ? only : null;
+
+    /// <summary>Campaign Tracking's per-channel totals for this selection.</summary>
+    public IReadOnlyList<ChannelTotalDto> Totals { get; init; } = [];
+
     public static ManagementCampaignsView From(ApiResult<CampaignTrackingReportDto> result, string? company,
         IReadOnlyList<ManagementCompanyOptionDto> companies, string? emirate, int? departmentId)
     {
@@ -68,7 +75,10 @@ public sealed record ManagementCampaignsView(
         if (departmentId is { } d) query.Add($"departmentId={d.ToString(CultureInfo.InvariantCulture)}");
 
         return new(result.Outcome, result.Detail, report, campaigns, "/CampaignTracking" + (query.Count == 0 ? "" : "?" + string.Join('&', query)),
-            ids is { Count: 0 } ? "Campaigns have no Unclassified company." : null);
+            ids is { Count: 0 } ? "Campaigns have no Unclassified company." : null)
+        {
+            Totals = report is null || ids is { Count: 0 } ? [] : report.Totals
+        };
     }
 
     /// <summary>The records behind one number: that campaign over the same period.</summary>
@@ -99,7 +109,7 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
         ?? Company ?? "All companies";
 
     public string DepartmentHref(string companyKey, string departmentId, ManagementMetric metric) =>
-        $"/ManagementDashboard/Tickets?company={Uri.EscapeDataString(companyKey)}&metric={metric}" + AppliedDateQuery("&") + $"&departmentId={departmentId}";
+        $"/ManagementDashboard/Tickets?company={Uri.EscapeDataString(companyKey)}&metric={metric}" + PeriodQuery("&") + $"&departmentId={departmentId}";
 
     public bool HasFilters => DateFrom is not null || DateTo is not null || Company is not null || Emirate is not null || DepartmentId is not null;
 
@@ -166,8 +176,11 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
         var view = shown?.Campaigns;
         if (view is null)
         {
+            // Chosen dates apply to campaigns too; without them Campaign Tracking's own default applies: this calendar month to today, UAE.
             var report = await campaigns.GetReportAsync(
-                new CampaignTrackingRequestDto(data.DateFrom, data.DateTo, Emirate: Emirate, DepartmentId: DepartmentId), cancellationToken);
+                new CampaignTrackingRequestDto(
+                    HasCustomPeriod ? data.DateFrom : null, HasCustomPeriod ? data.DateTo : null,
+                    ManagementCampaignsView.ReportCompanyId(Company, data.CompanyOptions ?? []), Emirate, DepartmentId), cancellationToken);
             view = ManagementCampaignsView.From(report, Company, data.CompanyOptions ?? [], Emirate, DepartmentId);
         }
 
@@ -195,7 +208,8 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
         }
 
         var result = await campaigns.GetReportAsync(
-            new CampaignTrackingRequestDto(dateFrom, dateTo, Emirate: Emirate, DepartmentId: DepartmentId, Refresh: refresh), cancellationToken);
+            new CampaignTrackingRequestDto(dateFrom, dateTo, ManagementCampaignsView.ReportCompanyId(Company, companies), Emirate, DepartmentId, Refresh: refresh),
+            cancellationToken);
         var view = ManagementCampaignsView.From(result, Company, companies, Emirate, DepartmentId);
         if (Snapshot(snapshot) is { } shown)
         {
@@ -205,9 +219,15 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
         return Partial("_ManagementCampaigns", view);
     }
 
-    public string CampaignsHref => "/ManagementDashboard?handler=Campaigns" + AppliedDateQuery("&") + FilterQuery("&", includeEmirate: true) + SnapshotQuery();
+    /// <summary>Whether the viewer chose dates. Without them the tickets show the last 30 days and the campaigns the current month.</summary>
+    public bool HasCustomPeriod => DateFrom is not null || DateTo is not null;
 
-    public string ExportHref => "/ManagementDashboard?handler=Export" + AppliedDateQuery("&") + FilterQuery("&", includeEmirate: true) + SnapshotQuery();
+    /// <summary>The dates a link carries on: only chosen ones, so following it and coming back never turns a default into a chosen range.</summary>
+    private string PeriodQuery(string lead) => HasCustomPeriod ? AppliedDateQuery(lead) : string.Empty;
+
+    public string CampaignsHref => "/ManagementDashboard?handler=Campaigns" + PeriodQuery("&") + FilterQuery("&", includeEmirate: true) + SnapshotQuery();
+
+    public string ExportHref => "/ManagementDashboard?handler=Export" + PeriodQuery("&") + FilterQuery("&", includeEmirate: true) + SnapshotQuery();
 
     /// <summary>This page as the viewer asked for it: without dates it stays on the rolling last 30 days.</summary>
     public string RefreshHref
@@ -232,14 +252,16 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
 
     /// <summary>The drill-down into the tickets behind a number, over the range the page is showing.</summary>
     public string TicketsHref(string companyKey, ManagementMetric metric) =>
-        $"/ManagementDashboard/Tickets?company={Uri.EscapeDataString(companyKey)}&metric={metric}" + AppliedDateQuery("&") + DepartmentQuery("&");
+        $"/ManagementDashboard/Tickets?company={Uri.EscapeDataString(companyKey)}&metric={metric}" + PeriodQuery("&") + DepartmentQuery("&");
 
     /// <summary>The overall breakdowns' drill-down: the page's company filter plus one narrowing.</summary>
     public string BreakdownHref(ManagementMetric metric, string name, string value) =>
         TicketsHref(Company ?? ManagementCompanyKeys.All, metric) + $"&{name}={Uri.EscapeDataString(value)}";
 
     public string CompanyHref(string companyKey) =>
-        $"/ManagementDashboard/Company/{Uri.EscapeDataString(companyKey)}" + AppliedDateQuery("?") + DepartmentQuery("&");
+        $"/ManagementDashboard/Company/{Uri.EscapeDataString(companyKey)}" + FirstQuery(PeriodQuery("&") + DepartmentQuery("&"));
+
+    private static string FirstQuery(string query) => query.Length == 0 ? query : "?" + query[1..];
 
     private string DepartmentQuery(string lead) => DepartmentId is { } d ? $"{lead}departmentId={d.ToString(CultureInfo.InvariantCulture)}" : string.Empty;
 

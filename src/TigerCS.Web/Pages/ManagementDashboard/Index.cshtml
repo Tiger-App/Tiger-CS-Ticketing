@@ -22,11 +22,11 @@
             <form class="filter-bar mgmt-filters" method="get" action="/ManagementDashboard" data-pinned="@(Model.DateFrom is not null || Model.DateTo is not null ? "true" : "false")" aria-label="Management Dashboard filters">
                 <div class="mgmt-filters__field">
                     <label class="field-label" for="dateFrom">From</label>
-                    <input class="field-input" type="date" id="dateFrom" name="dateFrom" value="@DateValue(Model.DateFrom ?? data.DateFrom)" />
+                    <input class="field-input" type="date" id="dateFrom" name="dateFrom" value="@(Model.HasCustomPeriod ? DateValue(Model.DateFrom ?? data.DateFrom) : null)" />
                 </div>
                 <div class="mgmt-filters__field">
                     <label class="field-label" for="dateTo">To</label>
-                    <input class="field-input" type="date" id="dateTo" name="dateTo" value="@DateValue(Model.DateTo ?? data.DateTo)" />
+                    <input class="field-input" type="date" id="dateTo" name="dateTo" value="@(Model.HasCustomPeriod ? DateValue(Model.DateTo ?? data.DateTo) : null)" />
                 </div>
                 <div class="mgmt-filters__field">
                     <label class="field-label" for="company">Company</label>

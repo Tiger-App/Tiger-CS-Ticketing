@@ -43,7 +43,7 @@ public static class RolePermissionDefaults
                 TicketsView, TicketsEdit, TicketsAssign, TicketsTransfer, TicketsTransferAny, TicketsApprove, TicketsClose, TicketsReopen, TicketsEscalate,
                 CustomersView, CustomersSend, CustomersEdit, CustomersViewHistory, CustomerUnitsView, Permissions.CollectionsAccess, CollectionsView, CollectionsEdit, CollectionsSend,
                 CampaignsView, CampaignsExport, ReportsView, DashboardView, InteractionsView, InteractionsEdit, EmployeeReviewsView,
-                CampaignTrackingView, CampaignTrackingManage),
+                CampaignTrackingView, CampaignTrackingManage, ManagementDashboardView),
             [Roles.GeneralManager] = Set(
                 TicketsView, TicketsEdit, TicketsApprove, TicketsEscalate,
                 CustomersView, CollectionsView, CampaignsView, CampaignsExport, ReportsView, DashboardView, EmployeeReviewsView, CampaignTrackingView),
@@ -53,7 +53,7 @@ public static class RolePermissionDefaults
             // baseline even though its role description mentions reports; granting it is the supported way to open reports for that role.
             [Roles.ReportingUser] = Set(DashboardView),
             // Monitoring and reporting only: view permissions, nothing that sends, edits or assigns.
-            [Roles.Management] = Set(TicketsView, DashboardView, ReportsView, CampaignTrackingView),
+            [Roles.Management] = Set(TicketsView, DashboardView, ReportsView, CampaignTrackingView, ManagementDashboardView),
             [Roles.SystemAdministrator] = Set([.. PermissionCatalog.All.Select(p => p.Key)])
         };
 

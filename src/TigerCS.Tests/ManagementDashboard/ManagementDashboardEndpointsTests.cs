@@ -1,3 +1,4 @@
+using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
 using Microsoft.Extensions.DependencyInjection;
 using TigerCS.Infrastructure.Modules.ManagementDashboard;
 using TigerCS.Infrastructure.Persistence;
@@ -80,7 +81,6 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
     [InlineData(Roles.ReportingUser)]
     [InlineData(Roles.GeneralManager)]
     [InlineData(Roles.ChairmanCeo)]
-    [InlineData(Roles.SystemAdministrator)]
     public async Task EveryOtherRole_IsRefused_OnTheSummary_TheDrilldowns_AndTheCompanyDetail(string role)
     {
         var client = await ClientForAsync(role);
@@ -110,15 +110,40 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/companies/All")).StatusCode);
     }
 
-    /// <summary>Referenced by ProtectedEndpointInventoryTests: the System Administrator override does not open the Management Dashboard, and still authorizes Set Leasing Location.</summary>
+    [Theory]
+    [InlineData(Roles.GeneralManager, true)]
+    [InlineData(Roles.ChairmanCeo, true)]
+    [InlineData(Roles.CsAgent, false)]
+    [InlineData(Roles.DepartmentHead, false)]
+    public async Task AnExplicitGrant_OpensTheDashboard_ForGeneralManagerAndChairmanOnly(string role, bool opens)
+    {
+        var client = await ClientForAsync(role);
+        await factory.SetPermissionOverrideAsync(TigerCsApiFactory.UserIdOf(client), "ManagementDashboard.View", PermissionEffect.Grant);
+
+        foreach (var endpoint in Endpoints)
+        {
+            Assert.Equal(opens ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await client.GetAsync(endpoint)).StatusCode);
+        }
+    }
+
     [Fact]
-    public async Task SystemAdministrator_IsRefusedTheDashboard_AndStillMaySetALeasingLocation()
+    public async Task ADeniedCsManager_IsRefused()
+    {
+        var client = await ClientForAsync(Roles.CsManager);
+        await factory.SetPermissionOverrideAsync(TigerCsApiFactory.UserIdOf(client), "ManagementDashboard.View", PermissionEffect.Deny);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/management-dashboard")).StatusCode);
+    }
+
+    /// <summary>Referenced by ProtectedEndpointInventoryTests: the System Administrator may open the Management Dashboard for maintenance, and still authorizes Set Leasing Location.</summary>
+    [Fact]
+    public async Task SystemAdministrator_ReadsTheDashboard_AndStillMaySetALeasingLocation()
     {
         var admin = await ClientForAsync(Roles.SystemAdministrator);
 
         foreach (var endpoint in Endpoints)
         {
-            Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(endpoint)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(endpoint)).StatusCode);
         }
 
         // Set Leasing Location: authorized (it reaches the ticket lookup), and a ticket that does not exist is a 404 - never a 403.

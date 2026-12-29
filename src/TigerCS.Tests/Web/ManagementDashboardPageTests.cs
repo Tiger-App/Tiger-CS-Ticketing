@@ -29,6 +29,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
     private static readonly Guid ViewerId = Guid.NewGuid();
     private static readonly Guid Closer = Guid.NewGuid();
     private static string[] _granted = [];
+    private static readonly List<string> CampaignQueries = [];
     private static bool _campaignsForbidden;
     private static int _summaryReads;
     private static int _summaryReceived;
@@ -37,6 +38,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
     public ManagementDashboardPageTests()
     {
         _granted = [];
+        CampaignQueries.Clear();
         _campaignsForbidden = false;
         _summaryReads = 0;
         _summaryReceived = 30;
@@ -92,7 +94,6 @@ public sealed class ManagementDashboardPageTests : IDisposable
     [InlineData(Roles.ReportingUser)]
     [InlineData(Roles.GeneralManager)]
     [InlineData(Roles.ChairmanCeo)]
-    [InlineData(Roles.SystemAdministrator)]
     public async Task EveryOtherRole_DoesNotSeeTheItem_AndIsRefusedOnEveryPage_EvenWithAReportsGrant(string role)
     {
         _granted = [P.ReportsView, P.DashboardView];   // a per-user grant must never open the Management Dashboard
@@ -113,7 +114,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
     [Fact]
     public async Task TheDashboard_ShowsOneKpiRow_ACompanyComparison_AndTheDepartmentTable()
     {
-        var response = await GetAsync("/ManagementDashboard", Roles.CsManager);
+        var response = await GetAsync("/ManagementDashboard?dateFrom=2026-09-01&dateTo=2026-09-10", Roles.CsManager);
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -359,7 +360,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
     [Fact]
     public async Task TheBreakdowns_LinkEveryCount_AndCarryThePageFilters()
     {
-        var html = await HtmlAsync("/ManagementDashboard?company=Tasleeh&departmentId=5&emirate=Dubai");
+        var html = await HtmlAsync("/ManagementDashboard?company=Tasleeh&departmentId=5&emirate=Dubai&dateFrom=2026-09-01&dateTo=2026-09-10");
 
         Assert.Contains("metric=Total&dateFrom=2026-09-01&dateTo=2026-09-10&departmentId=5&source=1", html, StringComparison.Ordinal);
         Assert.Contains("closedBy=Unknown", html, StringComparison.Ordinal);
@@ -392,6 +393,52 @@ public sealed class ManagementDashboardPageTests : IDisposable
         Assert.DoesNotContain(" style=\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("WhatsApp:", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Open the full Campaign Tracking report", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SystemAdministrator_OpensTheDashboardByAddress_WithoutANavigationItem()
+    {
+        Assert.DoesNotContain(Link, Nav(await (await GetAsync("/Tickets", Roles.SystemAdministrator)).Content.ReadAsStringAsync()), StringComparison.Ordinal);
+        foreach (var path in new[] { "/ManagementDashboard", "/ManagementDashboard?handler=Export" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await GetAsync(path, Roles.SystemAdministrator)).StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(Roles.GeneralManager, HttpStatusCode.OK)]
+    [InlineData(Roles.ChairmanCeo, HttpStatusCode.OK)]
+    [InlineData(Roles.CsAgent, HttpStatusCode.Forbidden)]
+    public async Task AnExplicitGrant_OpensThePage_ForGeneralManagerAndChairmanOnly_WithoutANavigationItem(string role, HttpStatusCode expected)
+    {
+        _granted = ["ManagementDashboard.View"];
+
+        Assert.Equal(expected, (await GetAsync("/ManagementDashboard", role)).StatusCode);
+        Assert.DoesNotContain(Link, Nav(await (await GetAsync("/Tickets", role)).Content.ReadAsStringAsync()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WithoutChosenDates_CampaignsAskForTheCampaignTrackingDefault_AndTheLinksCarryNoDates()
+    {
+        var html = await HtmlAsync("/ManagementDashboard");
+
+        Assert.Contains("data-campaigns-src=\"/ManagementDashboard?handler=Campaigns&snapshot=", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("value=\"2026-09-01\"", html, StringComparison.Ordinal);
+        await HtmlAsync("/ManagementDashboard?handler=Campaigns");
+        await GetAsync("/ManagementDashboard?handler=Export", Roles.CsManager);
+        Assert.Equal(2, CampaignQueries.Count);
+        Assert.All(CampaignQueries, q => Assert.DoesNotContain("from=", q, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task ChosenDates_AndTheChosenCompany_ReachCampaignTracking_AndItsTotalsAreShown()
+    {
+        await HtmlAsync("/ManagementDashboard?handler=Campaigns&dateFrom=2026-09-01&dateTo=2026-09-10&company=TigerProperties");
+
+        var query = Assert.Single(CampaignQueries);
+        Assert.Contains("from=2026-09-01", query, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("to=2026-09-10", query, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("companyId=1", query, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -486,6 +533,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
 
             if (path == "api/campaign-tracking")
             {
+                CampaignQueries.Add(request.RequestUri!.Query);
                 return Task.FromResult(_campaignsForbidden ? new HttpResponseMessage(HttpStatusCode.Forbidden) : Ok(Campaigns()));
             }
 

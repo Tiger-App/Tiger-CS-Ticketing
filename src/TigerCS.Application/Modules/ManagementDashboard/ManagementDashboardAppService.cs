@@ -6,6 +6,8 @@ using TigerCS.Application.Modules.Ticketing.Services;
 using TigerCS.Domain.Common;
 using TigerCS.Domain.Modules.Ticketing;
 
+using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
+
 namespace TigerCS.Application.Modules.ManagementDashboard;
 
 public enum ManagementDashboardOutcome
@@ -27,7 +29,7 @@ public sealed record ManagementDashboardResult<T>(ManagementDashboardOutcome Out
 }
 
 /// <summary>
-/// The Management Dashboard (CS Manager / General Manager / Chairman-CEO / System Administrator): one company-level summary over the persisted
+/// The Management Dashboard (access: <see cref="ManagementDashboardAccess"/>): one company-level summary over the persisted
 /// <c>Tickets.Company</c>, its ticket drill-downs and its company detail - which is the existing operational dashboard read narrowed to one company.
 /// Every entry point re-checks the caller's role here, so the API policy, this service and the Web gate can never disagree.
 /// </summary>
@@ -45,12 +47,13 @@ public sealed class ManagementDashboardAppService(
     DashboardAppService dashboardAppService,
     TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService teamPerformance,
     TimeProvider timeProvider,
-    CustomerNotificationModePolicy? notificationMode = null)
+    CustomerNotificationModePolicy? notificationMode = null,
+    ManagementDashboardGrant? grant = null)
 {
     public const int MaxPageSize = 200;
 
-    private static Task<bool> AuthorizeAsync(IReadOnlyCollection<string> callerRoles) =>
-        Task.FromResult(ManagementDashboardAccess.IsAllowed(callerRoles)); // no System Administrator override
+    private Task<bool> AuthorizeAsync(IReadOnlyCollection<string> callerRoles) =>
+        Task.FromResult(ManagementDashboardAccess.IsAllowed(callerRoles, grant?.Granted == true ? PermissionEffect.Grant : null));
 
     public async Task<ManagementDashboardResult<ManagementDashboardDto>> GetAsync(
         IReadOnlyCollection<string> callerRoles, ManagementDashboardRequestDto request, CancellationToken cancellationToken = default)

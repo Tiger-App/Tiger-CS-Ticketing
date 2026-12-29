@@ -75,6 +75,7 @@ builder.Services.AddTransient<BearerTokenHandler>();
 builder.Services.AddScoped<TicketNameResolver>();
 builder.Services.AddScoped<ViewerAccessService>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, ViewerPermissionHandler>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, ManagementDashboardPageHandler>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, CollectionsAccessHandler>();
 
 // AuthApiClient signs in/out and changes the caller's own password. Login

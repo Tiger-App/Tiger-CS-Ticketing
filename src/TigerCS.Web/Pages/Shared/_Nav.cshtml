@@ -17,8 +17,8 @@
     {
         if (access.CanReach(permission, roleRuleSatisfied)) { items.Add((key, label, href)); }
     }
-    // Management Dashboard: Management and CS Manager only, and first in the bar. Hidden from everyone else; the Api enforces it regardless.
-    if (ManagementDashboardPolicy.AppliesTo(currentUser)) { items.Add(("management", "Management Dashboard", "/ManagementDashboard")); }
+    // Management Dashboard: shown to Management and CS Manager only, and first in the bar; the Api enforces access regardless.
+    if (ManagementDashboardPolicy.ShowsInNavigation(currentUser, access)) { items.Add(("management", "Management Dashboard", "/ManagementDashboard")); }
     Add("dashboard", "Dashboard", "/Dashboard", Permissions.DashboardView);
     Add("customers", "Customers", "/Customers", Permissions.CustomersView);
     // Customer Units has its own permission (role baseline or an explicit grant from Administration -> Manage Permissions, never when denied).

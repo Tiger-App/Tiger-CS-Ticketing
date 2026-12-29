@@ -13,7 +13,7 @@
 <div class="panel__header">
     <div class="panel__lead">
         <span class="panel__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M21 3 3 10l7 3 3 7 8-17Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 13l11-10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <h2 class="panel__title" title="Every campaign sent in the selected period, with its figures for that period">Campaigns</h2>
+        <h2 class="panel__title" title="Every campaign sent in the period, with its figures for that period. Without chosen dates: this month to today (UAE)">Campaigns@(report is null ? "" : $" · {report.From.ToString("d MMM", CultureInfo.InvariantCulture)} – {report.To.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}")</h2>
     </div>
     <a class="link-muted" href="@Model.ReportHref">View Report</a>
 </div>
@@ -31,11 +31,6 @@ else
     @if (failed.Count > 0)
     {
         <p class="text-secondary" data-campaigns="sources">Incomplete: @string.Join("; ", failed.Select(s => $"{s.Source}: {s.Detail ?? s.Status}"))</p>
-    }
-    var unreadCount = report.Rows.Count(r => r.Breakdown is null);
-    @if (!unread && unreadCount > 0)
-    {
-        <p class="text-secondary" data-campaigns="unread">@unreadCount campaign(s) could not be read and are not listed.</p>
     }
     @if (Model.Note is not null)
     {
@@ -61,7 +56,7 @@ else
                         <tr data-campaign="@x.CampaignId" data-channel="@x.Channel">
                             <td class="mgmt-runs__name">
                                 <strong>@x.CampaignName</strong>
-                                <span title="Last sent; latest conversation @UaeCalendar.ToUae(x.LastUtc).ToString("HH:mm", CultureInfo.InvariantCulture) UAE">@x.Company · @x.Channel · @x.LastSendingDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</span>
+                                <span title="@(x.LastUtc is { } at ? $"Last sent; latest conversation {UaeCalendar.ToUae(at).ToString("HH:mm", CultureInfo.InvariantCulture)} UAE" : "Genesys reported activity but returned no conversation")">@x.Company · @x.Channel · @(x.LastSendingDate?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) ?? "date not known")</span>
                                 @if (o.Total.Value is > 0)
                                 {
                                     @await Html.PartialAsync("_ManagementBar", new ManagementBarView("mgmt-runs__bar",
@@ -82,6 +77,19 @@ else
                         </tr>
                     }
                 </tbody>
+                <tfoot>
+                    @foreach (var total in Model.Totals.Where(t => Model.Campaigns.Any(x => x.Channel == t.Channel)))
+                    {
+                        var o = total.Outcome;
+                        <tr data-campaign-total="@total.Channel">
+                            <td class="mgmt-runs__name"><strong>Total @total.Channel</strong></td>
+                            <td>@Text(o.Total)</td>
+                            <td class="mgmt-runs__ok">@Text(o.Success)<small>@(o.SuccessRate is { } rate ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" : "—")</small></td>
+                            <td class="mgmt-runs__no">@Text(o.Failed)<small>@Share(o.Failed.Value, o.Total)</small></td>
+                            <td class="mgmt-runs__open">@(o.Total.Value is null ? "—" : o.Unclassified.ToString("N0", CultureInfo.InvariantCulture))</td>
+                        </tr>
+                    }
+                </tfoot>
             </table>
         </div>
     }

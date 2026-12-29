@@ -429,7 +429,8 @@ public static class IntegrationsServiceCollectionExtensions
             new CustomerDeliveryGuardEmailSender(
                 CreateProvider(sp),
                 sp.GetRequiredService<CustomerNotificationModePolicy>(),
-                sp.GetRequiredService<ILogger<CustomerDeliveryGuardEmailSender>>()));
+                sp.GetRequiredService<ILogger<CustomerDeliveryGuardEmailSender>>(),
+                sp.GetService<TigerCS.Application.Modules.Notifications.Abstractions.IReadOnlyRecipientDirectory>()));
 
         services.AddSingleton<ICustomerEmailSender, CustomerEmailSender>();
     }

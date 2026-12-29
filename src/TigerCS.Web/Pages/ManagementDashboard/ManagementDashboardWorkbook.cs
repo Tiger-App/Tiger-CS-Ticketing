@@ -1,3 +1,4 @@
+using TigerCS.Application.Modules.CampaignTracking;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -132,11 +133,26 @@ public static class ManagementDashboardWorkbook
         if (campaigns is null) yield break;
 
         var report = campaigns.Report;
-        IEnumerable<object?[]> rows = campaigns.Campaigns.Select(x => new object?[]
+        // The same cells as Campaign Tracking's export: a number stays a number, an unknown figure is its label.
+        static object? Figure(MetricCellDto cell) => cell.Value is { } value ? value : MetricStates.Label(cell.State);
+        static object?[] Figures(OutcomeSummaryDto o) =>
+        [
+            Figure(o.Total), Figure(o.Success), Figure(o.Failed),
+            o.Total.Value is null ? MetricStates.Label(o.Total.State) : o.Unknown,
+            o.Total.Value is null ? MetricStates.Label(o.Total.State) : o.Pending,
+            (double?)o.SuccessRate
+        ];
+
+        IEnumerable<object?[]> rows = campaigns.Campaigns.Select(x => (object?[])
+        [
+            x.Company, x.CampaignName, x.Channel, x.LastSendingDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), .. Figures(x.Outcome)
+        ]).ToList();
+        rows = rows.Concat(campaigns.Totals.Select(t => (object?[])[$"Total {t.Channel}", $"{t.Campaigns} campaign(s)", t.Channel, null, .. Figures(t.Outcome)]));
+        if (report is not null)
         {
-            x.Company, x.CampaignName, x.Channel, x.LastSendingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            x.Outcome.Total.Value, x.Outcome.Success.Value, x.Outcome.Failed.Value, (double?)x.Outcome.SuccessRate
-        });
+            rows = rows.Append([$"Period (UAE): {report.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} to {report.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"]);
+        }
+
         // Why the sheet is empty or incomplete is said in the sheet, never left to read as "nothing was sent".
         var note = report is null
             ? campaigns.Outcome == Services.Api.ApiOutcome.Forbidden
@@ -145,7 +161,7 @@ public static class ManagementDashboardWorkbook
             : string.Join("; ", report.Sources.Where(x => x.Status != "Ok").Select(x => $"Incomplete - {x.Source}: {x.Detail ?? x.Status}"));
         if (note.Length > 0) rows = rows.Append([note]);
         yield return ("Campaigns", Table(
-            ["Company", "Campaign", "Channel", "Last sending date (UAE)", "Attempts", "Success", "Failed", "Success Rate %"], rows));
+            ["Company", "Campaign", "Channel", "Last sending date (UAE)", "Attempts", "Success", "Failed", "Unknown", "Pending", "Success Rate %"], rows));
     }
 
     /// <summary>A header row and data rows. Strings are text, whole numbers and decimals are numbers, null is an empty cell.</summary>

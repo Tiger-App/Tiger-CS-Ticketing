@@ -1,3 +1,4 @@
+using TigerCS.Domain.Modules.IdentityAndAccess;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using TigerCS.Application.Authorization;
@@ -112,6 +113,9 @@ public sealed class EmployeeReviewRepository(TigerCsDbContext dbContext, IServic
         var serviceIds = serviceIdentities.ServiceIdentityIds.ToList();
         var ids = await dbContext.Employees.AsNoTracking()
             .Where(e => e.DeactivatedAtUtc == null && !serviceIds.Contains(e.EmployeeId))
+            // A Management account is not reviewed: it serves no customer.
+            .Where(e => !dbContext.UserRoles.Any(u => u.UserId == e.EmployeeId
+                && dbContext.Roles.Any(r => r.Id == u.RoleId && r.Name == Roles.Management)))
             .Select(e => e.EmployeeId)
             .ToListAsync(cancellationToken);
 

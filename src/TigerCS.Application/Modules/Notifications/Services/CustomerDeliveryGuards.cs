@@ -20,20 +20,27 @@ namespace TigerCS.Application.Modules.Notifications.Services;
 public sealed class CustomerDeliveryGuardEmailSender(
     IEmailSender inner,
     CustomerNotificationModePolicy mode,
-    ILogger<CustomerDeliveryGuardEmailSender> logger) : IEmailSender
+    ILogger<CustomerDeliveryGuardEmailSender> logger,
+    IReadOnlyRecipientDirectory? readOnlyRecipients = null) : IEmailSender
 {
     /// <summary>The provider behind the guard.</summary>
     public IEmailSender Inner => inner;
 
     public bool SendsRealMail => inner.SendsRealMail;
 
-    public Task<EmailSendResult> SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+    public async Task<EmailSendResult> SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
 
+        if (readOnlyRecipients is not null && await readOnlyRecipients.IsReadOnlyEmailAsync(message.ToAddress, cancellationToken))
+        {
+            logger.LogWarning("Email to a read-only Management account was not sent. CorrelationId {CorrelationId}.", message.CorrelationId);
+            return EmailSendResult.Suppressed(CustomerEmailSkipReasons.ReadOnlyRecipient);
+        }
+
         if (message.Audience == EmailAudience.Internal || mode.IsProduction)
         {
-            return inner.SendAsync(message, cancellationToken);
+            return await inner.SendAsync(message, cancellationToken);
         }
 
         var decision = mode.DecideEmail();
@@ -42,13 +49,13 @@ public sealed class CustomerDeliveryGuardEmailSender(
             logger.LogWarning(
                 "Customer email skipped in test mode ({Reason}): {Warning} CorrelationId {CorrelationId}.",
                 decision.SuppressReason, mode.ConfigurationWarning, message.CorrelationId);
-            return Task.FromResult(EmailSendResult.Suppressed(decision.SuppressReason!));
+            return EmailSendResult.Suppressed(decision.SuppressReason!);
         }
 
         var subject = message.Subject.StartsWith(CustomerNotificationModePolicy.TestSubjectPrefix, StringComparison.Ordinal)
             ? message.Subject
             : CustomerNotificationModePolicy.TestSubjectPrefix + message.Subject;
-        return inner.SendAsync(message with { ToAddress = decision.Recipient!, Subject = subject }, cancellationToken);
+        return await inner.SendAsync(message with { ToAddress = decision.Recipient!, Subject = subject }, cancellationToken);
     }
 }
 
@@ -60,29 +67,36 @@ public sealed class CustomerDeliveryGuardEmailSender(
 public sealed class CustomerDeliveryGuardSmsSender(
     ISmsSender inner,
     CustomerNotificationModePolicy mode,
-    ILogger<CustomerDeliveryGuardSmsSender> logger) : ISmsSender
+    ILogger<CustomerDeliveryGuardSmsSender> logger,
+    IReadOnlyRecipientDirectory? readOnlyRecipients = null) : ISmsSender
 {
     /// <summary>The provider behind the guard.</summary>
     public ISmsSender Inner => inner;
 
     public bool IsConfigured => inner.IsConfigured;
 
-    public Task<SmsSendResult> SendAsync(SmsMessage message, CancellationToken cancellationToken = default)
+    public async Task<SmsSendResult> SendAsync(SmsMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
 
+        if (readOnlyRecipients is not null && await readOnlyRecipients.IsReadOnlyPhoneAsync(message.Destination, cancellationToken))
+        {
+            logger.LogWarning("SMS to a read-only Management account was not sent.");
+            return new SmsSendResult(SmsSendOutcome.Suppressed);
+        }
+
         if (mode.IsProduction)
         {
-            return inner.SendAsync(message, cancellationToken);
+            return await inner.SendAsync(message, cancellationToken);
         }
 
         var decision = mode.DecideSms();
         if (!decision.Deliver)
         {
             logger.LogWarning("Customer SMS skipped in test mode ({Reason}): {Warning}", decision.SuppressReason, mode.ConfigurationWarning);
-            return Task.FromResult(new SmsSendResult(SmsSendOutcome.Suppressed));
+            return new SmsSendResult(SmsSendOutcome.Suppressed);
         }
 
-        return inner.SendAsync(message with { Destination = decision.Recipient! }, cancellationToken);
+        return await inner.SendAsync(message with { Destination = decision.Recipient! }, cancellationToken);
     }
 }

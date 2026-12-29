@@ -1,18 +1,36 @@
+using TigerCS.Domain.Modules.IdentityAndAccess;
+using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
 using TigerCS.Domain.Modules.Ticketing;
 
 namespace TigerCS.Application.Modules.ManagementDashboard;
 
-/// <summary>The roles that may use the Management Dashboard. No other role passes, System Administrator included.</summary>
+/// <summary>
+/// Who may use the Management Dashboard. Management, CS Manager and System Administrator (maintenance and verification; no navigation item) by role;
+/// General Manager and Chairman/CEO only with an explicit grant of <c>ManagementDashboard.View</c>; nobody else, grant or not.
+/// </summary>
 public static class ManagementDashboardAccess
 {
-    public static readonly IReadOnlyList<string> AllowedRoles =
-    [
-        TigerCS.Domain.Modules.IdentityAndAccess.Roles.Management,
-        TigerCS.Domain.Modules.IdentityAndAccess.Roles.CsManager
-    ];
+    /// <summary>The roles that see the navigation item.</summary>
+    public static readonly IReadOnlyList<string> NavigationRoles = [Roles.Management, Roles.CsManager];
 
-    public static bool IsAllowed(IEnumerable<string>? roles) =>
-        roles is not null && roles.Any(r => AllowedRoles.Contains(r, StringComparer.Ordinal));
+    /// <summary>The roles that need an explicit grant.</summary>
+    public static readonly IReadOnlyList<string> GrantableRoles = [Roles.GeneralManager, Roles.ChairmanCeo];
+
+    /// <param name="roles">The caller's roles.</param>
+    /// <param name="permissionEffect">The caller's own override of <c>ManagementDashboard.View</c>, or null.</param>
+    public static bool IsAllowed(IEnumerable<string>? roles, PermissionEffect? permissionEffect = null)
+    {
+        var held = roles?.ToHashSet(StringComparer.Ordinal) ?? [];
+        if (held.Contains(Roles.SystemAdministrator)) { return true; }
+        if (permissionEffect == PermissionEffect.Deny) { return false; }
+        return NavigationRoles.Any(held.Contains) || (permissionEffect == PermissionEffect.Grant && GrantableRoles.Any(held.Contains));
+    }
+}
+
+/// <summary>Request-scoped: set by the API's authorization handler when the caller was let in by an explicit grant, so the application service agrees.</summary>
+public sealed class ManagementDashboardGrant
+{
+    public bool Granted { get; set; }
 }
 
 /// <summary>The keys used on the wire and in URLs besides the configured companies' own (<see cref="ManagementStructure.KeyOf"/>).</summary>
