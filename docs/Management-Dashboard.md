@@ -6,12 +6,11 @@ A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Colle
 
 | Who | Access | Navigation item |
 |---|---|---|
-| Management, CS Manager | by role | yes, first |
-| System Administrator | by role, for maintenance and verification | no (open `/ManagementDashboard`) |
+| Management, CS Manager, System Administrator | by role | yes, first |
 | General Manager, Chairman/CEO | only with an explicit grant of `ManagementDashboard.View` (Administration → Users → Manage Permissions) | no |
 | Everyone else | refused, with or without a grant | no |
 
-An explicit denial of `ManagementDashboard.View` refuses anyone except a System Administrator. No other grant (for example `Reports.View`) opens the dashboard.
+Only Management users land on the dashboard after sign-in; CS Manager and System Administrator keep their usual landing page. An explicit denial of `ManagementDashboard.View` refuses anyone except a System Administrator. No other grant (for example `Reports.View`) opens the dashboard.
 Enforced on the API (`ManagementDashboard` policy on `api/management-dashboard/*`), again inside `ManagementDashboardAppService`, and on the Web (`/ManagementDashboard` folder policy). The Excel export and the ticket drill-downs read through the same authorized API calls.
 
 ### The Management role and the `amer` account

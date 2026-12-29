@@ -5,13 +5,13 @@ using TigerCS.Domain.Modules.Ticketing;
 namespace TigerCS.Application.Modules.ManagementDashboard;
 
 /// <summary>
-/// Who may use the Management Dashboard. Management, CS Manager and System Administrator (maintenance and verification; no navigation item) by role;
+/// Who may use the Management Dashboard. Management, CS Manager and System Administrator by role, each with the navigation item;
 /// General Manager and Chairman/CEO only with an explicit grant of <c>ManagementDashboard.View</c>; nobody else, grant or not.
 /// </summary>
 public static class ManagementDashboardAccess
 {
     /// <summary>The roles that see the navigation item.</summary>
-    public static readonly IReadOnlyList<string> NavigationRoles = [Roles.Management, Roles.CsManager];
+    public static readonly IReadOnlyList<string> NavigationRoles = [Roles.Management, Roles.CsManager, Roles.SystemAdministrator];
 
     /// <summary>The roles that need an explicit grant.</summary>
     public static readonly IReadOnlyList<string> GrantableRoles = [Roles.GeneralManager, Roles.ChairmanCeo];

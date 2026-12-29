@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using TigerCS.Application.Modules.ManagementDashboard;
+using TigerCS.Domain.Modules.IdentityAndAccess;
 using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
 
 namespace TigerCS.Web.Services.Auth;
@@ -12,9 +13,10 @@ public static class ManagementDashboardPolicy
 {
     public const string Name = "ManagementDashboard";
 
-    /// <summary>The navigation item: Management and CS Manager only, unless denied. Others who may open the page reach it by its address.</summary>
+    /// <summary>The navigation item: Management, CS Manager and System Administrator (whom a denial does not restrict). A granted role reaches the page by its address.</summary>
     public static bool ShowsInNavigation(CurrentUser? user, ViewerPermissions access) =>
-        user is not null && user.Roles.Any(ManagementDashboardAccess.NavigationRoles.Contains) && !access.IsDenied(Permissions.ManagementDashboardView);
+        user is not null && user.Roles.Any(ManagementDashboardAccess.NavigationRoles.Contains)
+        && (user.Roles.Contains(Roles.SystemAdministrator) || !access.IsDenied(Permissions.ManagementDashboardView));
 
     public static void Configure(AuthorizationPolicyBuilder policy) =>
         policy.RequireAuthenticatedUser().AddRequirements(new ManagementDashboardPageRequirement());
