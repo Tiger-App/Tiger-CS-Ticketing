@@ -96,9 +96,10 @@ public class ManagementDashboardWebTests
 
     [Theory]
     [InlineData("CS Manager", true)]
-    [InlineData("General Manager", true)]
-    [InlineData("Chairman/CEO", true)]
-    [InlineData("System Administrator", true)]
+    [InlineData("General Manager", false)]
+    [InlineData("Chairman/CEO", false)]
+    [InlineData("System Administrator", false)]
+    [InlineData("Management", true)]
     [InlineData("CS Agent", false)]
     [InlineData("CS Supervisor", false)]
     [InlineData("Department Head", false)]
@@ -112,5 +113,5 @@ public class ManagementDashboardWebTests
 
     [Fact]
     public void TheRoleListUsesTheExistingRoleNames() =>
-        Assert.Equal([Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator], ManagementDashboardAccess.AllowedRoles);
+        Assert.Equal([Roles.Management, Roles.CsManager], ManagementDashboardAccess.AllowedRoles);
 }

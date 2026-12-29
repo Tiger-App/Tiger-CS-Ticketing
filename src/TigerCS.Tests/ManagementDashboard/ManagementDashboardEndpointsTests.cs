@@ -56,8 +56,7 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
 
     [Theory]
     [InlineData(Roles.CsManager)]
-    [InlineData(Roles.GeneralManager)]
-    [InlineData(Roles.ChairmanCeo)]
+    [InlineData(Roles.Management)]
     public async Task TheManagementRoles_ReadEveryEndpoint(string role)
     {
         var client = await ClientForAsync(role);
@@ -79,6 +78,9 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
     [InlineData(Roles.DepartmentHead)]
     [InlineData(Roles.DepartmentEmployee)]
     [InlineData(Roles.ReportingUser)]
+    [InlineData(Roles.GeneralManager)]
+    [InlineData(Roles.ChairmanCeo)]
+    [InlineData(Roles.SystemAdministrator)]
     public async Task EveryOtherRole_IsRefused_OnTheSummary_TheDrilldowns_AndTheCompanyDetail(string role)
     {
         var client = await ClientForAsync(role);
@@ -108,15 +110,15 @@ public class ManagementDashboardEndpointsTests(TigerCsApiFactory factory) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await manager.GetAsync("/api/management-dashboard/companies/All")).StatusCode);
     }
 
-    /// <summary>Referenced by ProtectedEndpointInventoryTests: the System Administrator is authorized on every Management Dashboard endpoint (and Set Leasing Location) through the override.</summary>
+    /// <summary>Referenced by ProtectedEndpointInventoryTests: the System Administrator override does not open the Management Dashboard, and still authorizes Set Leasing Location.</summary>
     [Fact]
-    public async Task SystemAdministrator_IsAuthorizedOnEveryEndpoint_ThroughTheOverride()
+    public async Task SystemAdministrator_IsRefusedTheDashboard_AndStillMaySetALeasingLocation()
     {
         var admin = await ClientForAsync(Roles.SystemAdministrator);
 
         foreach (var endpoint in Endpoints)
         {
-            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(endpoint)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(endpoint)).StatusCode);
         }
 
         // Set Leasing Location: authorized (it reaches the ticket lookup), and a ticket that does not exist is a 404 - never a 403.

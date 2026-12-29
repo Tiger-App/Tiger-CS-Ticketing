@@ -36,6 +36,11 @@ public sealed class DepartmentAssignmentService(
             throw new InactiveEmployeeAssignmentException(employeeId);
         }
 
+        if (await assignmentRepository.HoldsRoleAsync(employeeId, Roles.Management, cancellationToken))
+        {
+            throw new ReadOnlyEmployeeAssignmentException(employeeId);
+        }
+
         var department = await departmentRepository.GetByIdAsync(departmentId, cancellationToken)
             ?? throw new KeyNotFoundException($"Department {departmentId} was not found.");
         if (!department.IsActive)

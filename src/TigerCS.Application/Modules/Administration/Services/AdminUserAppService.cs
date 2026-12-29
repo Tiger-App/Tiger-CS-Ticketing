@@ -96,6 +96,19 @@ public sealed class AdminUserAppService(
             errors.Add($"Unknown role(s): {string.Join(", ", unknownRoles)}.");
         }
 
+        if (request.Roles?.Contains(Roles.Management) == true)
+        {
+            if (request.Roles.Distinct(StringComparer.Ordinal).Count() > 1)
+            {
+                errors.Add(ManagementRoleIsExclusive);
+            }
+
+            if (request.PrimaryDepartmentId is not null)
+            {
+                errors.Add(ManagementRoleHasNoDepartment);
+            }
+        }
+
         Department? primaryDepartment = null;
         if (request.PrimaryDepartmentId is { } departmentId)
         {
@@ -152,6 +165,9 @@ public sealed class AdminUserAppService(
 
         return AdminResult<AdminUserDto>.Success((await GetAsync(employee.EmployeeId, cancellationToken))!);
     }
+
+    private const string ManagementRoleIsExclusive = "The Management role is read-only and cannot be combined with another role.";
+    private const string ManagementRoleHasNoDepartment = "A Management account cannot belong to a department. Remove its departments first.";
 
     public async Task<AdminResult<AdminUserDto>> UpdateProfileAsync(
         Guid actorEmployeeId, Guid employeeId, UpdateUserProfileRequestDto request, CancellationToken cancellationToken = default)
@@ -266,6 +282,19 @@ public sealed class AdminUserAppService(
         if (unknownRoles.Count > 0)
         {
             return AdminResult<AdminUserDto>.Invalid($"Unknown role(s): {string.Join(", ", unknownRoles)}. Only the fixed TigerCS roles can be assigned.");
+        }
+
+        if (roles.Contains(Roles.Management))
+        {
+            if (roles.Count > 1)
+            {
+                return AdminResult<AdminUserDto>.Invalid(ManagementRoleIsExclusive);
+            }
+
+            if ((await assignmentRepository.GetByEmployeeIdAsync(employeeId, cancellationToken)).Count > 0)
+            {
+                return AdminResult<AdminUserDto>.Invalid(ManagementRoleHasNoDepartment);
+            }
         }
 
         var currentRoles = await roleReader.GetRolesAsync(employeeId, cancellationToken);

@@ -12,6 +12,8 @@ Roles are assigned only by a System Administrator (`AdminUserAppService.SetRoles
 
 **There is no "Call Center Agent" role and no "AI Agent" role** (see section 6). The `Roles.Descriptions` text (`Roles.cs:37-48`) is partly stale (see section 9).
 
+**Added after that snapshot: `Management`** (the tenth role). Read-only executive monitoring: exclusive (no other role, no department), never assignable, every non-GET API request refused except own password change and logout. It and CS Manager are the only roles that open the Management Dashboard. See [Management-Dashboard](../Management-Dashboard.md).
+
 ## 2. Enforcement layers
 
 1. **API policy catalog** - `TigerCS.Infrastructure/InfrastructureServiceCollectionExtensions.cs:395-455`. Every policy starts from `Base()` = authenticated user + `ActiveEmployeeRequirement` (employee active AND JWT security-stamp equals current stamp, `Authorization/ActiveEmployeeRequirement.cs:308-336`). Fallback policy = `Base()` (no anonymous endpoint except login, screen-pop redeem, health).

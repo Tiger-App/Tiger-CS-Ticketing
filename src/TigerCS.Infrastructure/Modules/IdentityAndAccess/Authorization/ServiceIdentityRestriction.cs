@@ -25,7 +25,11 @@ public sealed class AllowServiceIdentityAttribute : Attribute;
 /// section 4.1), and every user may use the account endpoints.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
-public sealed class AllowReadOnlyCallerWriteAttribute : Attribute;
+public sealed class AllowReadOnlyCallerWriteAttribute : Attribute
+{
+    /// <summary>True for the caller's own account endpoints (sign out, change password) - the only writes the Management role may make.</summary>
+    public bool OwnAccount { get; init; }
+}
 
 /// <summary>Reads the configured service identities: <see cref="ServiceIdentityOptions"/> plus the Collections integration accounts.</summary>
 public sealed class ServiceIdentityRegistry(
@@ -106,7 +110,9 @@ public sealed class ServiceIdentityRestrictionHandler(IServiceIdentityRegistry r
 /// not use any mutating HTTP method, except on endpoints marked
 /// <see cref="AllowReadOnlyCallerWriteAttribute"/>. This is the single
 /// server-side backstop; role sets and application services also refuse the
-/// individual actions.
+/// individual actions. The <see cref="Roles.Management"/> role is stricter: only
+/// its own account endpoints, and the refusal <i>fails</i> the evaluation so no
+/// grant or override can lift it.
 /// </summary>
 public sealed class ReadOnlyCallerWriteGuardRequirement : IAuthorizationRequirement;
 
@@ -125,8 +131,12 @@ public sealed class ReadOnlyCallerWriteGuardHandler : AuthorizationHandler<ReadO
         }
 
         var roles = context.User.FindAll(ClaimTypes.Role).Select(c => c.Value).ToList();
-        if (!Roles.IsReadOnlyCaller(roles)
-            || http.GetEndpoint()?.Metadata.GetMetadata<AllowReadOnlyCallerWriteAttribute>() is not null)
+        var exception = http.GetEndpoint()?.Metadata.GetMetadata<AllowReadOnlyCallerWriteAttribute>();
+        if (roles.Contains(Roles.Management, StringComparer.Ordinal) && exception is not { OwnAccount: true })
+        {
+            context.Fail(new AuthorizationFailureReason(this, "The Management role is read-only."));
+        }
+        else if (!Roles.IsReadOnlyCaller(roles) || exception is not null)
         {
             context.Succeed(requirement);
         }

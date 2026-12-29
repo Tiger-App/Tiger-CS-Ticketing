@@ -243,7 +243,7 @@ public sealed class ManagementDashboardInsightsTests : IDisposable
         Assert.Equal(ManagementDashboardOutcome.Forbidden, result.Outcome);
     }
 
-    // ---- latest campaign execution ----
+    // ---- the campaigns of the period ----
 
     private static CampaignRowDto Campaign(int id, int companyId, string company, string channel, params CampaignExecutionDto[] executions) =>
         new(id, $"g{id}", companyId, company, null, null, $"Campaign {id}", channel, "on", false,
@@ -257,7 +257,7 @@ public sealed class ManagementDashboardInsightsTests : IDisposable
     }
 
     [Fact]
-    public void LatestExecution_IsOnePerCompanyAndChannel_ByTheLatestRecordedConversation()
+    public void PeriodCampaigns_ListEveryCampaignSentInThePeriod_WithItsLatestSendingDay()
     {
         var report = new CampaignTrackingReportDto(default, default, default, default, Guid.NewGuid(), default, true, [],
             new(null!, null!, null!, 0),
@@ -268,11 +268,9 @@ public sealed class ManagementDashboardInsightsTests : IDisposable
                 Campaign(4, 2, "Tasleeh", "Email"),                               // never sent: not listed
             ], [], new([], true, [], [], []), false);
 
-        var latest = LatestCampaignExecutions.From(report);
+        var listed = PeriodCampaigns.From(report);
 
-        Assert.Equal([("Voice", 2, new DateOnly(2026, 11, 12)), ("WhatsApp", 3, new DateOnly(2026, 11, 5))],
-            latest.Select(x => (x.Channel, x.CampaignId, x.SendingDate)));
-        Assert.Equal(75.0m, latest[0].Outcome.SuccessRate);
-        Assert.Equal(MetricStates.NotDetermined, latest[1].Outcome.Success.State);   // unknown is never shown as zero
+        Assert.Equal([("Voice", 2, new DateOnly(2026, 11, 12)), ("Voice", 1, new DateOnly(2026, 11, 9)), ("WhatsApp", 3, new DateOnly(2026, 11, 5))],
+            listed.Select(x => (x.Channel, x.CampaignId, x.LastSendingDate)));
     }
 }

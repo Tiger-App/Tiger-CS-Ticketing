@@ -26,7 +26,8 @@ namespace TigerCS.Infrastructure.Modules.IdentityAndAccess.Authorization;
 /// </para>
 ///
 /// <para>
-/// <b>Two categories are never overridden</b>, so "authorized for
+/// <b>The Management Dashboard is not overridden</b> (<see cref="ManagementDashboardRequirement"/>): it is for the Management and CS Manager
+/// roles only. <b>Two further categories are never overridden</b>, so "authorized for
 /// everything" cannot decay into "authenticated as nobody":
 /// </para>
 /// <list type="bullet">
@@ -69,7 +70,7 @@ public sealed class SystemAdministratorOverrideHandler : IAuthorizationHandler
         // that PendingRequirements enumerates lazily.
         foreach (var requirement in context.PendingRequirements.ToList())
         {
-            if (requirement is IIdentityGateRequirement or DenyAnonymousAuthorizationRequirement)
+            if (requirement is IIdentityGateRequirement or DenyAnonymousAuthorizationRequirement or ManagementDashboardRequirement)
             {
                 continue;
             }

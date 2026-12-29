@@ -141,16 +141,19 @@
                                                 <a class="icon-btn documents-icon" href="@panel.FileHref(group, document, true)" data-tip="Download" aria-label="Download @document.Name" data-document-download>
                                                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="@downloadIcon" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
                                                 </a>
-                                                <form method="post" asp-page="/CustomerProfile" asp-page-handler="SendDocument" asp-route-customerKey="@panel.CustomerKey" data-document-send-form>
-                                                    <input type="hidden" name="unit" value="@data.SelectedLeadId" />
-                                                    <input type="hidden" name="type" value="@group.DocumentType" />
-                                                    <input type="hidden" name="record" value="@document.RecordId" />
-                                                    <input type="hidden" name="documentName" value="@document.Name" />
-                                                    <input type="hidden" name="idempotencyKey" value="@Guid.NewGuid().ToString("N")" />
-                                                    <button type="submit" class="icon-btn documents-icon documents-icon--send" disabled="@(!send.Available)" title="@(send.Available ? "Send to Customer" : send.UnavailableReason)" data-tip="@(send.Available ? "Send to Customer" : "Sending unavailable")" aria-label="Send @document.Name to customer" data-document-send>
-                                                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="@sendIcon" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                                                    </button>
-                                                </form>
+                                                @if (!User.IsInRole(TigerCS.Domain.Modules.IdentityAndAccess.Roles.Management))
+                                                {
+                                                    <form method="post" asp-page="/CustomerProfile" asp-page-handler="SendDocument" asp-route-customerKey="@panel.CustomerKey" data-document-send-form>
+                                                        <input type="hidden" name="unit" value="@data.SelectedLeadId" />
+                                                        <input type="hidden" name="type" value="@group.DocumentType" />
+                                                        <input type="hidden" name="record" value="@document.RecordId" />
+                                                        <input type="hidden" name="documentName" value="@document.Name" />
+                                                        <input type="hidden" name="idempotencyKey" value="@Guid.NewGuid().ToString("N")" />
+                                                        <button type="submit" class="icon-btn documents-icon documents-icon--send" disabled="@(!send.Available)" title="@(send.Available ? "Send to Customer" : send.UnavailableReason)" data-tip="@(send.Available ? "Send to Customer" : "Sending unavailable")" aria-label="Send @document.Name to customer" data-document-send>
+                                                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="@sendIcon" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                                                        </button>
+                                                    </form>
+                                                }
                                             </div>
                                         </td>
                                     </tr>

@@ -32,13 +32,13 @@ public static class TicketRoleSets
     /// (Security-Architecture.md §3, already the exact role list
     /// PolicyNames.DepartmentScoped was defined with) plus GM/Chairman/
     /// SysAdmin, who hold "View: All tickets"/"All (technical)" in
-    /// Solution-Analysis.md §4.1. Department Employee/Head are scoped to
+    /// Solution-Analysis.md §4.1, plus the read-only Management role. Department Employee/Head are scoped to
     /// their own department membership(s), not included here.
     /// </summary>
     public static readonly IReadOnlyCollection<string> CrossDepartmentView =
     [
         Roles.CsAgent, Roles.CsSupervisor, Roles.CsManager,
-        Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator
+        Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator, Roles.Management
     ];
 
     /// <summary>

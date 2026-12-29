@@ -50,7 +50,7 @@ public sealed class ManagementDashboardAppService(
     public const int MaxPageSize = 200;
 
     private static Task<bool> AuthorizeAsync(IReadOnlyCollection<string> callerRoles) =>
-        AuthorizationGate.EvaluateAsync(callerRoles, () => Task.FromResult(ManagementDashboardAccess.IsAllowed(callerRoles)));
+        Task.FromResult(ManagementDashboardAccess.IsAllowed(callerRoles)); // no System Administrator override
 
     public async Task<ManagementDashboardResult<ManagementDashboardDto>> GetAsync(
         IReadOnlyCollection<string> callerRoles, ManagementDashboardRequestDto request, CancellationToken cancellationToken = default)

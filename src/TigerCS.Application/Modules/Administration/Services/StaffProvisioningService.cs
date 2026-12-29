@@ -41,6 +41,15 @@ public static class StaffRoster
     public static readonly IReadOnlyCollection<string> DepartmentAccountUserNames =
         DepartmentAccounts.Select(a => a.Identifier).ToList();
 
+    /// <summary>
+    /// The executive monitoring account: the read-only <see cref="Roles.Management"/> role, user name only, and deliberately NO department, so it
+    /// is never assigned, routed to or queued, and has no e-mail address or phone number to be notified on.
+    /// </summary>
+    public static readonly IReadOnlyList<StaffRosterEntry> Management =
+    [
+        new("Amer", "", "", Roles.Management, UserName: "amer")
+    ];
+
     public const string HandoverDepartmentCode = "HO";
 
     /// <summary>
@@ -148,10 +157,12 @@ public sealed class StaffProvisioningService(
                 continue;
             }
 
+            // Only the Management role has no department.
+            var noDepartment = entry.Role == Roles.Management && entry.DepartmentCode.Length == 0;
             var department = (await departmentRepository.ListAsync(activeOnly: false, cancellationToken))
                 .Where(d => string.Equals(d.Code, entry.DepartmentCode, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            if (department.Count != 1)
+            if (!noDepartment && department.Count != 1)
             {
                 lines.Add(Skip(entry, department.Count == 0
                     ? $"Department with code '{entry.DepartmentCode}' does not exist; none is created."
@@ -159,7 +170,7 @@ public sealed class StaffProvisioningService(
                 continue;
             }
 
-            var dept = department[0];
+            var dept = noDepartment ? null : department[0];
             var existing = await FindExistingAsync(email, cancellationToken);
             if (existing is not null)
             {
@@ -167,7 +178,7 @@ public sealed class StaffProvisioningService(
                 continue;
             }
 
-            if (!dept.IsActive)
+            if (dept is { IsActive: false })
             {
                 lines.Add(Skip(entry, $"Department '{dept.Name}' is inactive and cannot receive new members."));
                 continue;
@@ -176,19 +187,19 @@ public sealed class StaffProvisioningService(
             if (!apply)
             {
                 lines.Add(new StaffProvisioningLine(entry, StaffProvisioningStatus.WouldCreate,
-                    "Account does not exist; would be created.", null, dept.Name, [entry.Role]));
+                    "Account does not exist; would be created.", null, dept?.Name, [entry.Role]));
                 continue;
             }
 
             var result = await userService.CreateAsync(
                 actorEmployeeId!.Value,
                 new CreateUserRequestDto(entry.UserName is null ? email.ToLowerInvariant() : email, entry.AccountEmail, entry.FullName.Trim(), IsGeynessStaff: false,
-                    passwordFor!(entry), [entry.Role], dept.DepartmentId),
+                    passwordFor!(entry), [entry.Role], dept?.DepartmentId),
                 cancellationToken);
 
             lines.Add(result.Outcome == AdminOutcome.Success
                 ? new StaffProvisioningLine(entry, StaffProvisioningStatus.Created,
-                    "Created through the administration create-user path.", result.Value!.EmployeeId, dept.Name, result.Value.Roles)
+                    "Created through the administration create-user path.", result.Value!.EmployeeId, dept?.Name, result.Value.Roles)
                 : Skip(entry, "Create failed: " + string.Join("; ", result.Errors ?? [])));
         }
 
@@ -213,11 +224,13 @@ public sealed class StaffProvisioningService(
     }
 
     private async Task<StaffProvisioningLine> DescribeExistingAsync(
-        StaffRosterEntry entry, Department dept, UserAccountInfo account, CancellationToken cancellationToken)
+        StaffRosterEntry entry, Department? dept, UserAccountInfo account, CancellationToken cancellationToken)
     {
         var employee = await employeeRepository.GetByIdAsync(account.EmployeeId, cancellationToken);
         var roles = (await roleReader.GetRolesAsync(account.EmployeeId, cancellationToken)).ToList();
-        var inDepartment = await assignmentRepository.ExistsAsync(account.EmployeeId, dept.DepartmentId, cancellationToken);
+        var inDepartment = dept is null
+            ? (await assignmentRepository.GetByEmployeeIdAsync(account.EmployeeId, cancellationToken)).Count == 0
+            : await assignmentRepository.ExistsAsync(account.EmployeeId, dept.DepartmentId, cancellationToken);
 
         if (employee is null)
         {
@@ -228,17 +241,17 @@ public sealed class StaffProvisioningService(
         if (!employee.IsActive)
         {
             return new(entry, StaffProvisioningStatus.Skipped,
-                "Account exists but is deactivated; not reactivated automatically.", account.EmployeeId, inDepartment ? dept.Name : null, roles);
+                "Account exists but is deactivated; not reactivated automatically.", account.EmployeeId, inDepartment ? dept?.Name : null, roles);
         }
 
         if (!inDepartment || !roles.Contains(entry.Role, StringComparer.Ordinal))
         {
             return new(entry, StaffProvisioningStatus.Skipped,
-                $"Account exists but is not {entry.Role} in {dept.Name} (roles: {(roles.Count == 0 ? "none" : string.Join(", ", roles))}); existing assignments left untouched.",
-                account.EmployeeId, inDepartment ? dept.Name : null, roles);
+                $"Account exists but is not {entry.Role} in {dept?.Name ?? "no department"} (roles: {(roles.Count == 0 ? "none" : string.Join(", ", roles))}); existing assignments left untouched.",
+                account.EmployeeId, inDepartment ? dept?.Name : null, roles);
         }
 
         return new(entry, StaffProvisioningStatus.AlreadyExists,
-            "Account already exists with the requested department and role; nothing written.", account.EmployeeId, dept.Name, roles);
+            "Account already exists with the requested department and role; nothing written.", account.EmployeeId, dept?.Name, roles);
     }
 }

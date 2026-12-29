@@ -82,7 +82,7 @@ public class DepartmentWorkflowSettings
             throw new ArgumentException("A role name is required.", parameterName);
         }
 
-        if (!Roles.All.Contains(roleName))
+        if (!Roles.CanBeOperationalTarget(roleName))
         {
             throw new ArgumentException($"Role '{roleName}' is not one of the fixed roles.", parameterName);
         }

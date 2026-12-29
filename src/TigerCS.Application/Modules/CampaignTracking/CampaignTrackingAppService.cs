@@ -11,7 +11,8 @@ public sealed record CampaignViewer(Guid EmployeeId, IReadOnlyCollection<string>
     /// <summary>The roles that already see every department's figures elsewhere in TigerCS see every company here, Unassigned included.</summary>
     public static readonly IReadOnlyList<string> CrossCompanyRoles =
         [Domain.Modules.IdentityAndAccess.Roles.CsManager, Domain.Modules.IdentityAndAccess.Roles.GeneralManager,
-         Domain.Modules.IdentityAndAccess.Roles.ChairmanCeo, Domain.Modules.IdentityAndAccess.Roles.SystemAdministrator];
+         Domain.Modules.IdentityAndAccess.Roles.ChairmanCeo, Domain.Modules.IdentityAndAccess.Roles.SystemAdministrator,
+         Domain.Modules.IdentityAndAccess.Roles.Management];
 
     public bool SeesAllCompanies => Roles.Any(r => CrossCompanyRoles.Contains(r, StringComparer.Ordinal));
 }

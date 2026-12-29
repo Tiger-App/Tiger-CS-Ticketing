@@ -104,7 +104,10 @@
                 </div>
             }
             <a class="btn" href="/Tickets">Open Tickets workspace</a>
-            <a class="btn btn-gold" href="/NewTicket">+ New Ticket</a>
+            @if (!TigerCS.Web.Services.Auth.TicketCreationPolicy.IsReadOnlyManagement(Model.Viewer))
+            {
+                <a class="btn btn-gold" href="/NewTicket">+ New Ticket</a>
+            }
         </div>
     </div>
 

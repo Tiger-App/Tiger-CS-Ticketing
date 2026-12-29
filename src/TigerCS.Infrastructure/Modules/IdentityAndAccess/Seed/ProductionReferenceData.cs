@@ -94,7 +94,8 @@ public static class ProductionReferenceData
       "Production reference-data seeding completed.");
     }
 
-    private static async Task SeedRolesAsync(
+    /// <summary>Creates any fixed role that does not exist yet (idempotent; existing roles are left as they are).</summary>
+    public static async Task SeedRolesAsync(
         RoleManager<ApplicationRole> roleManager,
         CancellationToken cancellationToken)
     {

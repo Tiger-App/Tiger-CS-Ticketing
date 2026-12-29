@@ -4,8 +4,24 @@ A standalone `/ManagementDashboard` page (the operational `/Dashboard` and Colle
 
 ## Who can use it
 
-CS Manager, General Manager, Chairman/CEO and System Administrator (the existing role names; System Administrator through the ADR-0024 override). Role-only: a per-user permission grant (for example `Reports.View`) never opens it.
-Enforced on the API (`ManagementDashboard` policy on `api/management-dashboard/*`), again inside `ManagementDashboardAppService`, and on the Web (`/ManagementDashboard` folder policy). The navigation item is hidden from everyone else. The Excel export and the ticket drill-downs read through the same authorized API calls.
+**Management** and **CS Manager** only. General Manager, Chairman/CEO and System Administrator no longer have access (the ADR-0024 override does not apply to this dashboard); give an account one of the two roles if it needs the page. A per-user permission grant (for example `Reports.View`) never opens it.
+Enforced on the API (`ManagementDashboard` policy on `api/management-dashboard/*`), again inside `ManagementDashboardAppService`, and on the Web (`/ManagementDashboard` folder policy). For these two roles it is the first item in the navigation; it is hidden from everyone else. The Excel export and the ticket drill-downs read through the same authorized API calls.
+
+### The Management role and the `amer` account
+
+Executive monitoring only. `amer` signs in with the ordinary Identity login and lands on `/ManagementDashboard`.
+
+* **Views:** tickets (all departments), dashboards, Team Performance, Campaign Tracking (all companies) and the Excel export. It has no Collections, Administration or Employee Reviews access.
+* **Read-only:** the API refuses every request other than GET/HEAD/OPTIONS from a Management account, even with a per-user grant. The only exceptions are changing its own password and logout. The Web hides New Ticket and the send buttons and refuses `/NewTicket`.
+* **Never operational:** no department, no second role, cannot be assigned a ticket or be picked as a routing or approval target, and is left out of Team Performance. The account is provisioned with no e-mail or phone.
+
+Provision it (dry run without `--apply`; the password is generated and written to the credentials file, never committed):
+
+```
+TigerCS.ProductionSeeder provision-staff --target production --roster management --apply ...
+```
+
+No migration is needed. The command creates the `Management` role if it is missing.
 
 ## Companies and departments (configuration)
 
@@ -131,7 +147,7 @@ UI only: no calculation, classification, authorization, filter, export or drill-
 * A company comparison table: Received (with share and bar), Closed, Human / AI / Other, Closure Rate, SLA, CSAT, Open, Awaiting, Breached. Unclassified is a row only when it has tickets.
 * **Show departments** opens the detail table with every company and department figure, and the totals.
 * A Human / AI / Other resolution chart with the Closed total.
-* Latest campaigns: name, company, channel, sending date, Attempts, Success, Failed and Unknown (pending or unrecognised), with each share of attempts.
+* Campaigns: every campaign with a sending in the selected period, with name, company, channel, sending date, Attempts, Success, Failed and Unknown (pending or unrecognised), with each share of attempts.
 * **Sources & closures** opens the source, closed-by and employee closure lists.
 * Charts and bars are SVG: the Content Security Policy does not allow `style` attributes.
 * **N/A** (never 0% or 0.0) when nothing can be measured. Red marks SLA breaches and failures.
@@ -165,7 +181,7 @@ Total = created in the UAE date range; Open and SLA Breached = the current activ
 
 From, To, Company, Emirate and Department. Choosing a company offers only its departments. Company and Department narrow every ticket figure, drill-down, campaign summary and the Excel export (Department is the ticket's current department). **Emirate applies to Campaign Tracking only**: tickets record no emirate (the Leasing Location is not an emirate field and is not used as one). The page says so when an emirate is selected.
 
-Only Management Dashboard roles can use the page. They read every department's tickets, as before. The campaign section additionally needs `CampaignTracking.View` and applies Campaign Tracking's own company isolation.
+Only Management and CS Manager can use the page. They read every department's tickets, as before. The campaign section additionally needs `CampaignTracking.View` and applies Campaign Tracking's own company isolation.
 
 ### Created versus closed
 
@@ -196,13 +212,13 @@ Decided from the latest closing audit entry, never from the assignee (`ClosureAt
 
 Queueing System closures with no employee may include genuine automatic cancellations; the data cannot tell them apart.
 
-### Latest Campaign Summary
+### Campaigns
 
-The latest UAE day with recorded conversations per company and channel, read from the Campaign Tracking report. Campaign creation and modification dates are never used. The report's 186-day range limit applies. It loads after the page.
+Every campaign with a sending in the selected period (UAE dates, the rolling last 30 days by default), one row per campaign and channel with its last sending date and its outcome over the period, read from the Campaign Tracking report. Campaign creation and modification dates are never used. The report's 186-day range limit applies. It loads after the page.
 
 ### Not included, and not verified
 
-* The Excel export has sheets for Departments, Tickets by Source, Closed By, Employee Closures and Latest Campaigns.
+* The Excel export has sheets for Departments, Tickets by Source, Closed By, Employee Closures and Campaigns.
 * No statistic has been checked against Production data.
 * The new queries are tested on SQLite only. The SQL Server tests were skipped.
 * Campaign figures in tests come from stubbed Genesys data.

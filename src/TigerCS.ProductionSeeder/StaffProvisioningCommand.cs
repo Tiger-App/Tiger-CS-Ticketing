@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Data.SqlClient;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,6 +9,8 @@ using TigerCS.Application.Modules.Administration.Services;
 using TigerCS.Application.Modules.IdentityAndAccess.Abstractions;
 using TigerCS.Domain.Modules.IdentityAndAccess;
 using TigerCS.Infrastructure;
+using TigerCS.Infrastructure.Identity;
+using TigerCS.Infrastructure.Modules.IdentityAndAccess.Seed;
 using TigerCS.Infrastructure.Persistence;
 
 namespace TigerCS.ProductionSeeder;
@@ -20,7 +23,7 @@ public sealed record StaffProvisioningRequest(
 public static class StaffProvisioningCommand
 {
     public const string Usage =
-        "  provision-staff --target seedtest|production [--roster staff|department-accounts|handover]   (DRY RUN: read-only plan + department coverage report)\n" +
+        "  provision-staff --target seedtest|production [--roster staff|department-accounts|handover|management]   (DRY RUN: read-only plan + department coverage report)\n" +
         "  provision-staff --target seedtest --apply --confirm-seed-test --actor-email <active System Administrator> --credentials-out <new file>\n" +
         "  provision-staff --target production --apply --confirm-production " + SeedSafety.Server + "/" + SeedSafety.ProductionDatabase +
         " --backup-confirmed --actor-email <active System Administrator> --credentials-out <new file>\n" +
@@ -50,7 +53,7 @@ public static class StaffProvisioningCommand
             }
         }
 
-        if (rosterName is not ("staff" or "department-accounts" or "handover")) return Fail("--roster must be staff, department-accounts or handover.");
+        if (rosterName is not ("staff" or "department-accounts" or "handover" or "management")) return Fail("--roster must be staff, department-accounts, handover or management.");
 
         SeedTarget resolved;
         if (string.Equals(target, "seedtest", StringComparison.OrdinalIgnoreCase)) resolved = SeedTarget.SeedTest;
@@ -108,6 +111,7 @@ public static class StaffProvisioningCommand
         {
             "department-accounts" => StaffRoster.DepartmentAccounts,
             "handover" => StaffRoster.HandoverStaff,
+            "management" => StaffRoster.Management,
             _ => StaffRoster.RequestedStaff
         };
         var expectedDatabase = SeedSafety.DatabaseFor(request.Target);
@@ -190,10 +194,13 @@ public static class StaffProvisioningCommand
                 }
 
                 await using var transaction = await db.Database.BeginTransactionAsync();
+
+                // The role row must exist before the account can be given it; inside the same transaction, so a failure leaves neither.
+                await ProductionReferenceData.SeedRolesAsync(sp.GetRequiredService<RoleManager<ApplicationRole>>(), CancellationToken.None);
                 lines = await provisioning.ApplyAsync(roster, actorId.Value, entry =>
                     passwords[entry.Identifier] = GeneratePassword());
 
-                if (lines.Any(l => l.Status == StaffProvisioningStatus.Created && l.EmployeeId is null))
+                if (lines.Any(l => l.Status == StaffProvisioningStatus.Created && (l.EmployeeId is null || !l.Roles.Contains(l.Entry.Role))))
                 {
                     await transaction.RollbackAsync();
                     Console.Error.WriteLine("Post-check failed; rolled back. Nothing was written.");

@@ -34,9 +34,9 @@ public sealed record ManagementSnapshot(string ViewerId, ManagementDashboardDto 
     public static string CacheKey(Guid id) => "management-snapshot:" + id.ToString("N");
 }
 
-/// <summary>One company-and-channel row of the Latest Campaign Summary with its links into Campaign Tracking.</summary>
+/// <summary>The campaigns sent in the period, with their links into Campaign Tracking.</summary>
 public sealed record ManagementCampaignsView(
-    ApiOutcome Outcome, string? Error, CampaignTrackingReportDto? Report, IReadOnlyList<LatestCampaignExecutionDto> Latest, string ReportHref, string? Note)
+    ApiOutcome Outcome, string? Error, CampaignTrackingReportDto? Report, IReadOnlyList<PeriodCampaignDto> Campaigns, string ReportHref, string? Note)
 {
     /// <summary>
     /// A dashboard company as campaign companies: the dashboard's companies are the campaign company rows themselves. Null = every company;
@@ -52,9 +52,9 @@ public sealed record ManagementCampaignsView(
     {
         var ids = CampaignCompanyIds(company, companies);
         var report = result.IsSuccess ? result.Value : null;
-        var latest = report is null
+        var campaigns = report is null
             ? []
-            : LatestCampaignExecutions.From(report).Where(x => ids is null || (x.CompanyId is { } id && ids.Contains(id))).ToList();
+            : PeriodCampaigns.From(report).Where(x => ids is null || (x.CompanyId is { } id && ids.Contains(id))).ToList();
 
         var query = new List<string>();
         if (report is not null)
@@ -67,16 +67,14 @@ public sealed record ManagementCampaignsView(
         if (emirate is not null) query.Add($"emirate={Uri.EscapeDataString(emirate)}");
         if (departmentId is { } d) query.Add($"departmentId={d.ToString(CultureInfo.InvariantCulture)}");
 
-        return new(result.Outcome, result.Detail, report, latest, "/CampaignTracking" + (query.Count == 0 ? "" : "?" + string.Join('&', query)),
+        return new(result.Outcome, result.Detail, report, campaigns, "/CampaignTracking" + (query.Count == 0 ? "" : "?" + string.Join('&', query)),
             ids is { Count: 0 } ? "Campaigns have no Unclassified company." : null);
     }
 
-    /// <summary>The records behind one number: that campaign on that sending day only.</summary>
-    public static string RecordsHref(LatestCampaignExecutionDto x, string outcome)
-    {
-        var day = x.SendingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        return $"/CampaignTracking/Details?campaignId={x.CampaignId.ToString(CultureInfo.InvariantCulture)}&outcome={outcome}&from={day}&to={day}";
-    }
+    /// <summary>The records behind one number: that campaign over the same period.</summary>
+    public string RecordsHref(PeriodCampaignDto x, string outcome) =>
+        $"/CampaignTracking/Details?campaignId={x.CampaignId.ToString(CultureInfo.InvariantCulture)}&outcome={outcome}"
+        + $"&from={Report!.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}&to={Report.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
 }
 
 /// <summary>
@@ -181,7 +179,7 @@ public sealed class IndexModel(ManagementDashboardApiClient client, CampaignTrac
     }
 
     /// <summary>
-    /// The Latest Campaign Summary, loaded after the page so a slow Genesys read never delays the ticket figures. It is the Campaign Tracking
+    /// The campaigns of the period, loaded after the page so a slow Genesys read never delays the ticket figures. It is the Campaign Tracking
     /// report itself, so its own permission and company isolation apply.
     /// </summary>
     public async Task<IActionResult> OnGetCampaignsAsync(DateOnly? dateFrom, DateOnly? dateTo, string? company, string? emirate, int? departmentId,

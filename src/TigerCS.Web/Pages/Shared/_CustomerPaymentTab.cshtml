@@ -207,7 +207,7 @@
                     </div>
                 </div>
 
-                @if (panel.CanSend && panel.AllowSending)
+                @if (panel.CanSend && panel.AllowSending && !User.IsInRole(TigerCS.Domain.Modules.IdentityAndAccess.Roles.Management))
                 {
                     <h3 class="payment-section-title">Send reminder</h3>
                     @if (panel.SendableCandidates.Count == 0)

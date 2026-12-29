@@ -2,16 +2,13 @@ using TigerCS.Domain.Modules.Ticketing;
 
 namespace TigerCS.Application.Modules.ManagementDashboard;
 
-/// <summary>The roles that may use the Management Dashboard - the existing role names, nothing new. System Administrator also passes through the central override.</summary>
+/// <summary>The roles that may use the Management Dashboard. No other role passes, System Administrator included.</summary>
 public static class ManagementDashboardAccess
 {
-    /// <summary>CS Manager, General Manager and Chairman/CEO (the management tier: the roles the existing ReportsRead policy already admits) plus System Administrator.</summary>
     public static readonly IReadOnlyList<string> AllowedRoles =
     [
-        TigerCS.Domain.Modules.IdentityAndAccess.Roles.CsManager,
-        TigerCS.Domain.Modules.IdentityAndAccess.Roles.GeneralManager,
-        TigerCS.Domain.Modules.IdentityAndAccess.Roles.ChairmanCeo,
-        TigerCS.Domain.Modules.IdentityAndAccess.Roles.SystemAdministrator
+        TigerCS.Domain.Modules.IdentityAndAccess.Roles.Management,
+        TigerCS.Domain.Modules.IdentityAndAccess.Roles.CsManager
     ];
 
     public static bool IsAllowed(IEnumerable<string>? roles) =>

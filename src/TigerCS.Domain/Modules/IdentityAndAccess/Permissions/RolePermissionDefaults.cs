@@ -52,6 +52,8 @@ public static class RolePermissionDefaults
             // ReportsRead (the API policy) admits CS Manager, General Manager and Chairman/CEO only, so Reporting User has no Reports.View
             // baseline even though its role description mentions reports; granting it is the supported way to open reports for that role.
             [Roles.ReportingUser] = Set(DashboardView),
+            // Monitoring and reporting only: view permissions, nothing that sends, edits or assigns.
+            [Roles.Management] = Set(TicketsView, DashboardView, ReportsView, CampaignTrackingView),
             [Roles.SystemAdministrator] = Set([.. PermissionCatalog.All.Select(p => p.Key)])
         };
 

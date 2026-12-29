@@ -9,6 +9,12 @@ public sealed class InactiveDepartmentAssignmentException(int departmentId)
     public int DepartmentId { get; } = departmentId;
 }
 
+public sealed class ReadOnlyEmployeeAssignmentException(Guid employeeId)
+    : DepartmentAssignmentException("A Management account is read-only and cannot belong to a department or operational queue.")
+{
+    public Guid EmployeeId { get; } = employeeId;
+}
+
 public sealed class InactiveEmployeeAssignmentException(Guid employeeId)
     : DepartmentAssignmentException($"Employee {employeeId} is not active and cannot receive new assignments.")
 {

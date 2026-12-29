@@ -23,7 +23,7 @@ public class PolicyCatalogTests
     [InlineData(PolicyNames.DepartmentHeadOrAbove, new[] { Roles.DepartmentHead, Roles.CsManager, Roles.GeneralManager })]
     // Chairman/CEO is read-only: it is admitted by the report READ policy only, never by an operational one.
     [InlineData(PolicyNames.CsManagerOrGeneralManager, new[] { Roles.CsManager, Roles.GeneralManager })]
-    [InlineData(PolicyNames.ReportsRead, new[] { Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo })]
+    [InlineData(PolicyNames.ReportsRead, new[] { Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo, Roles.Management })]
     [InlineData(PolicyNames.SystemAdministrator, new[] { Roles.SystemAdministrator })]
     public void NamedPolicy_HasExactlyTheExpectedRoleSet(string policyName, string[] expectedRoles)
     {
@@ -64,7 +64,7 @@ public class PolicyCatalogTests
             new[]
             {
                 Roles.CsAgent, Roles.CsSupervisor, Roles.CsManager,
-                Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator
+                Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator, Roles.Management
             }.OrderBy(r => r),
             requirement.CrossDepartmentRoles.OrderBy(r => r));
     }

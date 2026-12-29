@@ -11,7 +11,7 @@ public sealed record ManagementExportFilters(string? Company = null, string? Dep
 
 /// <summary>
 /// The Management Dashboard Excel export (.xlsx): the same figures the page shows for the same UAE date range - a summary row per company, Unclassified and the overall row, then sheets for
-/// departments, sources, closing actors, employee closures and the latest campaigns - written with System.IO.Compression only, like the other in-repo workbooks. A pure presentation of <see cref="ManagementDashboardDto"/>;
+/// departments, sources, closing actors, employee closures and the period's campaigns - written with System.IO.Compression only, like the other in-repo workbooks. A pure presentation of <see cref="ManagementDashboardDto"/>;
 /// nothing is recomputed here. The data itself comes from the Api, which has already refused any caller who is not a management role.
 /// </summary>
 public static class ManagementDashboardWorkbook
@@ -132,9 +132,9 @@ public static class ManagementDashboardWorkbook
         if (campaigns is null) yield break;
 
         var report = campaigns.Report;
-        IEnumerable<object?[]> rows = campaigns.Latest.Select(x => new object?[]
+        IEnumerable<object?[]> rows = campaigns.Campaigns.Select(x => new object?[]
         {
-            x.Company, x.CampaignName, x.Channel, x.SendingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            x.Company, x.CampaignName, x.Channel, x.LastSendingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             x.Outcome.Total.Value, x.Outcome.Success.Value, x.Outcome.Failed.Value, (double?)x.Outcome.SuccessRate
         });
         // Why the sheet is empty or incomplete is said in the sheet, never left to read as "nothing was sent".
@@ -144,8 +144,8 @@ public static class ManagementDashboardWorkbook
                 : campaigns.Error ?? "Campaign results could not be loaded."
             : string.Join("; ", report.Sources.Where(x => x.Status != "Ok").Select(x => $"Incomplete - {x.Source}: {x.Detail ?? x.Status}"));
         if (note.Length > 0) rows = rows.Append([note]);
-        yield return ("Latest Campaigns", Table(
-            ["Company", "Campaign", "Channel", "Sending date (UAE)", "Attempts", "Success", "Failed", "Success Rate %"], rows));
+        yield return ("Campaigns", Table(
+            ["Company", "Campaign", "Channel", "Last sending date (UAE)", "Attempts", "Success", "Failed", "Success Rate %"], rows));
     }
 
     /// <summary>A header row and data rows. Strings are text, whole numbers and decimals are numbers, null is an empty cell.</summary>
