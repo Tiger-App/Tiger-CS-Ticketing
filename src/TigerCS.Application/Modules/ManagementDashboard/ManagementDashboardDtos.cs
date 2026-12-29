@@ -13,7 +13,6 @@ public static class ManagementDashboardAccess
     /// <summary>The roles that see the navigation item.</summary>
     public static readonly IReadOnlyList<string> NavigationRoles = [Roles.Management, Roles.CsManager, Roles.SystemAdministrator];
 
-
     /// <param name="roles">The caller's roles.</param>
     /// <param name="permissionEffect">The caller's own override of <c>ManagementDashboard.View</c>, or null.</param>
     public static bool IsAllowed(IEnumerable<string>? roles, PermissionEffect? permissionEffect = null)

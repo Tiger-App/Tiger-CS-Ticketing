@@ -5,8 +5,6 @@ using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Application.Modules.Ticketing.Services;
 using TigerCS.Domain.Common;
 using TigerCS.Domain.Modules.Ticketing;
-
-
 namespace TigerCS.Application.Modules.ManagementDashboard;
 
 public enum ManagementDashboardOutcome
