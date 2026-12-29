@@ -17,7 +17,7 @@
     {
         if (access.CanReach(permission, roleRuleSatisfied)) { items.Add((key, label, href)); }
     }
-    // Management Dashboard: shown to Management and CS Manager only, and first in the bar; the Api enforces access regardless.
+    // Management Dashboard: shown to Management, CS Manager and System Administrator only, and first in the bar; the Api enforces access regardless.
     if (ManagementDashboardPolicy.ShowsInNavigation(currentUser, access)) { items.Add(("management", "Management Dashboard", "/ManagementDashboard")); }
     Add("dashboard", "Dashboard", "/Dashboard", Permissions.DashboardView);
     Add("customers", "Customers", "/Customers", Permissions.CustomersView);

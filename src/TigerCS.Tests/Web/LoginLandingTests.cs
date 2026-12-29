@@ -107,6 +107,10 @@ public sealed class LoginLandingTests
     }
 
     [Fact]
+    public async Task Management_LandsOnTheManagementDashboard_AfterSigningIn() =>
+        Assert.Equal("/ManagementDashboard", (await SignInAsync(new Api { Roles = [Roles.Management] })).Location);
+
+    [Fact]
     public async Task ARequestedPage_IsKept_ForAPersonWithCollectionsAccess_AndForOneWithout()
     {
         Assert.Equal("/Tickets/42?view=mine", (await SignInAsync(new Api { Roles = [Roles.CsAgent] }, "/Tickets/42?view=mine")).Location);

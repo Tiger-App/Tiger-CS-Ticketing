@@ -102,13 +102,13 @@ public class ManagementDashboardWebTests
     [InlineData("Management", true)]
     [InlineData("General Manager", false)]
     [InlineData("Chairman/CEO", false)]
-    [InlineData("System Administrator", false)]
+    [InlineData("System Administrator", true)]
     [InlineData("CS Agent", false)]
     [InlineData("CS Supervisor", false)]
     [InlineData("Department Head", false)]
     [InlineData("Department Employee", false)]
     [InlineData("Reporting User", false)]
-    public void TheNavigationItem_IsForManagementAndCsManagerOnly(string role, bool expected) =>
+    public void TheNavigationItem_IsForManagementCsManagerAndSystemAdministratorOnly(string role, bool expected) =>
         Assert.Equal(expected, Policy.ShowsInNavigation(new WebUser(Guid.NewGuid(), "Someone", [role], null), ViewerPermissions.None));
 
     [Theory]

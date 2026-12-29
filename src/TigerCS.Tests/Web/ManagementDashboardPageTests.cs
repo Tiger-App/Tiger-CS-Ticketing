@@ -75,6 +75,7 @@ public sealed class ManagementDashboardPageTests : IDisposable
     [Theory]
     [InlineData(Roles.CsManager)]
     [InlineData(Roles.Management)]
+    [InlineData(Roles.SystemAdministrator)]
     public async Task TheManagementRoles_SeeTheNavigationItem_AndTheOperationalDashboardStaysWhereItWas(string role)
     {
         var html = await (await GetAsync("/Tickets", role)).Content.ReadAsStringAsync();
@@ -395,13 +396,21 @@ public sealed class ManagementDashboardPageTests : IDisposable
         Assert.DoesNotContain("Open the full Campaign Tracking report", html, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task SystemAdministrator_OpensTheDashboardByAddress_WithoutANavigationItem()
+    [Theory]
+    [InlineData(Roles.CsManager)]
+    [InlineData(Roles.Management)]
+    [InlineData(Roles.SystemAdministrator)]
+    public async Task TheThreeDashboardRoles_OpenThePage_Filters_Drilldowns_AndExport(string role)
     {
-        Assert.DoesNotContain(Link, Nav(await (await GetAsync("/Tickets", Roles.SystemAdministrator)).Content.ReadAsStringAsync()), StringComparison.Ordinal);
-        foreach (var path in new[] { "/ManagementDashboard", "/ManagementDashboard?handler=Export" })
+        foreach (var path in new[]
         {
-            Assert.Equal(HttpStatusCode.OK, (await GetAsync(path, Roles.SystemAdministrator)).StatusCode);
+            "/ManagementDashboard", "/ManagementDashboard?company=Tasleeh&departmentId=5&emirate=Dubai",
+            "/ManagementDashboard/Tickets?company=Sabeel&metric=Open", "/ManagementDashboard/Company/Sabeel",
+            "/ManagementDashboard?handler=Campaigns", "/ManagementDashboard?handler=Export"
+        })
+        {
+            var response = await GetAsync(path, role);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{role} {path} -> {(int)response.StatusCode}");
         }
     }
 
