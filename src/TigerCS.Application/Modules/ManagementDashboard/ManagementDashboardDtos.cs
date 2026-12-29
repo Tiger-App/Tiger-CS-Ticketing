@@ -6,15 +6,13 @@ namespace TigerCS.Application.Modules.ManagementDashboard;
 
 /// <summary>
 /// Who may use the Management Dashboard. Management, CS Manager and System Administrator by role, each with the navigation item;
-/// General Manager and Chairman/CEO only with an explicit grant of <c>ManagementDashboard.View</c>; nobody else, grant or not.
+/// nobody else, whatever they have been granted.
 /// </summary>
 public static class ManagementDashboardAccess
 {
     /// <summary>The roles that see the navigation item.</summary>
     public static readonly IReadOnlyList<string> NavigationRoles = [Roles.Management, Roles.CsManager, Roles.SystemAdministrator];
 
-    /// <summary>The roles that need an explicit grant.</summary>
-    public static readonly IReadOnlyList<string> GrantableRoles = [Roles.GeneralManager, Roles.ChairmanCeo];
 
     /// <param name="roles">The caller's roles.</param>
     /// <param name="permissionEffect">The caller's own override of <c>ManagementDashboard.View</c>, or null.</param>
@@ -23,14 +21,8 @@ public static class ManagementDashboardAccess
         var held = roles?.ToHashSet(StringComparer.Ordinal) ?? [];
         if (held.Contains(Roles.SystemAdministrator)) { return true; }
         if (permissionEffect == PermissionEffect.Deny) { return false; }
-        return NavigationRoles.Any(held.Contains) || (permissionEffect == PermissionEffect.Grant && GrantableRoles.Any(held.Contains));
+        return NavigationRoles.Any(held.Contains);
     }
-}
-
-/// <summary>Request-scoped: set by the API's authorization handler when the caller was let in by an explicit grant, so the application service agrees.</summary>
-public sealed class ManagementDashboardGrant
-{
-    public bool Granted { get; set; }
 }
 
 /// <summary>The keys used on the wire and in URLs besides the configured companies' own (<see cref="ManagementStructure.KeyOf"/>).</summary>

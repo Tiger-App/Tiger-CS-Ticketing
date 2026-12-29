@@ -6,7 +6,6 @@ using TigerCS.Application.Modules.Ticketing.Services;
 using TigerCS.Domain.Common;
 using TigerCS.Domain.Modules.Ticketing;
 
-using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
 
 namespace TigerCS.Application.Modules.ManagementDashboard;
 
@@ -47,13 +46,12 @@ public sealed class ManagementDashboardAppService(
     DashboardAppService dashboardAppService,
     TigerCS.Application.Modules.Reporting.Services.TeamPerformanceAppService teamPerformance,
     TimeProvider timeProvider,
-    CustomerNotificationModePolicy? notificationMode = null,
-    ManagementDashboardGrant? grant = null)
+    CustomerNotificationModePolicy? notificationMode = null)
 {
     public const int MaxPageSize = 200;
 
     private Task<bool> AuthorizeAsync(IReadOnlyCollection<string> callerRoles) =>
-        Task.FromResult(ManagementDashboardAccess.IsAllowed(callerRoles, grant?.Granted == true ? PermissionEffect.Grant : null));
+        Task.FromResult(ManagementDashboardAccess.IsAllowed(callerRoles));
 
     public async Task<ManagementDashboardResult<ManagementDashboardDto>> GetAsync(
         IReadOnlyCollection<string> callerRoles, ManagementDashboardRequestDto request, CancellationToken cancellationToken = default)

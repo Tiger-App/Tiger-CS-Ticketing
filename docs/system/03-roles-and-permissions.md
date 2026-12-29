@@ -12,7 +12,7 @@ Roles are assigned only by a System Administrator (`AdminUserAppService.SetRoles
 
 **There is no "Call Center Agent" role and no "AI Agent" role** (see section 6). The `Roles.Descriptions` text (`Roles.cs:37-48`) is partly stale (see section 9).
 
-**Added after that snapshot: `Management`** (the tenth role). Read-only executive monitoring: exclusive (no other role, no department), never assignable, every non-GET API request refused except own password change and logout. Management Dashboard: Management, CS Manager and System Administrator by role; General Manager and Chairman/CEO only with an explicit grant. See [Management-Dashboard](../Management-Dashboard.md).
+**Added after that snapshot: `Management`** (the tenth role). Read-only executive monitoring: exclusive (no other role, no department), never assignable, every non-GET API request refused except own password change and logout. Management Dashboard: Management, CS Manager and System Administrator only, by role. See [Management-Dashboard](../Management-Dashboard.md).
 
 ## 2. Enforcement layers
 

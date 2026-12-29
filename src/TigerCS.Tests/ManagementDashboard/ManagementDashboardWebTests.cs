@@ -116,14 +116,14 @@ public class ManagementDashboardWebTests
     [InlineData("Management", null, true)]
     [InlineData("System Administrator", null, true)]
     [InlineData("General Manager", null, false)]
-    [InlineData("General Manager", PermissionEffect.Grant, true)]
+    [InlineData("General Manager", PermissionEffect.Grant, false)]
     [InlineData("Chairman/CEO", null, false)]
-    [InlineData("Chairman/CEO", PermissionEffect.Grant, true)]
+    [InlineData("Chairman/CEO", PermissionEffect.Grant, false)]
     [InlineData("CS Agent", PermissionEffect.Grant, false)]
     [InlineData("Department Head", PermissionEffect.Grant, false)]
     [InlineData("Reporting User", PermissionEffect.Grant, false)]
     [InlineData("CS Manager", PermissionEffect.Deny, false)]
-    public void Access_IsByRole_OrByExplicitGrantForGeneralManagerAndChairman(string role, PermissionEffect? effect, bool expected) =>
+    public void Access_IsByRoleOnly_AndADenialRemovesIt(string role, PermissionEffect? effect, bool expected) =>
         Assert.Equal(expected, ManagementDashboardAccess.IsAllowed([role], effect));
 
     [Fact]
