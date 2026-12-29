@@ -15,7 +15,8 @@ predicate the count used, so a number and its list always agree.
 
 - Api: `ReportsController` carries `PolicyNames.CsManagerOrGeneralManager`
   — CS Manager, General Manager, Chairman/CEO — and System Administrator
-  passes through the ADR-0024 override. Every other role receives 403.
+  passes through the ADR-0024 override. The read-only Management role may also
+  read it. Every other role receives 403.
 - Web: the `/Reports` folder is gated by `ReportsPolicy` (the same roles),
   and the "Team Performance" nav item is shown to those roles only. That is
   presentation; the Api is the enforcement point. A 403 from the Api is

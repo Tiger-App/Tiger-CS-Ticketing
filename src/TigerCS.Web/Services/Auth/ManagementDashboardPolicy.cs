@@ -1,19 +1,35 @@
 using Microsoft.AspNetCore.Authorization;
 using TigerCS.Application.Modules.ManagementDashboard;
+using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
 
 namespace TigerCS.Web.Services.Auth;
 
 /// <summary>
-/// The Web-side gate on <c>/ManagementDashboard</c> and its navigation item: CS Manager, General Manager, Chairman/CEO and System Administrator - the same role list the
-/// Api's <c>ManagementDashboard</c> policy and <c>ManagementDashboardAppService</c> enforce. Role-only: no per-user permission grant opens it. The Api is the
-/// enforcement point; this decides only what the Web renders, so a refused call shows the Api's 403 as "no permission", never someone else's data.
+/// The Web-side gate on <c>/ManagementDashboard</c> and its navigation item - the rule the Api enforces (<see cref="ManagementDashboardAccess"/>).
+/// The Api is the enforcement point; this decides only what the Web renders.
 /// </summary>
 public static class ManagementDashboardPolicy
 {
     public const string Name = "ManagementDashboard";
 
-    public static bool AppliesTo(CurrentUser? user) => user is not null && ManagementDashboardAccess.IsAllowed(user.Roles);
+    /// <summary>The navigation item: Management and CS Manager only, unless denied. Others who may open the page reach it by its address.</summary>
+    public static bool ShowsInNavigation(CurrentUser? user, ViewerPermissions access) =>
+        user is not null && user.Roles.Any(ManagementDashboardAccess.NavigationRoles.Contains) && !access.IsDenied(Permissions.ManagementDashboardView);
 
     public static void Configure(AuthorizationPolicyBuilder policy) =>
-        policy.RequireAuthenticatedUser().RequireRole(ManagementDashboardAccess.AllowedRoles);
+        policy.RequireAuthenticatedUser().AddRequirements(new ManagementDashboardPageRequirement());
+}
+
+public sealed class ManagementDashboardPageRequirement : IAuthorizationRequirement;
+
+public sealed class ManagementDashboardPageHandler(ViewerAccessService access) : AuthorizationHandler<ManagementDashboardPageRequirement>
+{
+    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, ManagementDashboardPageRequirement requirement)
+    {
+        if (CurrentUser.FromPrincipal(context.User) is not { } user) { return; }
+        var permissions = await access.GetAsync();
+        PermissionEffect? effect = permissions.IsDenied(Permissions.ManagementDashboardView) ? PermissionEffect.Deny
+            : permissions.Granted.Contains(Permissions.ManagementDashboardView) ? PermissionEffect.Grant : null;
+        if (ManagementDashboardAccess.IsAllowed(user.Roles, effect)) { context.Succeed(requirement); }
+    }
 }

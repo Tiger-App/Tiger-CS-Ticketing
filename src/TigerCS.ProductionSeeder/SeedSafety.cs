@@ -150,7 +150,7 @@ public static class SeedSafety
 
     public static readonly IReadOnlyDictionary<string, int> ExpectedCounts = new Dictionary<string, int>
     {
-        ["Roles"] = 9,
+        ["Roles"] = TigerCS.Domain.Modules.IdentityAndAccess.Roles.All.Count,
         ["Departments"] = 8,
         ["Priorities"] = 4,
         ["SlaPolicies"] = 4,

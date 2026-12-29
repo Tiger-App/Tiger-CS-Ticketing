@@ -35,7 +35,8 @@ public abstract class InternalTicketEmailHandler(
     IAuditEntryWriter auditWriter,
     CustomerNotificationPolicy policy,
     CustomerNotificationModePolicy modePolicy,
-    TimeProvider timeProvider) : IOutboxEventHandler
+    TimeProvider timeProvider,
+    IReadOnlyRecipientDirectory? readOnlyRecipients = null) : IOutboxEventHandler
 {
     public abstract string EventType { get; }
 
@@ -102,6 +103,12 @@ public abstract class InternalTicketEmailHandler(
         if (policy.MaxEventAge > TimeSpan.Zero && nowUtc - message.OccurredAtUtc > policy.MaxEventAge)
         {
             return await SkipAsync(ticket, notification, message, CustomerEmailSkipReasons.EventTooOld, cancellationToken);
+        }
+
+        // Stated before the address is looked at: a read-only account is refused whether or not it has one.
+        if (readOnlyRecipients is not null && await readOnlyRecipients.IsReadOnlyEmployeeAsync(recipientId.Value, cancellationToken))
+        {
+            return await SkipAsync(ticket, notification, message, CustomerEmailSkipReasons.ReadOnlyRecipient, cancellationToken);
         }
 
         if (account is null)
@@ -214,10 +221,11 @@ public sealed class AgentAssignedNotificationHandler(
     IAuditEntryWriter auditWriter,
     CustomerNotificationPolicy policy,
     CustomerNotificationModePolicy modePolicy,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IReadOnlyRecipientDirectory? readOnlyRecipients = null)
     : InternalTicketEmailHandler(
         ticketRepository, notificationRepository, emailSender, accountManager, employeeRepository, departmentRepository, contactResolver,
-        subjectResolver, auditWriter, policy, modePolicy, timeProvider)
+        subjectResolver, auditWriter, policy, modePolicy, timeProvider, readOnlyRecipients)
 {
     public override string EventType => OutboxEventTypes.TicketAssignedToAgent;
 
@@ -268,10 +276,11 @@ public sealed class CustomerReplyNotificationHandler(
     IAuditEntryWriter auditWriter,
     CustomerNotificationPolicy policy,
     CustomerNotificationModePolicy modePolicy,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IReadOnlyRecipientDirectory? readOnlyRecipients = null)
     : InternalTicketEmailHandler(
         ticketRepository, notificationRepository, emailSender, accountManager, employeeRepository, departmentRepository, contactResolver,
-        subjectResolver, auditWriter, policy, modePolicy, timeProvider)
+        subjectResolver, auditWriter, policy, modePolicy, timeProvider, readOnlyRecipients)
 {
     public override string EventType => OutboxEventTypes.CustomerReplyReceived;
 

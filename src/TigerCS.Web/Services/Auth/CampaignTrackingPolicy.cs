@@ -11,7 +11,7 @@ public static class CampaignTrackingPolicy
     public const string ViewName = "CampaignTrackingView";
     public const string ManageName = "CampaignTrackingManage";
 
-    public static readonly string[] ViewRoles = [Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator];
+    public static readonly string[] ViewRoles = [Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator, Roles.Management];
 
     public static readonly string[] ManageRoles = [Roles.CsManager, Roles.SystemAdministrator];
 

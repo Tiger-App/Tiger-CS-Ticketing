@@ -26,7 +26,7 @@ public sealed class RequestTypeEditModel(AdminApiClient adminApi, DepartmentsApi
     public IReadOnlyList<AdminUserDto> AllUsers { get; private set; } = [];
     public string? LoadError { get; private set; }
 
-    public static IReadOnlyList<string> FixedRoles => Roles.All;
+    public static IReadOnlyList<string> FixedRoles => Roles.All.Where(Roles.CanBeOperationalTarget).ToList();
 
     public static string PriorityLabel(byte priorityId) => TicketDisplay.PriorityLabel(priorityId);
 

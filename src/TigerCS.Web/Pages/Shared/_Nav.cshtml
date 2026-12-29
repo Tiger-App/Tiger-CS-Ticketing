@@ -17,6 +17,8 @@
     {
         if (access.CanReach(permission, roleRuleSatisfied)) { items.Add((key, label, href)); }
     }
+    // Management Dashboard: shown to Management and CS Manager only, and first in the bar; the Api enforces access regardless.
+    if (ManagementDashboardPolicy.ShowsInNavigation(currentUser, access)) { items.Add(("management", "Management Dashboard", "/ManagementDashboard")); }
     Add("dashboard", "Dashboard", "/Dashboard", Permissions.DashboardView);
     Add("customers", "Customers", "/Customers", Permissions.CustomersView);
     // Customer Units has its own permission (role baseline or an explicit grant from Administration -> Manage Permissions, never when denied).
@@ -33,8 +35,6 @@
     Add("employeereviews", "Employee Reviews", "/EmployeeReviews", Permissions.EmployeeReviewsView, EmployeeReviewsPolicy.AppliesTo(currentUser));
     // Management reports and Administration are role-gated at the Api: the role, or an explicit grant.
     Add("reports", "Team Performance", "/Reports/TeamPerformance", Permissions.ReportsView, ReportsPolicy.AppliesTo(currentUser));
-    // Management Dashboard: role-only (CS Manager, General Manager, Chairman/CEO, System Administrator). Hidden from everyone else; the Api enforces it regardless.
-    if (ManagementDashboardPolicy.AppliesTo(currentUser)) { items.Add(("management", "Management Dashboard", "/ManagementDashboard")); }
     Add("campaigntracking", "Campaign Tracking", "/CampaignTracking", Permissions.CampaignTrackingView, CampaignTrackingPolicy.HasRole(currentUser, CampaignTrackingPolicy.ViewRoles));
     var adminRole = AdministrationPolicy.AppliesTo(currentUser);
     if (access.CanReach(Permissions.AdminUsersView, adminRole) || access.CanReach(Permissions.AdminConfigurationView, adminRole))
@@ -50,7 +50,7 @@
 @{
     // Presentation only: the same visible items as before, grouped for a compact bar. A group (Customers, Performance) shows only the children this
     // employee may reach; with a single reachable child it is rendered as that child's own plain link, and with none it is not rendered at all.
-    string? ActiveGroupOf(string key) => (key is "customers" or "customerunits") ? "customers" : (key is "employeereviews" or "reports" or "management" or "campaigntracking") ? "performance" : null;
+    string? ActiveGroupOf(string key) => (key is "customers" or "customerunits") ? "customers" : (key is "employeereviews" or "reports" or "campaigntracking") ? "performance" : null;
     var entries = new List<(string Key, string Label, string? Href, List<(string Key, string Label, string Href)>? Children)>();
     void Leaf(string key)
     {
@@ -62,11 +62,12 @@
         if (children.Count == 1) { entries.Add((children[0].Key, children[0].Label, children[0].Href, null)); }
         else if (children.Count > 1) { entries.Add((key, label, null, children)); }
     }
+    Leaf("management");
     Leaf("dashboard");
     Group("customers", "Customers", "customers", "customerunits");
     Leaf("tickets");
     Leaf("collections");
-    Group("performance", "Performance", "employeereviews", "reports", "management", "campaigntracking");
+    Group("performance", "Performance", "employeereviews", "reports", "campaigntracking");
     Leaf("admin");
     var activeGroup = ActiveGroupOf(active);
 }

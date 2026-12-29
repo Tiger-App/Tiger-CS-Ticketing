@@ -61,7 +61,7 @@ public class RequestTypeApprovalRequirement
             throw new ArgumentException($"ApprovalType {approvalType} is not a defined approval type.", nameof(approvalType));
         }
 
-        if (targetRoleName is not null && !Roles.All.Contains(targetRoleName))
+        if (targetRoleName is not null && !Roles.CanBeOperationalTarget(targetRoleName))
         {
             throw new ArgumentException($"Role '{targetRoleName}' is not one of the fixed roles.", nameof(targetRoleName));
         }
@@ -86,7 +86,7 @@ public class RequestTypeApprovalRequirement
             throw new ArgumentException($"TargetKind {targetKind} is not a defined target kind.", nameof(targetKind));
         }
 
-        if (targetRoleName is not null && !Roles.All.Contains(targetRoleName))
+        if (targetRoleName is not null && !Roles.CanBeOperationalTarget(targetRoleName))
         {
             throw new ArgumentException($"Role '{targetRoleName}' is not one of the fixed roles.", nameof(targetRoleName));
         }

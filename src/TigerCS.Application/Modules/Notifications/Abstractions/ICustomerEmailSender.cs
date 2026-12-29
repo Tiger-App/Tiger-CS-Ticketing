@@ -92,6 +92,9 @@ public static class CustomerEmailSkipReasons
 {
     public const string NotificationsDisabled = "NotificationsDisabled";
 
+    /// <summary>The recipient holds the read-only Management role, which receives no operational message.</summary>
+    public const string ReadOnlyRecipient = "ReadOnlyRecipient";
+
     public const string NoCustomerEmail = "NoCustomerEmail";
 
     /// <summary>The ticket's lifecycle is owned by an external system (the Queueing System) that notifies the customer itself; TigerCS sends nothing, so the customer never receives two messages.</summary>

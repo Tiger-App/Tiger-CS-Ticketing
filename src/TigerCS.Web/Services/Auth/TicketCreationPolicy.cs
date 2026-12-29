@@ -18,6 +18,12 @@ public static class TicketCreationPolicy
         Roles.SystemAdministrator,
     ];
 
+    /// <summary>The read-only Management role never opens the New Ticket page, nor is offered a link to it.</summary>
+    public const string NewTicketPagePolicy = "NewTicketPage";
+
+    public static bool IsReadOnlyManagement(CurrentUser? user) =>
+        user is not null && user.Roles.Contains(Roles.Management, StringComparer.Ordinal);
+
     public static bool AppliesTo(CurrentUser? user) =>
         user is not null && user.Roles.Any(role => AllowedRoles.Contains(role, StringComparer.Ordinal));
 }

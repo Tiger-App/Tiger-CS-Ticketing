@@ -45,6 +45,7 @@ builder.Services.AddRazorPages(options =>
 
     // Management Dashboard: CS Manager, General Manager, Chairman/CEO, System Administrator - role-only. The Api policy + service are the real protection.
     options.Conventions.AuthorizeFolder("/ManagementDashboard", ManagementDashboardPolicy.Name);
+    options.Conventions.AuthorizePage("/NewTicket", TicketCreationPolicy.NewTicketPagePolicy);
 
     // Administration -> Collections Tower Assignments: served at /Admin/CollectionsTowerAssignments but the page file lives in
     // Pages/Collections, so the /Admin folder's System-Administrator-only rule does not apply to it. It has its own gate: the Collections
@@ -74,6 +75,7 @@ builder.Services.AddTransient<BearerTokenHandler>();
 builder.Services.AddScoped<TicketNameResolver>();
 builder.Services.AddScoped<ViewerAccessService>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, ViewerPermissionHandler>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, ManagementDashboardPageHandler>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, CollectionsAccessHandler>();
 
 // AuthApiClient signs in/out and changes the caller's own password. Login
@@ -185,6 +187,8 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(ReportsPolicy.Name, policy => policy.RequireAuthenticatedUser().AddRequirements(
         new ViewerPermissionRequirement(ReportsPolicy.AllowedRoles, Permissions.ReportsView)));
     options.AddPolicy(ManagementDashboardPolicy.Name, ManagementDashboardPolicy.Configure);
+    options.AddPolicy(TicketCreationPolicy.NewTicketPagePolicy, policy => policy.RequireAuthenticatedUser()
+        .RequireAssertion(context => !context.User.IsInRole(TigerCS.Domain.Modules.IdentityAndAccess.Roles.Management)));
     options.AddPolicy(CampaignTrackingPolicy.ViewName, policy => policy.RequireAuthenticatedUser().AddRequirements(
         new ViewerPermissionRequirement(CampaignTrackingPolicy.ViewRoles, Permissions.CampaignTrackingView)));
     options.AddPolicy(CampaignTrackingPolicy.ManageName, policy => policy.RequireAuthenticatedUser().AddRequirements(

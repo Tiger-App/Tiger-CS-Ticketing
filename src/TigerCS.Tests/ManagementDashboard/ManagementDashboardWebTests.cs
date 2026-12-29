@@ -2,12 +2,15 @@
 extern alias TigerCsWeb;
 
 using System.IO.Compression;
+using TigerCS.Domain.Modules.IdentityAndAccess.Permissions;
 using TigerCS.Application.Modules.ManagementDashboard;
 using TigerCS.Domain.Modules.IdentityAndAccess;
 using TigerCS.Domain.Modules.Ticketing;
 using Workbook = TigerCsWeb::TigerCS.Web.Pages.ManagementDashboard.ManagementDashboardWorkbook;
 using Policy = TigerCsWeb::TigerCS.Web.Services.Auth.ManagementDashboardPolicy;
 using WebUser = TigerCsWeb::TigerCS.Web.Services.Auth.CurrentUser;
+
+using ViewerPermissions = TigerCsWeb::TigerCS.Web.Services.Auth.ViewerPermissions;
 
 namespace TigerCS.Tests.ManagementDashboard;
 
@@ -96,21 +99,33 @@ public class ManagementDashboardWebTests
 
     [Theory]
     [InlineData("CS Manager", true)]
-    [InlineData("General Manager", true)]
-    [InlineData("Chairman/CEO", true)]
-    [InlineData("System Administrator", true)]
+    [InlineData("Management", true)]
+    [InlineData("General Manager", false)]
+    [InlineData("Chairman/CEO", false)]
+    [InlineData("System Administrator", false)]
     [InlineData("CS Agent", false)]
     [InlineData("CS Supervisor", false)]
     [InlineData("Department Head", false)]
     [InlineData("Department Employee", false)]
     [InlineData("Reporting User", false)]
-    public void PageAndNavigation_AreShownOnlyToTheManagementRoles(string role, bool expected) =>
-        Assert.Equal(expected, Policy.AppliesTo(new WebUser(Guid.NewGuid(), "Someone", [role], null)));
+    public void TheNavigationItem_IsForManagementAndCsManagerOnly(string role, bool expected) =>
+        Assert.Equal(expected, Policy.ShowsInNavigation(new WebUser(Guid.NewGuid(), "Someone", [role], null), ViewerPermissions.None));
+
+    [Theory]
+    [InlineData("CS Manager", null, true)]
+    [InlineData("Management", null, true)]
+    [InlineData("System Administrator", null, true)]
+    [InlineData("General Manager", null, false)]
+    [InlineData("General Manager", PermissionEffect.Grant, true)]
+    [InlineData("Chairman/CEO", null, false)]
+    [InlineData("Chairman/CEO", PermissionEffect.Grant, true)]
+    [InlineData("CS Agent", PermissionEffect.Grant, false)]
+    [InlineData("Department Head", PermissionEffect.Grant, false)]
+    [InlineData("Reporting User", PermissionEffect.Grant, false)]
+    [InlineData("CS Manager", PermissionEffect.Deny, false)]
+    public void Access_IsByRole_OrByExplicitGrantForGeneralManagerAndChairman(string role, PermissionEffect? effect, bool expected) =>
+        Assert.Equal(expected, ManagementDashboardAccess.IsAllowed([role], effect));
 
     [Fact]
-    public void NobodySignedIn_SeesNothing() => Assert.False(Policy.AppliesTo(null));
-
-    [Fact]
-    public void TheRoleListUsesTheExistingRoleNames() =>
-        Assert.Equal([Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator], ManagementDashboardAccess.AllowedRoles);
+    public void NobodySignedIn_SeesNothing() => Assert.False(Policy.ShowsInNavigation(null, ViewerPermissions.None));
 }

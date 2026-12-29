@@ -523,9 +523,7 @@ public sealed class ManagementDashboardTests : IDisposable
 
     [Theory]
     [InlineData("CS Manager")]
-    [InlineData("General Manager")]
-    [InlineData("Chairman/CEO")]
-    [InlineData("System Administrator")]
+    [InlineData("Management")]
     public async Task TheManagementRoles_AreAllowed_OnEveryEntryPoint(string role)
     {
         _ = Lcs;

@@ -157,6 +157,9 @@ public static class InfrastructureServiceCollectionExtensions
         // state and touches no scoped service; the other two are scoped
         // because they inject scoped repositories.
         services.AddSingleton<IAuthorizationHandler, SystemAdministratorOverrideHandler>();
+        services.AddScoped<TigerCS.Application.Modules.ManagementDashboard.ManagementDashboardGrant>();
+        services.AddScoped<IAuthorizationHandler, ManagementDashboardHandler>();
+        services.AddSingleton<TigerCS.Application.Modules.Notifications.Abstractions.IReadOnlyRecipientDirectory, TigerCS.Infrastructure.Modules.IdentityAndAccess.ReadOnlyRecipientDirectory>();
 
         services.Configure<ServiceIdentityOptions>(configuration.GetSection(ServiceIdentityOptions.SectionName));
         services.AddSingleton<IServiceIdentityRegistry, ServiceIdentityRegistry>();
@@ -634,7 +637,7 @@ public static class InfrastructureServiceCollectionExtensions
                 // ticket endpoint consumes this policy: whether GM/Chairman/
                 // SysAdmin's cross-department reach should extend beyond View.
                 Roles.CsAgent, Roles.CsSupervisor, Roles.CsManager,
-                Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator
+                Roles.GeneralManager, Roles.ChairmanCeo, Roles.SystemAdministrator, Roles.Management
             ]))
             .Build());
 
@@ -654,13 +657,13 @@ public static class InfrastructureServiceCollectionExtensions
         // Read access to reports (Team Performance): the management tier plus
         // the read-only executive. A read policy only; nothing on it mutates.
         options.AddPolicy(PolicyNames.ReportsRead, Base()
-            .RequireRole(Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo)
+            .RequireRole(Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo, Roles.Management)
             .Build());
 
-        // The Management Dashboard: CS Manager, General Manager and Chairman/CEO - the management tier ReportsRead already names - plus System Administrator
-        // through the central override. Role-only on purpose (no per-user permission grant widens it): "exclusively" those roles.
+        // The Management Dashboard: Management and CS Manager only. Its own requirement rather than RequireRole, so neither the System Administrator
+        // override nor a per-user permission grant can widen it.
         options.AddPolicy(PolicyNames.ManagementDashboard, Base()
-            .RequireRole(Roles.CsManager, Roles.GeneralManager, Roles.ChairmanCeo)
+            .AddRequirements(new ManagementDashboardRequirement())
             .Build());
 
         options.AddPolicy(PolicyNames.SystemAdministrator, Base()

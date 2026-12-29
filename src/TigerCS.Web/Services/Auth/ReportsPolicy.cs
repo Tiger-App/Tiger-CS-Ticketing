@@ -20,7 +20,8 @@ public static class ReportsPolicy
         Roles.CsManager,
         Roles.GeneralManager,
         Roles.ChairmanCeo,
-        Roles.SystemAdministrator
+        Roles.SystemAdministrator,
+        Roles.Management
     ];
 
     public static bool AppliesTo(CurrentUser? user) =>

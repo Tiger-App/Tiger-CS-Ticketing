@@ -163,7 +163,7 @@ public class AuthController(
     /// <response code="422">The current password did not verify (<c>CURRENT_PASSWORD_INCORRECT</c>), or the new password violates the policy (<c>errors</c> lists each reason).</response>
     [HttpPost("change-password")]
     [AllowServiceIdentity]
-    [AllowReadOnlyCallerWrite]
+    [AllowReadOnlyCallerWrite(OwnAccount = true)]
     [Authorize(Policy = PolicyNames.AuthenticatedStaff)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -225,7 +225,7 @@ public class AuthController(
     /// <response code="204">Signed out.</response>
     [HttpPost("logout")]
     [AllowServiceIdentity]
-    [AllowReadOnlyCallerWrite]
+    [AllowReadOnlyCallerWrite(OwnAccount = true)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {

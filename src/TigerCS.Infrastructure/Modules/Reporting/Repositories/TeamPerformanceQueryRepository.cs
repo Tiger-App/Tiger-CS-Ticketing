@@ -1,3 +1,4 @@
+using TigerCS.Domain.Modules.IdentityAndAccess;
 using Microsoft.EntityFrameworkCore;
 using TigerCS.Application.Modules.Reporting.Abstractions;
 using TigerCS.Application.Modules.Reporting.Dto;
@@ -105,7 +106,9 @@ public sealed class TeamPerformanceQueryRepository(TigerCsDbContext dbContext) :
                     .Select(m => new TeamPerformanceDepartmentRow(m.DepartmentId, m.Name, m.Code, m.IsPrimary))
                     .ToList());
 
+        // A Management account monitors the work; it is not a member of the team being measured.
         return employees
+            .Where(e => !rolesByEmployee.GetValueOrDefault(e.EmployeeId, []).Contains(Roles.Management))
             .Select(e => new TeamPerformanceEmployeeRow(
                 e.EmployeeId, e.DisplayName,
                 rolesByEmployee.GetValueOrDefault(e.EmployeeId, []),

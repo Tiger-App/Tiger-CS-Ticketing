@@ -20,6 +20,13 @@ public static class Roles
     public const string SystemAdministrator = "System Administrator";
     public const string ReportingUser = "Reporting User";
 
+    /// <summary>
+    /// Executive monitoring and reporting only. Strictly read-only and exclusive: it is never combined with another role, never joins a
+    /// department (so it is never assigned, routed to or queued), and every mutating request is refused except the account's own sign-out and
+    /// password change.
+    /// </summary>
+    public const string Management = "Management";
+
     public static readonly IReadOnlyList<string> All =
     [
         CsAgent,
@@ -30,8 +37,12 @@ public static class Roles
         GeneralManager,
         ChairmanCeo,
         SystemAdministrator,
-        ReportingUser
+        ReportingUser,
+        Management
     ];
+
+    /// <summary>The roles that can be named as the target or supervisor of operational work (approvals, department workflow settings).</summary>
+    public static bool CanBeOperationalTarget(string roleName) => All.Contains(roleName) && roleName != Management;
 
     /// <summary>
     /// Roles that are read-only by agreed management decision: Chairman/CEO
@@ -41,13 +52,13 @@ public static class Roles
     /// anything; a caller who additionally holds a working role keeps that
     /// role's authority (a user may hold several roles).
     /// </summary>
-    public static readonly IReadOnlyCollection<string> ReadOnly = [ChairmanCeo, ReportingUser];
+    public static readonly IReadOnlyCollection<string> ReadOnly = [ChairmanCeo, ReportingUser, Management];
 
-    /// <summary>True when the caller holds at least one role and every role it holds is read-only.</summary>
+    /// <summary>True when the caller holds <see cref="Management"/> (whatever else it holds), or holds at least one role and every role it holds is read-only.</summary>
     public static bool IsReadOnlyCaller(IReadOnlyCollection<string> callerRoles)
     {
         ArgumentNullException.ThrowIfNull(callerRoles);
-        return callerRoles.Count > 0 && callerRoles.All(ReadOnly.Contains);
+        return callerRoles.Contains(Management) || (callerRoles.Count > 0 && callerRoles.All(ReadOnly.Contains));
     }
 
     /// <summary>High-level descriptions for GET /api/roles (MVP-API-Contracts.md §1.5).</summary>
@@ -61,6 +72,7 @@ public static class Roles
         [GeneralManager] = "Receives Level 3 escalations and initiates Level 4; views all reports/dashboards.",
         [ChairmanCeo] = "Receives Level 4 escalations only; read-only access to all tickets and executive reports.",
         [SystemAdministrator] = "Full technical administration: user activation/deactivation, role assignment, system configuration.",
-        [ReportingUser] = "Read-only access to reports and dashboards; no ticket actions."
+        [ReportingUser] = "Read-only access to reports and dashboards; no ticket actions.",
+        [Management] = "Executive monitoring and reporting only: Management Dashboard, reports, campaign performance, ticket details and Excel exports. Strictly read-only; never assigned tickets."
     };
 }

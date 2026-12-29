@@ -35,7 +35,8 @@ public static class SmsServiceCollectionExtensions
         services.AddScoped<ISmsSender>(sp => new CustomerDeliveryGuardSmsSender(
             CreateProvider(sp),
             sp.GetRequiredService<CustomerNotificationModePolicy>(),
-            sp.GetRequiredService<ILogger<CustomerDeliveryGuardSmsSender>>()));
+            sp.GetRequiredService<ILogger<CustomerDeliveryGuardSmsSender>>(),
+            sp.GetService<TigerCS.Application.Modules.Notifications.Abstractions.IReadOnlyRecipientDirectory>()));
 
         return services;
     }

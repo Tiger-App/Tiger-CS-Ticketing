@@ -13,7 +13,7 @@
 <div class="panel__header">
     <div class="panel__lead">
         <span class="panel__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M21 3 3 10l7 3 3 7 8-17Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 13l11-10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <h2 class="panel__title" title="Latest actual sending per company and channel in the period">Latest Campaigns</h2>
+        <h2 class="panel__title" title="Every campaign sent in the period, with its figures for that period. Without chosen dates: this month to today (UAE)">Campaigns@(report is null ? "" : $" · {report.From.ToString("d MMM", CultureInfo.InvariantCulture)} – {report.To.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}")</h2>
     </div>
     <a class="link-muted" href="@Model.ReportHref">View Report</a>
 </div>
@@ -40,36 +40,36 @@ else
     {
         <p>You have no company assigned in Campaign Tracking.</p>
     }
-    else if (Model.Latest.Count == 0)
+    else if (Model.Campaigns.Count == 0)
     {
-        <p data-campaigns="none">@(unread ? "Sending results could not be read, so the latest sending is not known." : "No campaign sending was recorded in this period.")</p>
+        <p data-campaigns="none">@(unread ? "Sending results could not be read, so the campaigns of this period are not known." : "No campaign sending was recorded in this period.")</p>
     }
     else
     {
         <div class="table-scroll">
             <table class="mgmt-runs">
-                <thead><tr><th>Campaign</th><th>Attempts</th><th title="@(Model.Latest.Any(x => x.Channel == "Voice") ? TigerCS.Web.Pages.CampaignTracking.IndexModel.VoiceSuccessNote : null)">Success</th><th>Failed</th><th title="Attempts still pending or with no recognised outcome">Unknown</th></tr></thead>
+                <thead><tr><th>Campaign</th><th>Attempts</th><th title="@(Model.Campaigns.Any(x => x.Channel == "Voice") ? TigerCS.Web.Pages.CampaignTracking.IndexModel.VoiceSuccessNote : null)">Success</th><th>Failed</th><th title="Attempts still pending or with no recognised outcome">Unknown</th></tr></thead>
                 <tbody>
-                    @foreach (var x in Model.Latest)
+                    @foreach (var x in Model.Campaigns)
                     {
                         var o = x.Outcome;
                         <tr data-campaign="@x.CampaignId" data-channel="@x.Channel">
                             <td class="mgmt-runs__name">
                                 <strong>@x.CampaignName</strong>
-                                <span title="Latest conversation @UaeCalendar.ToUae(x.LastUtc).ToString("HH:mm", CultureInfo.InvariantCulture) UAE">@x.Company · @x.Channel · @x.SendingDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</span>
+                                <span title="@(x.LastUtc is { } at ? $"Last sent; latest conversation {UaeCalendar.ToUae(at).ToString("HH:mm", CultureInfo.InvariantCulture)} UAE" : "Genesys reported activity but returned no conversation")">@x.Company · @x.Channel · @(x.LastSendingDate?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) ?? "date not known")</span>
                                 @if (o.Total.Value is > 0)
                                 {
                                     @await Html.PartialAsync("_ManagementBar", new ManagementBarView("mgmt-runs__bar",
                                         [new("mgmt-runs__bar--ok", (int)(o.Success.Value ?? 0)), new("mgmt-runs__bar--no", (int)(o.Failed.Value ?? 0)), new("mgmt-runs__bar--open", o.Unclassified)]))
                                 }
                             </td>
-                            <td>@if (o.Total.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "all")">@Text(o.Total)</a> } else { @Text(o.Total) }</td>
-                            <td class="mgmt-runs__ok">@if (o.Success.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "success")">@Text(o.Success)</a> } else { @Text(o.Success) }<small>@(o.SuccessRate is { } rate ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" : "—")</small></td>
-                            <td class="mgmt-runs__no">@if (o.Failed.Value is not null) { <a href="@ManagementCampaignsView.RecordsHref(x, "failed")">@Text(o.Failed)</a> } else { @Text(o.Failed) }<small>@Share(o.Failed.Value, o.Total)</small></td>
+                            <td>@if (o.Total.Value is not null) { <a href="@Model.RecordsHref(x, "all")">@Text(o.Total)</a> } else { @Text(o.Total) }</td>
+                            <td class="mgmt-runs__ok">@if (o.Success.Value is not null) { <a href="@Model.RecordsHref(x, "success")">@Text(o.Success)</a> } else { @Text(o.Success) }<small>@(o.SuccessRate is { } rate ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" : "—")</small></td>
+                            <td class="mgmt-runs__no">@if (o.Failed.Value is not null) { <a href="@Model.RecordsHref(x, "failed")">@Text(o.Failed)</a> } else { @Text(o.Failed) }<small>@Share(o.Failed.Value, o.Total)</small></td>
                             <td class="mgmt-runs__open">
                                 @if (o.Total.Value is null) { @:—
                                 }
-                                else if (o.Unclassified > 0) { <a data-stat="pending-unknown" href="@ManagementCampaignsView.RecordsHref(x, "open")" title="@o.Pending.ToString("N0", CultureInfo.InvariantCulture) pending, @o.Unknown.ToString("N0", CultureInfo.InvariantCulture) with no recognised outcome">@o.Unclassified.ToString("N0", CultureInfo.InvariantCulture)</a> }
+                                else if (o.Unclassified > 0) { <a data-stat="pending-unknown" href="@Model.RecordsHref(x, "open")" title="@o.Pending.ToString("N0", CultureInfo.InvariantCulture) pending, @o.Unknown.ToString("N0", CultureInfo.InvariantCulture) with no recognised outcome">@o.Unclassified.ToString("N0", CultureInfo.InvariantCulture)</a> }
                                 else { @:0
                                 }
                                 <small>@Share(o.Total.Value is null ? null : o.Unclassified, o.Total)</small>
@@ -77,6 +77,19 @@ else
                         </tr>
                     }
                 </tbody>
+                <tfoot>
+                    @foreach (var total in Model.Totals.Where(t => Model.Campaigns.Any(x => x.Channel == t.Channel)))
+                    {
+                        var o = total.Outcome;
+                        <tr data-campaign-total="@total.Channel">
+                            <td class="mgmt-runs__name"><strong>Total @total.Channel</strong></td>
+                            <td>@Text(o.Total)</td>
+                            <td class="mgmt-runs__ok">@Text(o.Success)<small>@(o.SuccessRate is { } rate ? rate.ToString("0.00", CultureInfo.InvariantCulture) + "%" : "—")</small></td>
+                            <td class="mgmt-runs__no">@Text(o.Failed)<small>@Share(o.Failed.Value, o.Total)</small></td>
+                            <td class="mgmt-runs__open">@(o.Total.Value is null ? "—" : o.Unclassified.ToString("N0", CultureInfo.InvariantCulture))</td>
+                        </tr>
+                    }
+                </tfoot>
             </table>
         </div>
     }
