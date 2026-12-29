@@ -124,9 +124,9 @@ Persisted on the ticket as `Tickets.Company` (`tinyint NULL`: 1 Tiger Properties
 
 ## Layout (executive redesign)
 
-UI only: no calculation, classification, authorization, filter, export or drill-down changed, and there is no migration. Styles are scoped to `.mgmt-page` / `.mgmt-exec` in `site.css`.
+UI only: no calculation, classification, authorization, filter, export or drill-down changed, and there is no migration. The page carries the operational Dashboard's `.dashboard-workspace` and `.dashboard-compact` classes; its own rules under `.mgmt-exec` in `site.css` set layout and chart marks only.
 
-* A light theme: white panels on off-white, navy type, champagne gold accents, muted chart colours.
+* The same visual identity as `/Dashboard`: background, cards, KPI icon tiles, panel headers, buttons, fields, content width, and the same hues for charts and bars. Change the look on the Dashboard's rules and tokens, not here.
 * One KPI band: **Selected period** (Received, Closure Rate, SLA Compliance, Customer Satisfaction) and **Current backlog** (Open, Awaiting Closure, SLA Breached).
 * A company comparison table: Received (with share and bar), Closed, Human / AI / Other, Closure Rate, SLA, CSAT, Open, Awaiting, Breached. Unclassified is a row only when it has tickets.
 * **Show departments** opens the detail table with every company and department figure, and the totals.

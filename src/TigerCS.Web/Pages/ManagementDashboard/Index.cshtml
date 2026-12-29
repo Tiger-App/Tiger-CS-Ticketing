@@ -14,12 +14,12 @@
     var data = Model.Data;
 }
 
-<div class="page mgmt-page mgmt-exec">
-    <header class="mgmt-head">
+<div class="page mgmt-page mgmt-exec dashboard-workspace dashboard-compact">
+    <header class="page-header dash-head mgmt-head">
         <h1 class="page-title">Management Dashboard</h1>
         @if (data is not null)
         {
-            <form class="mgmt-filters" method="get" action="/ManagementDashboard" data-pinned="@(Model.DateFrom is not null || Model.DateTo is not null ? "true" : "false")" aria-label="Management Dashboard filters">
+            <form class="filter-bar mgmt-filters" method="get" action="/ManagementDashboard" data-pinned="@(Model.DateFrom is not null || Model.DateTo is not null ? "true" : "false")" aria-label="Management Dashboard filters">
                 <div class="mgmt-filters__field">
                     <label class="field-label" for="dateFrom">From</label>
                     <input class="field-input" type="date" id="dateFrom" name="dateFrom" value="@DateValue(Model.DateFrom ?? data.DateFrom)" />
@@ -30,7 +30,7 @@
                 </div>
                 <div class="mgmt-filters__field">
                     <label class="field-label" for="company">Company</label>
-                    <select class="field-input" id="company" name="company">
+                    <select class="field-select" id="company" name="company">
                         <option value="">All</option>
                         @foreach (var option in data.CompanyOptions ?? [])
                         {
@@ -41,7 +41,7 @@
                 </div>
                 <div class="mgmt-filters__field">
                     <label class="field-label" for="emirate">Emirate</label>
-                    <select class="field-input" id="emirate" name="emirate" title="Applies to campaigns only: tickets have no recorded emirate">
+                    <select class="field-select" id="emirate" name="emirate" title="Applies to campaigns only: tickets have no recorded emirate">
                         <option value="">All</option>
                         @foreach (var emirate in CustomerProfileEditAppService.Emirates)
                         {
@@ -51,7 +51,7 @@
                 </div>
                 <div class="mgmt-filters__field">
                     <label class="field-label" for="departmentId">Department</label>
-                    <select class="field-input" id="departmentId" name="departmentId">
+                    <select class="field-select" id="departmentId" name="departmentId">
                         <option value="">All</option>
                         @foreach (var department in data.Departments ?? [])
                         {
@@ -62,7 +62,7 @@
                 <button type="submit" class="btn btn-sm mgmt-apply">Apply</button>
                 @if (Model.HasFilters)
                 {
-                    <a class="btn btn-sm" href="/ManagementDashboard">Clear</a>
+                    <a class="btn btn-ghost btn-sm" href="/ManagementDashboard">Clear</a>
                 }
             </form>
         }
@@ -103,66 +103,87 @@
                 <p class="mgmt-status__problem" data-mgmt="refresh-problem" role="alert" hidden></p>
                 <a class="btn btn-sm" data-mgmt="refresh" href="@Model.RefreshHref">Refresh</a>
                 <button type="button" class="btn btn-sm" data-mgmt="open-more">Sources &amp; closures</button>
-                <a class="btn btn-sm mgmt-export" id="mgmt-export" href="@Model.ExportHref">Export Excel</a>
+                <a class="btn btn-sm btn-gold mgmt-export" id="mgmt-export" href="@Model.ExportHref">Export Excel</a>
             </div>
 
-            <section class="mgmt-kpis" aria-label="Overall summary" data-mgmt="overall">
+            <section class="dash-kpi-panel mgmt-kpis" aria-label="Overall summary" data-mgmt="overall">
                 <div class="mgmt-kpis__group mgmt-kpis__group--period">
-                    <h2 class="mgmt-kpis__title">Selected period</h2>
-                    <dl class="mgmt-kpis__row">
-                        <div class="mgmt-kpi">
-                            <dt>Received</dt>
-                            <dd><a class="mgmt-kpi__value" data-stat="received" href="@Model.TicketsHref(all, ManagementMetric.Total)">@IndexModel.Count(total.TotalTickets)</a></dd>
-                            <dd class="mgmt-kpi__sub">tickets created</dd>
+                    <h2 class="dash-closure__title mgmt-kpis__title">Selected period</h2>
+                    <dl class="kpi-grid mgmt-kpis__row">
+                        <div class="kpi-card kpi-card--icon mgmt-kpi" data-kpi="open">
+                            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="5" y="4" width="14" height="16" rx="1.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 9h6M9 13h6M9 17h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                            <div class="kpi-card__body">
+                                <dt>Received</dt>
+                                <dd><a class="mgmt-kpi__value" data-stat="received" href="@Model.TicketsHref(all, ManagementMetric.Total)">@IndexModel.Count(total.TotalTickets)</a></dd>
+                                <dd class="mgmt-kpi__sub">tickets created</dd>
+                            </div>
                         </div>
-                        <div class="mgmt-kpi">
-                            <dt title="Of the tickets received in the period, the share that is closed now">Closure Rate</dt>
-                            <dd><span class="mgmt-kpi__value">@IndexModel.Percent(total.ClosureRatePercent)</span></dd>
-                            <dd class="mgmt-kpi__sub"><a data-stat="closure-rate" href="@Model.TicketsHref(all, ManagementMetric.CreatedThenClosed)">@IndexModel.Count(total.CreatedThenClosedTickets) closed</a> · <span data-stat="created-awaiting">@IndexModel.Count(total.CreatedStillOpenTickets) open · @IndexModel.Count(total.CreatedAwaitingClosureTickets) awaiting</span></dd>
+                        <div class="kpi-card kpi-card--icon mgmt-kpi" data-kpi="reviewed">
+                            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                            <div class="kpi-card__body">
+                                <dt title="Of the tickets received in the period, the share that is closed now">Closure Rate</dt>
+                                <dd><span class="mgmt-kpi__value">@IndexModel.Percent(total.ClosureRatePercent)</span></dd>
+                                <dd class="mgmt-kpi__sub"><a data-stat="closure-rate" href="@Model.TicketsHref(all, ManagementMetric.CreatedThenClosed)">@IndexModel.Count(total.CreatedThenClosedTickets) closed</a> · <span data-stat="created-awaiting">@IndexModel.Count(total.CreatedStillOpenTickets) open · @IndexModel.Count(total.CreatedAwaitingClosureTickets) awaiting</span></dd>
+                            </div>
                         </div>
-                        <div class="mgmt-kpi">
-                            <dt title="@IndexModel.SlaHint">SLA Compliance</dt>
-                            <dd><span class="mgmt-kpi__value">@IndexModel.Percent(total.SlaCompliancePercent)</span></dd>
-                            <dd class="mgmt-kpi__sub">@(total.SlaEvaluated > 0 ? $"{IndexModel.Count(total.SlaMet)} met of {IndexModel.Count(total.SlaEvaluated)}" : "Nothing evaluated")</dd>
+                        <div class="kpi-card kpi-card--icon mgmt-kpi" data-kpi="agent">
+                            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l8 3v6c0 4.5-3.4 7.8-8 9-4.6-1.2-8-4.5-8-9V6l8-3Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                            <div class="kpi-card__body">
+                                <dt title="@IndexModel.SlaHint">SLA Compliance</dt>
+                                <dd><span class="mgmt-kpi__value">@IndexModel.Percent(total.SlaCompliancePercent)</span></dd>
+                                <dd class="mgmt-kpi__sub">@(total.SlaEvaluated > 0 ? $"{IndexModel.Count(total.SlaMet)} met of {IndexModel.Count(total.SlaEvaluated)}" : "Nothing evaluated")</dd>
+                            </div>
                         </div>
-                        <div class="mgmt-kpi">
-                            <dt title="Average Review Score">Customer Satisfaction</dt>
-                            <dd>
-                                @if (total.AverageReviewScore is { } score)
-                                {
-                                    <a class="mgmt-kpi__value" data-stat="review-score" href="@Model.TicketsHref(all, ManagementMetric.ReviewScore)">@IndexModel.Score(total.AverageReviewScore)<small> / 5</small></a>
-                                    <svg class="mgmt-stars" viewBox="0 0 100 20" aria-hidden="true">
-                                        <clipPath id="mgmt-stars-clip"><rect width="@((score * 20).ToString("0.#", CultureInfo.InvariantCulture))" height="20" /></clipPath>
-                                        <text y="16" textLength="100">★★★★★</text>
-                                        <text class="mgmt-stars__on" y="16" textLength="100" clip-path="url(#mgmt-stars-clip)">★★★★★</text>
-                                    </svg>
-                                }
-                                else
-                                {
-                                    <span class="mgmt-kpi__value">@IndexModel.NotAvailable</span>
-                                }
-                            </dd>
-                            <dd class="mgmt-kpi__sub"><a data-stat="reviewed" href="@Model.TicketsHref(all, ManagementMetric.Reviewed)">@IndexModel.Count(total.ReviewedTickets) reviewed</a> · <a data-stat="not-reviewed" href="@Model.TicketsHref(all, ManagementMetric.NotReviewed)">@IndexModel.Count(total.NotReviewedTickets) not</a>@(data.ReviewsAreTestMode ? " · test mode" : "")</dd>
+                        <div class="kpi-card kpi-card--icon mgmt-kpi" data-kpi="approval">
+                            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.9L12 3.5Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                            <div class="kpi-card__body">
+                                <dt title="Average Review Score">Customer Satisfaction</dt>
+                                <dd>
+                                    @if (total.AverageReviewScore is { } score)
+                                    {
+                                        <a class="mgmt-kpi__value" data-stat="review-score" href="@Model.TicketsHref(all, ManagementMetric.ReviewScore)">@IndexModel.Score(total.AverageReviewScore)<small> / 5</small></a>
+                                        <svg class="mgmt-stars" viewBox="0 0 100 20" aria-hidden="true">
+                                            <clipPath id="mgmt-stars-clip"><rect width="@((score * 20).ToString("0.#", CultureInfo.InvariantCulture))" height="20" /></clipPath>
+                                            <text y="16" textLength="100">★★★★★</text>
+                                            <text class="mgmt-stars__on" y="16" textLength="100" clip-path="url(#mgmt-stars-clip)">★★★★★</text>
+                                        </svg>
+                                    }
+                                    else
+                                    {
+                                        <span class="mgmt-kpi__value">@IndexModel.NotAvailable</span>
+                                    }
+                                </dd>
+                                <dd class="mgmt-kpi__sub"><a data-stat="reviewed" href="@Model.TicketsHref(all, ManagementMetric.Reviewed)">@IndexModel.Count(total.ReviewedTickets) reviewed</a> · <a data-stat="not-reviewed" href="@Model.TicketsHref(all, ManagementMetric.NotReviewed)">@IndexModel.Count(total.NotReviewedTickets) not</a>@(data.ReviewsAreTestMode ? " · test mode" : "")</dd>
+                            </div>
                         </div>
                     </dl>
                 </div>
                 <div class="mgmt-kpis__group mgmt-kpis__group--backlog">
-                    <h2 class="mgmt-kpis__title">Current backlog</h2>
-                    <dl class="mgmt-kpis__row">
-                        <div class="mgmt-kpi">
-                            <dt>Open</dt>
-                            <dd><a class="mgmt-kpi__value" data-stat="open" href="@Model.TicketsHref(all, ManagementMetric.Open)">@IndexModel.Count(total.OpenTickets)</a></dd>
-                            <dd class="mgmt-kpi__sub">active tickets</dd>
+                    <h2 class="dash-closure__title mgmt-kpis__title">Current backlog</h2>
+                    <dl class="kpi-grid mgmt-kpis__row">
+                        <div class="kpi-card kpi-card--icon mgmt-kpi" data-kpi="mine">
+                            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 6h16M4 12h16M4 18h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                            <div class="kpi-card__body">
+                                <dt>Open</dt>
+                                <dd><a class="mgmt-kpi__value" data-stat="open" href="@Model.TicketsHref(all, ManagementMetric.Open)">@IndexModel.Count(total.OpenTickets)</a></dd>
+                                <dd class="mgmt-kpi__sub">active tickets</dd>
+                            </div>
                         </div>
-                        <div class="mgmt-kpi">
-                            <dt title="Resolved, not closed">Awaiting Closure</dt>
-                            <dd><a class="mgmt-kpi__value" data-stat="awaiting" href="@Model.TicketsHref(all, ManagementMetric.AwaitingClosure)">@IndexModel.Count(total.AwaitingClosureTickets)</a></dd>
-                            <dd class="mgmt-kpi__sub">resolved, not closed</dd>
+                        <div class="kpi-card kpi-card--icon mgmt-kpi" data-kpi="due">
+                            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                            <div class="kpi-card__body">
+                                <dt title="Resolved, not closed">Awaiting Closure</dt>
+                                <dd><a class="mgmt-kpi__value" data-stat="awaiting" href="@Model.TicketsHref(all, ManagementMetric.AwaitingClosure)">@IndexModel.Count(total.AwaitingClosureTickets)</a></dd>
+                                <dd class="mgmt-kpi__sub">resolved, not closed</dd>
+                            </div>
                         </div>
-                        <div class="mgmt-kpi mgmt-kpi--@IndexModel.BreachTone(total.SlaBreachedTickets)">
-                            <dt>SLA Breached</dt>
-                            <dd><a class="mgmt-kpi__value" data-stat="breached" href="@Model.TicketsHref(all, ManagementMetric.SlaBreached)">@IndexModel.Count(total.SlaBreachedTickets)</a></dd>
-                            <dd class="mgmt-kpi__sub">@(total.SlaBreachedTickets > 0 ? "needs attention" : "none breached")</dd>
+                        <div class="kpi-card kpi-card--icon mgmt-kpi kpi-card--@IndexModel.BreachTone(total.SlaBreachedTickets)" data-kpi="sla">
+                            <span class="kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 9v4M12 17h.01M10.3 3.9 2.5 18a1.6 1.6 0 0 0 1.4 2.4h16.2a1.6 1.6 0 0 0 1.4-2.4L13.7 3.9a1.6 1.6 0 0 0-2.8 0Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                            <div class="kpi-card__body">
+                                <dt>SLA Breached</dt>
+                                <dd><a class="mgmt-kpi__value" data-stat="breached" href="@Model.TicketsHref(all, ManagementMetric.SlaBreached)">@IndexModel.Count(total.SlaBreachedTickets)</a></dd>
+                                <dd class="mgmt-kpi__sub">@(total.SlaBreachedTickets > 0 ? "needs attention" : "none breached")</dd>
+                            </div>
                         </div>
                     </dl>
                 </div>
@@ -178,9 +199,12 @@
                 };
             }
             <div class="mgmt-main">
-                <section class="mgmt-card mgmt-compare" aria-label="Company summaries">
-                    <div class="mgmt-section-head">
-                        <h2 class="mgmt-section-title">Company performance</h2>
+                <section class="panel mgmt-compare" aria-label="Company summaries">
+                    <div class="panel__header">
+                        <div class="panel__lead">
+                            <span class="panel__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 10h4a1 1 0 0 1 1 1v10M3 21h18M8 8h3M8 12h3M8 16h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                            <h2 class="panel__title">Company performance</h2>
+                        </div>
                         <label class="mgmt-toggle"><input type="checkbox" id="mgmt-show-departments" /> Show departments</label>
                     </div>
                     <div class="table-scroll">
@@ -233,8 +257,14 @@
                     </div>
                 </section>
 
-                <section class="mgmt-card mgmt-resolution" aria-label="Resolution">
-                    <h2 class="mgmt-section-title">Resolution <span>closed in the period</span></h2>
+                <section class="panel mgmt-resolution" aria-label="Resolution">
+                    <div class="panel__header">
+                        <div class="panel__lead">
+                            <span class="panel__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12.5l2.7 2.7L16 9.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                            <h2 class="panel__title">Resolution</h2>
+                        </div>
+                        <span class="panel__basis">closed in the period</span>
+                    </div>
                     <div class="mgmt-resolution__body">
                         <div class="mgmt-donut">
                             <svg viewBox="0 0 40 40" aria-hidden="true">
@@ -258,8 +288,13 @@
                 </section>
             </div>
 
-            <section class="mgmt-card mgmt-departments" aria-label="Companies and departments">
-                <h2 class="mgmt-section-title">Departments</h2>
+            <section class="panel mgmt-departments" aria-label="Companies and departments">
+                <div class="panel__header">
+                    <div class="panel__lead">
+                        <span class="panel__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 10h4a1 1 0 0 1 1 1v10M3 21h18M8 8h3M8 12h3M8 16h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                        <h2 class="panel__title">Departments</h2>
+                    </div>
+                </div>
                 <div class="table-scroll">
                     <table class="mgmt-table">
                         <thead>
@@ -303,13 +338,20 @@
                 </div>
             </section>
 
-            <section class="mgmt-card mgmt-campaigns" aria-label="Latest campaign summary" data-mgmt="campaigns" data-campaigns-src="@Model.CampaignsHref">
-                <h2 class="mgmt-panel__title">Latest Campaigns</h2>
-                <p class="text-secondary">Loading campaign results…</p>
-                <noscript><a href="/CampaignTracking">Open Campaign Tracking</a></noscript>
+            <section class="panel mgmt-campaigns" aria-label="Latest campaign summary" data-mgmt="campaigns" data-campaigns-src="@Model.CampaignsHref">
+                <div class="panel__header">
+                    <div class="panel__lead">
+                        <span class="panel__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M21 3 3 10l7 3 3 7 8-17Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 13l11-10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                        <h2 class="panel__title">Latest Campaigns</h2>
+                    </div>
+                </div>
+                <div class="mgmt-campaigns__body">
+                    <p class="text-secondary">Loading campaign results…</p>
+                    <noscript><a href="/CampaignTracking">Open Campaign Tracking</a></noscript>
+                </div>
             </section>
 
-            <details class="mgmt-more" id="mgmt-more">
+            <details class="filter-disclosure mgmt-more" id="mgmt-more">
                 <summary>Ticket sources and closures</summary>
                 @await Html.PartialAsync("_ManagementBreakdowns", Model)
             </details>
