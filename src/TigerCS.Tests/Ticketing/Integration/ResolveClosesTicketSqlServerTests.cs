@@ -1,12 +1,14 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TigerCS.Application.Modules.CustomerVerification.Dto;
 using TigerCS.Application.Modules.IdentityAndAccess.Dto;
 using TigerCS.Application.Modules.Notifications.Abstractions;
+using TigerCS.Application.Modules.SlaAndEscalation.Abstractions;
 using TigerCS.Application.Modules.SlaAndEscalation.Dto;
 using TigerCS.Application.Modules.SlaAndEscalation.Services;
 using TigerCS.Application.Modules.Ticketing.Dto;
@@ -14,6 +16,7 @@ using TigerCS.Domain.Modules.IdentityAndAccess;
 using TigerCS.Domain.Modules.Notifications;
 using TigerCS.Domain.Modules.SlaAndEscalation;
 using TigerCS.Domain.Modules.Ticketing;
+using TigerCS.Infrastructure.Modules.SlaAndEscalation.Repositories;
 using TigerCS.Infrastructure.Persistence;
 using TigerCS.Tests.IdentityAndAccess.Integration;
 
@@ -23,11 +26,12 @@ namespace TigerCS.Tests.Ticketing.Integration;
 /// An explicit Resolve closes the ticket in the same transaction: the real Api over a REAL SQL Server (transactions, row versions,
 /// unique indexes). Without <c>TIGERCS_TEST_SQL_SERVER</c> these are reported SKIPPED.
 /// </summary>
-public sealed class ResolveClosesTicketSqlServerTests : IDisposable
+public sealed partial class ResolveClosesTicketSqlServerTests : IDisposable
 {
     private readonly string? _master = Environment.GetEnvironmentVariable(VisibilitySqlServerFactAttribute.Variable);
     private readonly string _database = $"TigerCsResolveClose_{Guid.NewGuid():N}";
     private TigerCsApiFactory? _factory;
+    private readonly Interleave _interleave = new();
 
     private sealed record Scenario(long TicketId, int DepartmentId, HttpClient Worker, Guid WorkerId, HttpClient Head, string RowVersion);
 
@@ -49,7 +53,12 @@ public sealed class ResolveClosesTicketSqlServerTests : IDisposable
             await context.Database.MigrateAsync();
         }
 
-        _factory = new TigerCsApiFactory { SqlServerConnectionString = connectionString };
+        _factory = new TigerCsApiFactory
+        {
+            SqlServerConnectionString = connectionString,
+            ExtraServices = services => services.AddScoped<IIdempotencyRecordStore>(sp =>
+                new InterleavingStore(new IdempotencyRecordStore(sp.GetRequiredService<TigerCsDbContext>()), _interleave))
+        };
     }
 
     public void Dispose()
@@ -309,5 +318,110 @@ public sealed class ResolveClosesTicketSqlServerTests : IDisposable
         Assert.Equal(TicketStatus.Resolved, (await Factory.GetTicketAsync(s.TicketId))!.TicketStatus);
         Assert.False((await Factory.GetCurrentSlaInstanceAsync(s.TicketId))!.FirstResponseBreached);
         Assert.Empty(await Factory.GetEscalationsAsync(s.TicketId));
+    }
+
+    // ---- breach detection racing a resolution: the check has read the ticket, the resolution commits, then the check saves ----
+
+    private async Task ResolveOnTimeWhileTheCheckIsRunningAsync(Scenario s)
+    {
+        // The resolution is timed before the deadline the check saw as passed: from its side the ticket was resolved on time.
+        var instance = (await Factory.GetCurrentSlaInstanceAsync(s.TicketId))!;
+        await Factory.ForceSlaDueDatesAsync(s.TicketId, instance.FirstResponseDueAtUtc, DateTime.UtcNow.AddHours(1));
+        var version = Convert.ToBase64String((await Factory.GetTicketAsync(s.TicketId))!.RowVersion);
+        Assert.Equal(HttpStatusCode.OK, (await ResolveAsync(s.Worker, s.TicketId, version)).StatusCode);
+    }
+
+    private async Task<int> BreachAuditCountAsync(long ticketId) =>
+        (await Factory.GetAuditEntriesAsync(ticketId.ToString())).Count(a => a.Action is "DetectSlaBreach" or "AutoEscalateOnBreach");
+
+    [VisibilitySqlServerFact]
+    public async Task ACheckOvertakenByAResolution_RecordsNothing()
+    {
+        await StartAsync();
+        var s = await WorkingTicketAsync();
+        await Factory.ForceSlaDueDatesAsync(s.TicketId, DateTime.UtcNow.AddHours(1), DateTime.UtcNow.AddMinutes(-10));
+        _interleave.Next = () => ResolveOnTimeWhileTheCheckIsRunningAsync(s);
+
+        var outcome = await Factory.RunDeadlineCheckAsync(s.TicketId, SlaDeadlineType.Resolution);
+
+        Assert.NotEqual(SlaBreachProcessingOutcome.BreachRecorded, outcome);
+        Assert.False((await Factory.GetCurrentSlaInstanceAsync(s.TicketId))!.ResolutionBreached);
+        Assert.Empty(await Factory.GetEscalationsAsync(s.TicketId));
+        Assert.Equal(0, await BreachAuditCountAsync(s.TicketId));
+        await AssertClosedExactlyOnceAsync(s.TicketId, s.WorkerId);
+    }
+
+    [VisibilitySqlServerFact]
+    public async Task OnAnAlreadyBreachedTicket_ACheckOvertakenByAResolution_RecordsNoSecondBreach()
+    {
+        await StartAsync();
+        var s = await WorkingTicketAsync();
+        // First Response already breached and escalated: a second breach changes nothing on the ticket row itself.
+        await Factory.ForceSlaDueDatesAsync(s.TicketId, DateTime.UtcNow.AddMinutes(-20), DateTime.UtcNow.AddHours(1));
+        Assert.Equal(SlaBreachProcessingOutcome.BreachRecorded, await Factory.RunDeadlineCheckAsync(s.TicketId, SlaDeadlineType.FirstResponse));
+        await Factory.ForceSlaDueDatesAsync(s.TicketId, DateTime.UtcNow.AddMinutes(-20), DateTime.UtcNow.AddMinutes(-10));
+        var auditsBefore = await BreachAuditCountAsync(s.TicketId);
+        _interleave.Next = () => ResolveOnTimeWhileTheCheckIsRunningAsync(s);
+
+        var outcome = await Factory.RunDeadlineCheckAsync(s.TicketId, SlaDeadlineType.Resolution);
+
+        Assert.NotEqual(SlaBreachProcessingOutcome.BreachRecorded, outcome);
+        Assert.False((await Factory.GetCurrentSlaInstanceAsync(s.TicketId))!.ResolutionBreached);
+        Assert.Equal(auditsBefore, await BreachAuditCountAsync(s.TicketId));
+        Assert.Single(await Factory.GetEscalationsAsync(s.TicketId));
+    }
+
+    [VisibilitySqlServerFact]
+    public async Task ASweepOvertakenOnOneTicket_DiscardsItsChanges_AndStillRecordsTheNext()
+    {
+        await StartAsync();
+        var first = await WorkingTicketAsync();
+        var second = await WorkingTicketAsync();
+        foreach (var ticket in new[] { first, second })
+        {
+            await Factory.ForceSlaDueDatesAsync(ticket.TicketId, DateTime.UtcNow.AddHours(1), DateTime.UtcNow.AddMinutes(-10));
+        }
+
+        // Whichever ticket the sweep reaches first is resolved under it.
+        Scenario? resolved = null;
+        _interleave.NextFor = async ticketId =>
+        {
+            resolved = ticketId == first.TicketId ? first : second;
+            await ResolveOnTimeWhileTheCheckIsRunningAsync(resolved);
+        };
+
+        var sweep = await Factory.RunSlaSweepAsync();
+
+        Assert.Equal(1, sweep.BreachesRecorded);
+        var other = resolved == first ? second : first;
+        Assert.False((await Factory.GetCurrentSlaInstanceAsync(resolved!.TicketId))!.ResolutionBreached);
+        Assert.Empty(await Factory.GetEscalationsAsync(resolved.TicketId));
+        Assert.Equal(0, await BreachAuditCountAsync(resolved.TicketId));
+        Assert.True((await Factory.GetCurrentSlaInstanceAsync(other.TicketId))!.ResolutionBreached);
+        Assert.Single(await Factory.GetEscalationsAsync(other.TicketId));
+    }
+
+    /// <summary>Runs one action between a breach check's reads and its save: at the moment it claims the breach's idempotency key.</summary>
+    private sealed class Interleave
+    {
+        public Func<Task>? Next { get; set; }
+
+        public Func<long, Task>? NextFor { get; set; }
+    }
+
+    private sealed class InterleavingStore(IIdempotencyRecordStore inner, Interleave interleave) : IIdempotencyRecordStore
+    {
+        public async Task<bool> TryReserveAsync(string idempotencyKey, string scope, DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            var reserved = await inner.TryReserveAsync(idempotencyKey, scope, nowUtc, cancellationToken);
+            var (next, nextFor) = (interleave.Next, interleave.NextFor);
+            if (scope == TigerCS.Domain.Infrastructure.IdempotencyScopes.SlaBreachCheck && (next is not null || nextFor is not null))
+            {
+                (interleave.Next, interleave.NextFor) = (null, null); // once: the resolution claims keys of its own
+                await (next is not null ? next() : nextFor!(long.Parse(Regex.Match(idempotencyKey, @"\d+").Value)));
+            }
+
+            return reserved;
+        }
     }
 }

@@ -83,8 +83,13 @@ public sealed class SlaBreachDetectionAppService(
             // "no side effects on a repeat" guarantee visible at the call
             // site rather than resting on there being nothing to save.
             await transaction.RollbackAsync(cancellationToken);
+            unitOfWork.DiscardPendingChanges();
             return outcome;
         }
+
+        // The ticket may have been resolved and closed since it was read above. A breach that changes nothing on the ticket row would
+        // otherwise be saved over that closure.
+        ticketRepository.RequireUnchangedOnSave(ticket);
 
         try
         {
@@ -99,6 +104,7 @@ public sealed class SlaBreachDetectionAppService(
             // race those indexes exist to lose safely: the other transaction
             // recorded the breach, this one records nothing.
             await transaction.RollbackAsync(cancellationToken);
+            unitOfWork.DiscardPendingChanges();
             return SlaBreachProcessingOutcome.AlreadyProcessed;
         }
         catch (TicketConcurrentlyModifiedException)
@@ -107,6 +113,7 @@ public sealed class SlaBreachDetectionAppService(
             // it on the next tick and, because the idempotency key was never
             // committed, will evaluate the same due event again.
             await transaction.RollbackAsync(cancellationToken);
+            unitOfWork.DiscardPendingChanges();
             return SlaBreachProcessingOutcome.AlreadyProcessed;
         }
 

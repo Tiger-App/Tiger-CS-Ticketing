@@ -143,6 +143,53 @@ public sealed class TeamPerformanceSlaDetailsTests : IDisposable
         return ticket;
     }
 
+    [Fact]
+    public async Task AFinishedTicketWithNoReply_ShowsTheSameOverrunAtAnyLaterTime_AndAWorkedOneKeepsCounting()
+    {
+        long finishedId, openId;
+        var due = Now.AddDays(-3);
+        using (var context = _db.CreateContext())
+        {
+            var finished = NewTicket(context, _aminaId, Now.AddDays(-4), status: TicketStatus.InProgress);
+            var open = NewTicket(context, _aminaId, Now.AddDays(-4), status: TicketStatus.InProgress);
+            finishedId = finished.TicketId;
+            openId = open.TicketId;
+            foreach (var ticket in new[] { finished, open })
+            {
+                AddPeriod(context, ticket, ticket.CreatedAtUtc, due, Now.AddDays(2), firstResponseBreached: true);
+                RecordBreach(context, ticket, SlaDeadlineType.FirstResponse, due, due);
+            }
+
+            // Resolved 45 minutes after the first-response deadline, without anyone ever replying.
+            RecordResolution(context, finished, _aminaId, due.AddMinutes(45));
+            finished.Resolve(ResolutionOutcome.Resolved, null);
+            finished.Close();
+            context.SaveChanges();
+        }
+
+        async Task<IReadOnlyList<TeamPerformanceSlaRecordDto>> RecordsAtAsync(DateTime nowUtc)
+        {
+            using var context = _db.CreateContext();
+            var service = new TeamPerformanceAppService(new TeamPerformanceQueryRepository(context), new DashboardSqliteFixture.FixedTimeProvider(nowUtc));
+            var result = await service.GetSlaDetailsAsync(new TeamPerformanceSlaDetailsRequestDto(
+                _aminaId, DateOnly.FromDateTime(Now.AddDays(-20)), DateOnly.FromDateTime(Now), PageSize: 100));
+            return result.Details!.Records.Where(r => r.Status == TeamPerformanceSlaStatuses.Breached).ToList();
+        }
+
+        var today = await RecordsAtAsync(Now);
+        var nextWeek = await RecordsAtAsync(Now.AddDays(7));
+
+        foreach (var records in new[] { today, nextWeek })
+        {
+            var finished = records.Single(r => r.TicketId == finishedId);
+            Assert.Equal(45, finished.BreachMinutes);
+            Assert.False(finished.IsOngoing);
+        }
+
+        Assert.True(nextWeek.Single(r => r.TicketId == openId).IsOngoing);
+        Assert.True(nextWeek.Single(r => r.TicketId == openId).BreachMinutes > today.Single(r => r.TicketId == openId).BreachMinutes);
+    }
+
     // ---------------------------------------------------------------
     // The Breached evaluations ARE the report's count
     // ---------------------------------------------------------------

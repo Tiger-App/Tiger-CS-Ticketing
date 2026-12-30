@@ -155,6 +155,7 @@ public enum TeamPerformanceSlaEvaluationKind
 /// <param name="RequestTypeSlaNote">Why a configured request-type SLA was not applied, or null.</param>
 /// <param name="PausedMinutes">Resolution only: whole minutes of closed pause periods in the SLA period (already inside the due time).</param>
 /// <param name="ClockPausedNow">Resolution only: a pause is open now.</param>
+/// <param name="StoppedAtUtc">When a finished (Resolved or Closed) ticket stopped; null while it is still being worked.</param>
 public sealed record TeamPerformanceSlaEvaluationRow(
     TeamPerformanceSlaEvaluationKind Kind,
     long TicketId,
@@ -175,7 +176,8 @@ public sealed record TeamPerformanceSlaEvaluationRow(
     string? RequestTypeName,
     string? RequestTypeSlaNote,
     int PausedMinutes,
-    bool ClockPausedNow);
+    bool ClockPausedNow,
+    DateTime? StoppedAtUtc = null);
 
 /// <summary>The SLA configuration the explanation refers to.</summary>
 public sealed record TeamPerformanceSlaConfiguration(

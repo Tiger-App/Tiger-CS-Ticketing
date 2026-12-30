@@ -572,6 +572,25 @@ public sealed class TeamPerformanceQueryRepository(TigerCsDbContext dbContext) :
                 .Select(r => (DateTime?)r.ResolvedAtUtc)
                 .FirstOrDefault();
 
+        // Finished tickets: the moment each stopped, from its resolution, or from its closure when there is no resolution record.
+        var finishedIds = tickets.Values
+            .Where(t => t.TicketStatus is TicketStatus.Resolved or TicketStatus.Closed)
+            .Select(t => t.TicketId)
+            .ToList();
+        var closedAt = (await dbContext.TicketStatusHistoryEntries.AsNoTracking()
+                .Where(h => finishedIds.Contains(h.TicketId) && h.Dimension == TicketStatusDimension.TicketStatus
+                    && h.NewValue == (byte)TicketStatus.Closed)
+                .Select(h => new { h.TicketId, h.OccurredAtUtc })
+                .ToListAsync(cancellationToken))
+            .GroupBy(h => h.TicketId)
+            .ToDictionary(g => g.Key, g => g.Max(h => h.OccurredAtUtc));
+
+        DateTime? StoppedAt(TicketFacts ticket) =>
+            ticket.TicketStatus is not (TicketStatus.Resolved or TicketStatus.Closed) ? null
+            : resolutionsByTicket.TryGetValue(ticket.TicketId, out var resolutions) ? resolutions[^1].ResolvedAtUtc
+            : closedAt.TryGetValue(ticket.TicketId, out var at) ? at
+            : null;
+
         TeamPerformanceSlaEvaluationRow Build(
             TeamPerformanceSlaEvaluationKind kind, TicketFacts ticket, int? holderDepartmentId, SlaDeadlineType type,
             TicketSlaInstance? period, List<TicketSlaInstance>? allPeriods, DateTime? eventAt)
@@ -610,7 +629,8 @@ public sealed class TeamPerformanceQueryRepository(TigerCsDbContext dbContext) :
                 period?.PriorityId, period is null ? null : priorityNames.GetValueOrDefault(period.PriorityId),
                 period?.RequestTypeSlaPolicyId, rt.Name, period?.RequestTypeSlaNote,
                 type == SlaDeadlineType.Resolution ? pause.Minutes : 0,
-                type == SlaDeadlineType.Resolution && pause.Open);
+                type == SlaDeadlineType.Resolution && pause.Open,
+                StoppedAt(ticket));
         }
 
         var rows = new List<TeamPerformanceSlaEvaluationRow>();
@@ -642,6 +662,12 @@ public sealed class TeamPerformanceQueryRepository(TigerCsDbContext dbContext) :
             var ticket = tickets[ticketId];
             var current = periods[^1];
             if (current.PeriodEndAtUtc is not null || current.PeriodStartAtUtc >= rangeEndUtc)
+            {
+                continue;
+            }
+
+            // A Resolved ticket's clocks have stopped: nothing on it is still pending.
+            if (ticket.TicketStatus == TicketStatus.Resolved)
             {
                 continue;
             }
