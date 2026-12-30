@@ -893,7 +893,7 @@ public sealed class TicketDetailsModel(
             id,
             new ResolveTicketRequestDto(Resolve.ResolutionOutcome, Resolve.ResolutionNote, null, Resolve.DuplicateOfTicketId, rowVersion),
             cancellationToken);
-        return await HandleMutationAsync(result, "resolve", "Ticket resolved.", cancellationToken);
+        return await HandleMutationAsync(result, "resolve", "Ticket resolved and closed.", cancellationToken);
     }
 
     public async Task<IActionResult> OnPostTakeOwnershipAsync(long id, CancellationToken cancellationToken)

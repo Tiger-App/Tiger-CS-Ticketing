@@ -698,6 +698,22 @@ public sealed class TigerCsApiFactory : WebApplicationFactory<Program>
     }
 
     /// <summary>
+    /// Leaves a ticket in the shape tickets resolved before Resolve closed them still have: Resolved, not yet Closed, still owned.
+    /// Only such a ticket can be closed by a standalone Close. Returns the new RowVersion (base64).
+    /// </summary>
+    public async Task<string> MarkResolvedAsync(long ticketId)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TigerCsDbContext>();
+        var ticket = await db.Tickets.FirstAsync(t => t.TicketId == ticketId);
+        ticket.Resolve(ResolutionOutcome.Resolved, null);
+        db.TicketResolutions.Add(new TicketResolution(
+            ticketId, ResolutionOutcome.Resolved, "Resolved earlier.", null, null, Guid.NewGuid(), DateTime.UtcNow));
+        await db.SaveChangesAsync();
+        return Convert.ToBase64String(ticket.RowVersion);
+    }
+
+    /// <summary>
     /// Makes <paramref name="userId"/> the ticket's current owner (as an unassigned ticket's first assignment): the CS Agent a ticket is
     /// assigned to. This changes the ticket's RowVersion - re-read it before a request that carries one.
     /// </summary>

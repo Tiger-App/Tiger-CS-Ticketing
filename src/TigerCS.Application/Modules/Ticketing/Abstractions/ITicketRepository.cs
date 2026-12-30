@@ -243,4 +243,13 @@ public interface ITicketRepository
     /// resolve/close/reconciliation write.
     /// </summary>
     void SetRowVersion(Ticket ticket, byte[] rowVersion);
+
+    /// <summary>
+    /// Makes the next save fail with a concurrency conflict if the ticket row changed since it was read, even when this unit of work
+    /// changes nothing on the ticket itself. For writes that depend on the ticket still being open, such as recording a breach.
+    /// </summary>
+    void RequireUnchangedOnSave(Ticket ticket)
+    {
+        // A store with no row versions (the in-memory test doubles) has nothing to check.
+    }
 }

@@ -402,9 +402,7 @@ public class SlaAndEscalationEndpointsTests : IClassFixture<TigerCsApiFactory>
                 new ResolveTicketRequestDto("Resolved", "Replaced the compressor.", null, null, RowVersionOf(inProgress!))))
             .Content.ReadFromJsonAsync<TicketDetailDto>();
 
-        var closed = await (await managerClient.PostAsJsonAsync(
-                $"/api/tickets/{ticket.TicketId}/close", new CloseTicketRequestDto(RowVersionOf(resolved!))))
-            .Content.ReadFromJsonAsync<TicketDetailDto>();
+        var closed = resolved;
         Assert.Equal(nameof(TicketStatus.Closed), closed!.TicketStatus);
 
         var escalate = await managerClient.PostAsJsonAsync(

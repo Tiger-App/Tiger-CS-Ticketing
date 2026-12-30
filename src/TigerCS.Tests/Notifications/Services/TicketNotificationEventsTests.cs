@@ -173,7 +173,7 @@ public class TicketNotificationEventsTests
     // ---------------------------------------------------------------- resolution and closure
 
     [Fact]
-    public async Task Resolve_WithCancelledOutcome_QueuesTheResolvedEvent_WhichTheHandlerRendersAsCancelled()
+    public async Task Resolve_WithCancelledOutcome_QueuesOnlyTheClosedEvent()
     {
         var f = CreateLifecycle();
         var owner = Guid.NewGuid();
@@ -183,11 +183,11 @@ public class TicketNotificationEventsTests
             owner, [Roles.DepartmentEmployee], ticket.TicketId, new ResolveTicketRequestDto("Cancelled", "Customer withdrew the request.", null, null, []));
 
         Assert.Equal(TicketMutationOutcome.Success, result.Outcome);
-        Assert.Equal([OutboxEventTypes.TicketResolved], Events(f.Outbox));
+        Assert.Equal([OutboxEventTypes.TicketClosed], Events(f.Outbox));
     }
 
     [Fact]
-    public async Task HumanResolveThenClose_QueuesOneEventPerOperation()
+    public async Task HumanResolve_QueuesOnlyTheClosedEvent_AndALaterCloseQueuesNothing()
     {
         var f = CreateLifecycle();
         var owner = Guid.NewGuid();
@@ -196,9 +196,7 @@ public class TicketNotificationEventsTests
         await f.Service.ResolveAsync(owner, [Roles.DepartmentEmployee], ticket.TicketId, new ResolveTicketRequestDto("Resolved", "Fixed.", null, null, []));
         await f.Service.CloseAsync(owner, [Roles.CsAgent], ticket.TicketId, new CloseTicketRequestDto([]));
 
-        // Two distinct operations, two events; whether both become emails is decided at dispatch (the Resolved email is skipped when
-        // the ticket is already Closed by then — see CustomerLifecycleEmailHandlerTests).
-        Assert.Equal([OutboxEventTypes.TicketResolved, OutboxEventTypes.TicketClosed], Events(f.Outbox));
+        Assert.Equal([OutboxEventTypes.TicketClosed], Events(f.Outbox));
     }
 
     [Fact]

@@ -32,7 +32,13 @@ else
     ViewData["Title"] = t.TicketNumber;
     var isClosed = t.TicketStatus == "Closed";
     var isResolved = t.TicketStatus == "Resolved";
-    (string Label, string CssKey)? slaBadge = Model.Sla is not null ? TicketDisplay.SlaBadgeText(Model.Sla, DateTime.UtcNow) : null;
+    // Through TicketSlaView, so a resolved or closed ticket never shows a countdown or a growing overdue duration.
+    (string Label, string CssKey)? slaBadge = null;
+    if (Model.Sla is not null)
+    {
+        var badge = TicketSlaView.Build(Model.Sla, t.TicketStatus, DateTime.UtcNow);
+        slaBadge = (badge.Headline, badge.HeadlineCss);
+    }
 
     // Display priority for the "Verification & Unit" panel (task: CRM Buyer snapshot >
     // external-lookup verification (PACT/Tasleeh) > manual Project/Unit Number > legacy
@@ -528,7 +534,8 @@ else
                                         <label class="field-label" asp-for="Resolve.ResolutionNote">Resolution note</label>
                                         <textarea class="form-control" asp-for="Resolve.ResolutionNote" rows="3"></textarea>
                                     </div>
-                                    <div class="action-form__footer"><button type="submit" class="btn btn-gold btn-sm">Resolve</button></div>
+                                    <p class="alert alert-info" role="note" data-resolve-warning><span><strong>This permanently closes the ticket.</strong> SLA timers stop, the customer is notified where contact details allow, and the ticket cannot be reopened.</span></p>
+                                    <div class="action-form__footer"><button type="submit" class="btn btn-gold btn-sm">Resolve and close</button></div>
                                 </form>
                             </div>
                         </details>

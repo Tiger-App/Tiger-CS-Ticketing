@@ -15,6 +15,8 @@ public sealed class TicketingUnitOfWork(TigerCsDbContext dbContext) : ITicketing
     public async Task<ITicketingTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
         new EfTicketingTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
 
+    public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         try

@@ -100,9 +100,7 @@ public class ReopenApprovalEndpointsTests(TigerCsApiFactory factory) : IClassFix
                 $"/api/tickets/{ticketId}/resolution",
                 new ResolveTicketRequestDto("Resolved", "Fixed the AC unit.", null, null, Convert.FromBase64String(afterStatus!.RowVersion))))
             .Content.ReadFromJsonAsync<TicketDetailDto>();
-        var afterClose = await (await csClient.PostAsJsonAsync(
-                $"/api/tickets/{ticketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve!.RowVersion))))
-            .Content.ReadFromJsonAsync<TicketDetailDto>();
+        var afterClose = afterResolve;
 
         Assert.Equal("Closed", afterClose!.TicketStatus);
         return (ticketId, departmentId, afterClose.RowVersion);

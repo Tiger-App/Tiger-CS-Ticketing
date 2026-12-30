@@ -513,10 +513,7 @@ public class SlaPauseResumeTests
         h.Time.Now = CreatedAt.AddHours(3);
         await ResolveAsync(h);
 
-        var closeAt = CreatedAt.AddHours(4);
-        h.Time.Now = closeAt;
-        var close = await h.Service.CloseAsync(h.OwnerId, [Roles.CsAgent], h.Ticket.TicketId, new CloseTicketRequestDto([]));
-        Assert.Equal(TicketMutationOutcome.Success, close.Outcome);
+        Assert.Equal(TicketStatus.Closed, h.Ticket.TicketStatus);
 
         var periodsBefore = await h.Sla.SlaInstances.ListByTicketIdAsync(h.Ticket.TicketId);
         var slaStateBefore = h.Ticket.SlaState;

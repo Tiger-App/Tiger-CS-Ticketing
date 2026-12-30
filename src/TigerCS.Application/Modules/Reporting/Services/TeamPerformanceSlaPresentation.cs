@@ -43,8 +43,11 @@ internal static class TeamPerformanceSlaPresentation
         var ongoing = false;
         if (row.Kind == TeamPerformanceSlaEvaluationKind.Breached && row.DueAtUtc is { } due)
         {
-            ongoing = row.ActualAtUtc is null;
-            var end = row.ActualAtUtc ?? nowUtc;
+            // A finished ticket's overrun is fixed at the moment it stopped, even when the action never happened (a ticket closed with
+            // no first reply): measuring it against the current time would grow for ever.
+            var stopped = row.ActualAtUtc ?? row.StoppedAtUtc;
+            ongoing = stopped is null;
+            var end = stopped ?? nowUtc;
             breachMinutes = Math.Max(0, (int)Math.Floor((end - due).TotalMinutes));
             breachText = FormatMinutes(breachMinutes.Value) + (ongoing ? " (ongoing)" : string.Empty);
         }
@@ -146,7 +149,9 @@ internal static class TeamPerformanceSlaPresentation
             case TeamPerformanceSlaEvaluationKind.Breached:
                 var outcome = row.ActualAtUtc is { } actual
                     ? $"The {action} was recorded at {Utc(actual)}, after the due time."
-                    : $"No {action} has been recorded yet.";
+                    : row.StoppedAtUtc is { } stoppedAt
+                        ? $"No {action} was recorded before the ticket stopped at {Utc(stoppedAt)}."
+                        : $"No {action} has been recorded yet.";
                 return $"The SLA engine recorded this {slaType} breach at {Utc(row.EventAtUtc)}; the deadline was {Utc(row.DueAtUtc)}. {outcome} "
                     + $"{employee.DisplayName} held the ticket at the deadline (latest assignment at or before it, not yet ended), so the breach is theirs "
                     + "whenever it was recorded.";

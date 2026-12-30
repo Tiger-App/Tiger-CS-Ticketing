@@ -3,6 +3,15 @@ namespace TigerCS.Application.Modules.Ticketing.Abstractions;
 /// <summary>Commits everything added/changed through this module's repositories in one transaction. Mirrors ICustomerVerificationUnitOfWork's shape.</summary>
 public interface ITicketingUnitOfWork
 {
+    /// <summary>
+    /// Forgets everything staged and tracked, so that the leftovers of a rolled-back operation cannot be written by a later save in the
+    /// same scope.
+    /// </summary>
+    void DiscardPendingChanges()
+    {
+        // The in-memory test doubles track nothing.
+    }
+
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>

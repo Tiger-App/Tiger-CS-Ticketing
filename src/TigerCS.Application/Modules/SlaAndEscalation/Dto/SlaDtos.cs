@@ -23,6 +23,8 @@ namespace TigerCS.Application.Modules.SlaAndEscalation.Dto;
 /// <param name="TotalPausedMinutesThisPeriod">Whole minutes the Resolution clock has been paused in the current SLA period.</param>
 /// <param name="EscalationLevel">The ticket's current escalation level — an independent dimension, never derived from and never changing TicketStatus (ADR-0008/ADR-0011).</param>
 /// <param name="Explanation">How the effective SLA was arrived at — or why there is none yet. Additive to the approved §5.1 shape; the fields above are unchanged.</param>
+/// <param name="ResolutionStoppedAtUtc">On a resolved or closed ticket, the moment the Resolution clock stopped; otherwise null.</param>
+/// <param name="FinalResolutionElapsedMinutes">On a resolved or closed ticket, the fixed wall-clock time from the period start to that moment, less pauses.</param>
 public sealed record TicketSlaSummaryResponseDto(
     string SlaState,
     DateTime? FirstResponseDueAtUtc,
@@ -34,7 +36,9 @@ public sealed record TicketSlaSummaryResponseDto(
     string? CurrentPauseReason,
     int TotalPausedMinutesThisPeriod,
     string EscalationLevel,
-    SlaExplanationDto? Explanation = null);
+    SlaExplanationDto? Explanation = null,
+    DateTime? ResolutionStoppedAtUtc = null,
+    int? FinalResolutionElapsedMinutes = null);
 
 /// <summary>
 /// The effective SLA of one ticket, made legible: which policy applies and

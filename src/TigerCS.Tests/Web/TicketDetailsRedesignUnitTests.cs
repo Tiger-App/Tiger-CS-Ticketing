@@ -37,6 +37,22 @@ public sealed class TicketDetailsRedesignUnitTests
     }
 
     [Fact]
+    public void AClosedTicketPastItsDeadlines_ReadsTheSameAtAnyLaterTime_WithItsFinalDuration()
+    {
+        var sla = Sla(state: "Breached", frDue: Now.AddHours(-5), frBreached: true, resDue: Now.AddHours(-2), resBreached: true)
+            with { ResolutionStoppedAtUtc = Now, FinalResolutionElapsedMinutes = 90 };
+
+        var atClosure = TicketSlaView.Build(sla, "Closed", Now);
+        var aWeekLater = TicketSlaView.Build(sla, "Closed", Now.AddDays(7));
+
+        Assert.Equal(atClosure, aWeekLater);
+        Assert.Equal("Breached", aWeekLater.Headline);
+        Assert.Equal("breached", aWeekLater.Resolution.CssKey);
+        Assert.Equal("Missed after 1 h 30 min, overdue by 2 h", aWeekLater.Resolution.State);
+        Assert.Equal("Not answered, overdue by 5 h", aWeekLater.FirstResponse.State);
+    }
+
+    [Fact]
     public void AnActiveTicketWithNoReply_IsStillAwaitingAPerson()
     {
         Assert.StartsWith("Awaiting a person's reply", TicketSlaView.Build(Sla(frDue: Now.AddMinutes(10), resDue: Now.AddDays(1)), "InProgress", Now).FirstResponse.State);

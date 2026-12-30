@@ -27,12 +27,19 @@ public sealed record TicketSlaView(string Headline, string HeadlineCss, SlaClock
         var started = sla.Explanation is not { HasActivePeriod: false };
 
         // A finished ticket's breach is a fact, not a running count: "Breached 12d" would keep growing after the ticket was resolved.
-        var (headline, css) = finished && sla.SlaState == "Breached" ? ("Breached", "breached") : TicketDisplay.SlaBadgeText(sla, nowUtc);
+        var (headline, css) = finished ? FinishedBadge(sla, started) : TicketDisplay.SlaBadgeText(sla, nowUtc);
 
         return new TicketSlaView(
             headline, css, FirstResponseClock(sla, started, finished), ResolutionClock(sla, started, finished),
             started ? null : sla.Explanation?.NotStartedReason);
     }
+
+    private static (string Label, string CssKey) FinishedBadge(TicketSlaSummaryResponseDto sla, bool started) => sla.SlaState switch
+    {
+        "Breached" => ("Breached", "breached"),
+        "Met" => ("Met", "met"),
+        _ => started ? ("Stopped", "na") : ("Not started", "na")
+    };
 
     private static SlaClockView FirstResponseClock(TicketSlaSummaryResponseDto sla, bool started, bool finished = false)
     {
@@ -51,6 +58,12 @@ public sealed record TicketSlaView(string Headline, string HeadlineCss, SlaClock
 
         if (sla.FirstResponseBreached)
         {
+            // Once finished, the overrun is a fixed amount: "Overdue since" would read as if it were still counting.
+            if (finished && Overrun(sla.FirstResponseDueAtUtc, sla.ResolutionStoppedAtUtc) is { } overran)
+            {
+                return new SlaClockView(name, $"Not answered, overdue by {overran}", "breached");
+            }
+
             return new SlaClockView(
                 name,
                 sla.FirstResponseDueAtUtc is { } missed ? $"Overdue since {TicketDisplay.UaeShort(missed)}" : "Overdue — no person has replied", "breached");
@@ -67,6 +80,12 @@ public sealed record TicketSlaView(string Headline, string HeadlineCss, SlaClock
             name, sla.FirstResponseDueAtUtc is { } due ? $"Awaiting a person's reply, due {TicketDisplay.UaeShort(due)}" : "Awaiting a person's reply", "running");
     }
 
+    /// <summary>How far past its deadline a finished clock stopped, or null when that is not known.</summary>
+    private static string? Overrun(DateTime? dueAtUtc, DateTime? stoppedAtUtc) =>
+        dueAtUtc is { } due && stoppedAtUtc is { } stopped && stopped - due >= TimeSpan.FromMinutes(1)
+            ? TicketDisplay.FormatMinutes((int)(stopped - due).TotalMinutes)
+            : null;
+
     private static SlaClockView ResolutionClock(TicketSlaSummaryResponseDto sla, bool started, bool finished)
     {
         const string name = "Resolution";
@@ -77,9 +96,11 @@ public sealed record TicketSlaView(string Headline, string HeadlineCss, SlaClock
 
         if (finished)
         {
+            var took = sla.FinalResolutionElapsedMinutes is { } minutes ? $" after {TicketDisplay.FormatMinutes(minutes)}" : string.Empty;
+            var over = Overrun(sla.ResolutionDueAtUtc, sla.ResolutionStoppedAtUtc) is { } overran ? $", overdue by {overran}" : string.Empty;
             return sla.ResolutionBreached
-                ? new SlaClockView(name, "Missed", "breached")
-                : new SlaClockView(name, "Met", "met");
+                ? new SlaClockView(name, "Missed" + took + over, "breached")
+                : new SlaClockView(name, "Met" + took, "met");
         }
 
         if (sla.ResolutionBreached)

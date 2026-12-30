@@ -36,15 +36,9 @@ public sealed class CustomerNotificationTestModeIntegrationTests : LifecycleInte
     {
         var (ticket, _, agent, afterResolve) = await CreateAndResolveAsync();
 
-        // Deliver the Resolved email first: a Resolved event still pending when the ticket is Closed is coalesced into the Closed email (the reopen
-        // that used to keep the ticket active, and so the Resolved email standalone, no longer exists).
-        await _factory.RunOutboxDispatchAsync();
-        var afterClose = (await (await agent.PostAsJsonAsync(
-                $"/api/tickets/{ticket.TicketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve.RowVersion))))
-            .Content.ReadFromJsonAsync<TicketDetailDto>())!;
         var reopen = await agent.PostAsJsonAsync(
             $"/api/tickets/{ticket.TicketId}/reopen",
-            new ReopenTicketRequestDto("Fault is back.", ticket.CurrentDepartmentId, Convert.FromBase64String(afterClose.RowVersion)));
+            new ReopenTicketRequestDto("Fault is back.", ticket.CurrentDepartmentId, Convert.FromBase64String(afterResolve.RowVersion)));
         // Closed is terminal: the reopen that used to produce the fourth email is refused, so no reopened mail exists in either mode.
         Assert.Equal(HttpStatusCode.UnprocessableEntity, reopen.StatusCode);
         return ticket;
@@ -62,7 +56,7 @@ public sealed class CustomerNotificationTestModeIntegrationTests : LifecycleInte
         Assert.Equal(0, first.DeadLettered);
         var mine = _factory.EmailSender.Recorded
             .Where(e => e.Audience == EmailAudience.Customer && e.Subject.Contains(ticket.TicketNumber, StringComparison.Ordinal)).ToList();
-        Assert.Equal(3, mine.Count); // received, resolved, closed - the refused reopen sends nothing
+        Assert.Equal(2, mine.Count); // received, closed - the refused reopen sends nothing
         Assert.DoesNotContain(mine, e => e.Subject.Contains("reopened", StringComparison.OrdinalIgnoreCase));
         Assert.All(mine, e => Assert.Equal(TestInbox, e.ToAddress));
         Assert.All(mine, e => Assert.StartsWith("[TEST] ", e.Subject, StringComparison.Ordinal));
@@ -83,9 +77,9 @@ public sealed class CustomerNotificationTestModeIntegrationTests : LifecycleInte
         var ticket = await ResolveCloseAndRefusedReopenAsync();
         await _factory.RunOutboxDispatchAsync();
 
-        var resolved = _factory.EmailSender.Recorded.Single(e => e.Subject.EndsWith("Has Been Resolved", StringComparison.Ordinal) && e.Subject.Contains(ticket.TicketNumber, StringComparison.Ordinal));
+        var closed = _factory.EmailSender.Recorded.Single(e => e.Subject.EndsWith("Has Been Closed", StringComparison.Ordinal) && e.Subject.Contains(ticket.TicketNumber, StringComparison.Ordinal));
 
-        Assert.Matches(@"https://tickets\.example\.com/Review\?t=[A-Za-z0-9_\-]{43}&amp;r=5", resolved.HtmlBody!);
+        Assert.Matches(@"https://tickets\.example\.com/Review\?t=[A-Za-z0-9_\-]{43}&amp;r=5", closed.HtmlBody!);
     }
 }
 
@@ -108,10 +102,7 @@ public sealed class CustomerNotificationMisconfiguredIntegrationTests : Lifecycl
     [Fact]
     public async Task TestModeWithoutATestEmail_SendsNothingToAnyone_AndTheTicketOperationsStillSucceed()
     {
-        var (ticket, _, agent, afterResolve) = await CreateAndResolveAsync();
-        var close = await agent.PostAsJsonAsync(
-            $"/api/tickets/{ticket.TicketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve.RowVersion)));
-        Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+        var (ticket, _, _, _) = await CreateAndResolveAsync();
 
         var result = await _factory.RunOutboxDispatchAsync();
 
@@ -151,15 +142,15 @@ public sealed class PublicTicketReviewEndpointsTests : LifecycleIntegrationTestB
     {
     }
 
-    private async Task<(TicketResponseDto Ticket, string Token, HttpClient Agent, TicketDetailDto AfterResolve)> ResolvedWithLinkAsync()
+    private async Task<(TicketResponseDto Ticket, string Token)> ResolvedWithLinkAsync()
     {
-        var (ticket, _, agent, afterResolve) = await CreateAndResolveAsync();
+        var (ticket, _, _, _) = await CreateAndResolveAsync();
         await _factory.RunOutboxDispatchAsync();
         var email = _factory.EmailSender.Recorded.Single(e =>
-            e.Subject.EndsWith("Has Been Resolved", StringComparison.Ordinal) && e.Subject.Contains(ticket.TicketNumber, StringComparison.Ordinal));
+            e.Subject.EndsWith("Has Been Closed", StringComparison.Ordinal) && e.Subject.Contains(ticket.TicketNumber, StringComparison.Ordinal));
         var token = Regex.Match(email.Body, @"/Review\?t=(?<t>[A-Za-z0-9_\-]{43})&r=5").Groups["t"].Value;
         Assert.NotEmpty(token);
-        return (ticket, token, agent, afterResolve);
+        return (ticket, token);
     }
 
     private static Task<HttpResponseMessage> Lookup(HttpClient c, string? token) =>
@@ -171,7 +162,7 @@ public sealed class PublicTicketReviewEndpointsTests : LifecycleIntegrationTestB
     [Fact]
     public async Task TheEndpoints_NeedNoLogin_LookupIsReadOnly_AndSubmitIsOnce()
     {
-        var (ticket, token, _, _) = await ResolvedWithLinkAsync();
+        var (ticket, token) = await ResolvedWithLinkAsync();
         using var anonymous = _factory.CreateClient();
 
         for (var i = 0; i < 3; i++)
@@ -208,7 +199,7 @@ public sealed class PublicTicketReviewEndpointsTests : LifecycleIntegrationTestB
     [Fact]
     public async Task ThereIsNoGetEndpoint_ARatingLinkOpenedByAScannerCannotCommitAReview()
     {
-        var (_, token, _, _) = await ResolvedWithLinkAsync();
+        var (_, token) = await ResolvedWithLinkAsync();
         using var anonymous = _factory.CreateClient();
 
         foreach (var path in new[] { "/api/public/ticket-reviews/submit", "/api/public/ticket-reviews/lookup", $"/api/public/ticket-reviews/{token}" })
@@ -222,29 +213,12 @@ public sealed class PublicTicketReviewEndpointsTests : LifecycleIntegrationTestB
     }
 
     [Fact]
-    public async Task ClosingAfterAReview_DoesNotAskAgain_ButClosingWithoutOneDoes()
+    public async Task TheClosureEmail_CarriesTheReviewInvitation()
     {
-        var (ticket, token, agent, afterResolve) = await ResolvedWithLinkAsync();
-        using var anonymous = _factory.CreateClient();
-        await Submit(anonymous, token, 4, "Good");
-
-        var close = await agent.PostAsJsonAsync(
-            $"/api/tickets/{ticket.TicketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve.RowVersion)));
-        Assert.Equal(HttpStatusCode.OK, close.StatusCode);
-        await _factory.RunOutboxDispatchAsync();
+        var (ticket, _) = await ResolvedWithLinkAsync();
 
         var closed = _factory.EmailSender.Recorded.Single(e =>
             e.Subject.EndsWith("Has Been Closed", StringComparison.Ordinal) && e.Subject.Contains(ticket.TicketNumber, StringComparison.Ordinal));
-        Assert.DoesNotContain("How was your experience?", closed.HtmlBody!, StringComparison.Ordinal);
-        Assert.DoesNotContain("/Review", closed.Body, StringComparison.Ordinal);
-
-        // A different ticket closed with no review yet does carry the invitation.
-        var (other, _, otherAgent, otherResolve) = await CreateAndResolveAsync();
-        await otherAgent.PostAsJsonAsync(
-            $"/api/tickets/{other.TicketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(otherResolve.RowVersion)));
-        await _factory.RunOutboxDispatchAsync();
-        var otherClosed = _factory.EmailSender.Recorded.Single(e =>
-            e.Subject.EndsWith("Has Been Closed", StringComparison.Ordinal) && e.Subject.Contains(other.TicketNumber, StringComparison.Ordinal));
-        Assert.Contains("How was your experience?", otherClosed.HtmlBody!, StringComparison.Ordinal);
+        Assert.Contains("How was your experience?", closed.HtmlBody!, StringComparison.Ordinal);
     }
 }

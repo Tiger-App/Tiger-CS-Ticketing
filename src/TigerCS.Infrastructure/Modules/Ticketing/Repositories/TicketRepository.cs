@@ -249,6 +249,10 @@ public sealed class TicketRepository(TigerCsDbContext dbContext, ReopenPolicy? r
     public void SetRowVersion(Ticket ticket, byte[] rowVersion) =>
         dbContext.Entry(ticket).Property(t => t.RowVersion).OriginalValue = rowVersion;
 
+    // Rewriting one column with its own value issues an UPDATE guarded by the row version read with the ticket.
+    public void RequireUnchangedOnSave(Ticket ticket) =>
+        dbContext.Entry(ticket).Property(t => t.SlaState).IsModified = true;
+
     public async Task<CustomerHistoryQueryResult> SearchCustomerHistoryAsync(
         CustomerHistoryQuery query, CancellationToken cancellationToken = default)
     {

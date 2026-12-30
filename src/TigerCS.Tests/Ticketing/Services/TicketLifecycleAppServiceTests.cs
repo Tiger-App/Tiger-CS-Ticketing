@@ -144,6 +144,14 @@ public class TicketLifecycleAppServiceTests
         Assert.Empty(f.StatusHistory.Added);
     }
 
+    /// <summary>The shape left by the earlier behaviour: Resolved with its resolution record, not yet Closed.</summary>
+    private static async Task ResolveAsHistoricalAsync(Fixture f, Ticket ticket)
+    {
+        ticket.Resolve(ResolutionOutcome.Resolved, duplicateOfTicketId: null);
+        await f.Resolutions.AddAsync(new TicketResolution(
+            ticket.TicketId, ResolutionOutcome.Resolved, "Fixed it.", null, null, Guid.NewGuid(), DateTime.UtcNow));
+    }
+
     [Fact]
     public async Task ResolveAsync_ByDepartmentEmployeeOwner_Succeeds_WritesResolutionHistoryAndAudit()
     {
@@ -156,12 +164,15 @@ public class TicketLifecycleAppServiceTests
             new ResolveTicketRequestDto("Resolved", "Fixed the AC unit.", null, null, []));
 
         Assert.Equal(TicketMutationOutcome.Success, result.Outcome);
-        Assert.Equal(TicketStatus.Resolved, ticket.TicketStatus);
+        Assert.Equal(TicketStatus.Closed, ticket.TicketStatus);
+        Assert.Null(ticket.CurrentOwnerEmployeeId);
         Assert.Single(f.Resolutions.Added);
         Assert.Equal("Fixed the AC unit.", f.Resolutions.Added[0].ResolutionNote);
-        // TicketStatus + ResolutionOutcome dimensions, both in the same correlated write.
-        Assert.Equal(2, f.StatusHistory.Added.Count);
+        Assert.Equal(owner, f.Resolutions.Added[0].ResolvingEmployeeId);
+        // Resolved and ResolutionOutcome, then Closed, all in the same correlated write.
+        Assert.Equal(3, f.StatusHistory.Added.Count);
         Assert.Contains(f.Audit.Written, w => w.Action == "Resolve");
+        Assert.Single(f.Audit.Written, w => w.Action == "Close");
         Assert.Equal(1, f.UnitOfWork.TransactionsCommitted);
     }
 
@@ -251,9 +262,7 @@ public class TicketLifecycleAppServiceTests
         var f = CreateService();
         var owner = Guid.NewGuid();
         var ticket = await SeedInProgressTicketAsync(f.Tickets, owner);
-        await f.Service.ResolveAsync(
-            owner, [Roles.DepartmentEmployee], ticket.TicketId,
-            new ResolveTicketRequestDto("Resolved", "Fixed it.", null, null, []));
+        await ResolveAsHistoricalAsync(f, ticket);
 
         var closer = Guid.NewGuid();
         var result = await f.Service.CloseAsync(closer, [Roles.CsAgent], ticket.TicketId, new CloseTicketRequestDto([]));
@@ -269,9 +278,7 @@ public class TicketLifecycleAppServiceTests
         var f = CreateService();
         var owner = Guid.NewGuid();
         var ticket = await SeedInProgressTicketAsync(f.Tickets, owner);
-        await f.Service.ResolveAsync(
-            owner, [Roles.DepartmentEmployee], ticket.TicketId,
-            new ResolveTicketRequestDto("Resolved", "Fixed it.", null, null, []));
+        await ResolveAsHistoricalAsync(f, ticket);
 
         var result = await f.Service.CloseAsync(Guid.NewGuid(), [Roles.DepartmentEmployee], ticket.TicketId, new CloseTicketRequestDto([]));
 
@@ -883,7 +890,7 @@ public class TicketLifecycleAppServiceTests
         var ticket = await SeedInProgressTicketAsync(f.Tickets, previousOwner, ClosingDepartmentId);
         ticket.ClassifyRequestType(requestType.RequestTypeId);
         ticket.PinWorkflowVersion(template.WorkflowTemplateId);
-        ticket.Resolve(ResolutionOutcome.Resolved, duplicateOfTicketId: null);
+        await ResolveAsHistoricalAsync(f, ticket);
         await f.Resolutions.AddAsync(new TicketResolution(
             ticket.TicketId, ResolutionOutcome.Resolved, "Issued.", null, null, previousOwner, now.AddDays(-1)));
         ticket.Close();
@@ -1036,7 +1043,7 @@ public class TicketLifecycleAppServiceTests
 
         var owner = Guid.NewGuid();
         var ticket = await SeedInProgressTicketAsync(f.Tickets, owner, ClosingDepartmentId);
-        ticket.Resolve(ResolutionOutcome.Resolved, duplicateOfTicketId: null);
+        await ResolveAsHistoricalAsync(f, ticket);
         await f.Resolutions.AddAsync(new TicketResolution(
             ticket.TicketId, ResolutionOutcome.Resolved, "Fixed.", null, null, owner, now.AddDays(-20)));
         ticket.Close();
@@ -1337,7 +1344,7 @@ public class TicketLifecycleAppServiceTests
         var ticket = await SeedInProgressTicketAsync(f.Tickets, previousOwner, ClosingDepartmentId);
         ticket.ClassifyRequestType(requestType.RequestTypeId);
         ticket.PinWorkflowVersion(template.WorkflowTemplateId);
-        ticket.Resolve(ResolutionOutcome.Resolved, duplicateOfTicketId: null);
+        await ResolveAsHistoricalAsync(f, ticket);
         await f.Resolutions.AddAsync(new TicketResolution(
             ticket.TicketId, ResolutionOutcome.Resolved, "Issued.", null, null, previousOwner, now.AddDays(-1)));
         ticket.Close();
@@ -1384,10 +1391,14 @@ public class TicketLifecycleAppServiceTests
         var resolved = await f.Service.ResolveAsync(
             owner, [role], ticket.TicketId, new ResolveTicketRequestDto("Resolved", "Payment confirmed.", null, null, []));
         Assert.Equal(TicketMutationOutcome.Success, resolved.Outcome);
-
-        var closed = await f.Service.CloseAsync(owner, [role], ticket.TicketId, new CloseTicketRequestDto([]));
-        Assert.Equal(TicketMutationOutcome.Success, closed.Outcome);
         Assert.Equal(TicketStatus.Closed, ticket.TicketStatus);
+
+        // A historical Resolved ticket is still closed by its assignee.
+        var historical = await SeedInProgressTicketAsync(f.Tickets, owner, departmentId: 7);
+        await ResolveAsHistoricalAsync(f, historical);
+        var closed = await f.Service.CloseAsync(owner, [role], historical.TicketId, new CloseTicketRequestDto([]));
+        Assert.Equal(TicketMutationOutcome.Success, closed.Outcome);
+        Assert.Equal(TicketStatus.Closed, historical.TicketStatus);
     }
 
     [Fact]
@@ -1433,7 +1444,7 @@ public class TicketLifecycleAppServiceTests
     {
         var f = CreateService();
         var (ticket, owner, row) = await SeedOwnedWithAssignmentRowAsync(f);
-        await f.Service.ResolveAsync(owner, [Roles.DepartmentEmployee], ticket.TicketId, new ResolveTicketRequestDto("Resolved", "Fixed it.", null, null, []));
+        await ResolveAsHistoricalAsync(f, ticket);
         Assert.Equal(owner, ticket.CurrentOwnerEmployeeId);                    // Resolved: the owner is NOT cleared
         Assert.True(row.IsCurrent);
 
@@ -1464,7 +1475,7 @@ public class TicketLifecycleAppServiceTests
         var owner = Guid.NewGuid();
         var ticket = await SeedInProgressTicketAsync(f.Tickets, owner);
         Assert.Equal(owner, ticket.CurrentOwnerEmployeeId);
-        ticket.Resolve(ResolutionOutcome.Resolved, duplicateOfTicketId: null);
+        await ResolveAsHistoricalAsync(f, ticket);
         Assert.Equal(TicketStatus.Resolved, ticket.TicketStatus);
         Assert.Equal(owner, ticket.CurrentOwnerEmployeeId);
     }
@@ -1520,7 +1531,7 @@ public class TicketLifecycleAppServiceTests
         var (ticket, _, row) = await SeedOwnedWithAssignmentRowAsync(f);
         ticket.TransferToDepartment(OtherDepartmentId, preserveOwner: true);
         Assert.NotNull(ticket.CurrentOwnerEmployeeId);
-        ticket.Resolve(ResolutionOutcome.Resolved, duplicateOfTicketId: null);
+        await ResolveAsHistoricalAsync(f, ticket);
 
         ticket.Close();
 

@@ -803,12 +803,8 @@ public sealed class CsAgentTicketVisibilityEndpointsTests(TigerCsApiFactory fact
         Assert.Equal(HttpStatusCode.Forbidden, await DetailStatusAsync(otherAgent, ticket.TicketId));
         Assert.DoesNotContain(ticket.TicketId, await ListedIdsAsync(otherAgent));
 
-        // The responsible CS Agent follows up and closes it...
-        var close = await agent.PostAsJsonAsync(
-            $"/api/tickets/{ticket.TicketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve!.RowVersion)));
-        Assert.Equal(HttpStatusCode.OK, close.StatusCode);
-        var closed = await close.Content.ReadFromJsonAsync<TicketDetailDto>();
-        Assert.Equal("Closed", closed!.TicketStatus);
+        // ...and Resolve has already closed it.
+        Assert.Equal("Closed", afterResolve!.TicketStatus);
 
         // ...and still finds it, closed (its responsible CS Agent keeps following it); closure cleared the owner.
         Assert.Equal(HttpStatusCode.OK, await DetailStatusAsync(agent, ticket.TicketId));
