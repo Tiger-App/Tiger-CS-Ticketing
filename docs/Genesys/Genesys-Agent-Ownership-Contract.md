@@ -11,7 +11,8 @@ TigerCS has exactly four sources. Only the first three are *confirmation*:
 | `agentId` on the ticket-creating inquiry of a **phone call** (or an inquiry already flagged `humanFollowUpRequired`) | `POST /api/genesys/tickets` | **Yes** — answered before the ticket existed (handler Source `Inquiry`) |
 | `routing.agentId` (+ `connectedAtUtc`) | `POST /api/genesys/tickets/{id}/updates` | **Yes** — "agent now **connected**" (handler Source `Routing`) |
 | A `HumanAgent` transcript line whose `senderId` maps to a user (GUID, or strict e-mail fallback §9) | updates / conversation end | **Yes** — the first mapped person who wrote to the customer; every such person is also recorded as a handler (Source `Transcript`) |
-| Top-level `agentId` on an update / end; `handoff.agentAvailable`+`agentId`; `handoff.assignedAgentId` | | **No** — context only / "assigned or ringing". Recorded as display data or a pending work item, never as ownership |
+| Top-level `agentId` on a `PATCH` update of a **non-phone** conversation, resolving to an **eligible** agent | `PATCH /api/genesys/tickets/{id}` | **Yes** — assigns an unowned (or only automatically pre-assigned) ticket (audit `Source=AgentId`). Never takes a ticket from a human owner: a transfer still needs `routing.agentId` or transcript evidence. Does **not** record First Response. A different, mapped `routing.agentId` or a resolvable `HumanAgent` sender takes precedence |
+| Top-level `agentId` on a **phone** update / end; `handoff.agentAvailable`+`agentId`; `handoff.assignedAgentId` without a top-level `agentId` | | **No** — context only / "assigned or ringing". Recorded as display data or a pending work item, never as ownership |
 
 Identity is `AspNetUsers.GenesysUserId` only (filtered unique index `UX_AspNetUsers_GenesysUserId`); never a name. The one exception is the **HumanAgent transcript `senderId`** — see §9.
 

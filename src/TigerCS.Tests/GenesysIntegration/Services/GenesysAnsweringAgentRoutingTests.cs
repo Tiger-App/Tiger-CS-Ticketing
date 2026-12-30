@@ -282,18 +282,18 @@ public class GenesysAnsweringAgentRoutingTests
     }
 
     [Fact]
-    public async Task HandoffAssignedAgentAndTopLevelAgentContext_WithoutARoutingConnection_DoNotAssignOwnership()
+    public async Task HandoffAssignedAgent_WithoutARoutingConnectionOrTopLevelAgentId_DoesNotAssignOwnership()
     {
         var w = NewWorld();
         var chat = await IngestAiChatAsync(w, "conv-assigned-only");
         await RequestHandoffAsync(w, chat);
         var ownerBefore = w.Ticket(chat.TicketId).CurrentOwnerEmployeeId;
 
-        // 'assignedAgentId' = Genesys says who is to take the work; a top-level agentId is conversation context. Neither says "connected".
+        // 'assignedAgentId' = Genesys says who is to take the work. It does not say "connected".
         var result = await w.F.TicketUpdate.UpdateAsync(
             ServiceAccount, chat.TicketId,
             new GenesysTicketUpdateDto(
-                chat.ConversationId, AgentId: w.Answering.GenesysId, AgentName: "Someone",
+                chat.ConversationId, AgentName: "Someone",
                 Handoff: new GenesysHandoffUpdateDto(AssignedAgentId: w.Answering.GenesysId)));
 
         Assert.Equal(GenesysTicketUpdateOutcome.Applied, result.Outcome);

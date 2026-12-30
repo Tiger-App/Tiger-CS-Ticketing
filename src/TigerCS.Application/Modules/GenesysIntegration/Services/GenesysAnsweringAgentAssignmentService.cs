@@ -74,6 +74,12 @@ public sealed class GenesysAnsweringAgentAssignmentService(
     public async Task<AnsweringAgent> ResolveForChannelAsync(string genesysAgentId, byte? channelId, CancellationToken cancellationToken = default) =>
         ToAnsweringAgent(genesysAgentId, await agentResolution.ResolveForChannelAsync(genesysAgentId, channelId, cancellationToken));
 
+    /// <summary>True when the id resolves to an employee who passes the answering-agent eligibility checks, i.e. who can actually be given a ticket.</summary>
+    public async Task<bool> IsEligibleAsync(string genesysAgentId, byte? channelId, CancellationToken cancellationToken = default) =>
+        (await ResolveForChannelAsync(genesysAgentId, channelId, cancellationToken)) is { Issue: AnsweringAgentIssue.None, EmployeeId: { } employeeId }
+        && await autoAssignment.ResolveCallCenterAsync(cancellationToken) is { } callCenter
+        && await autoAssignment.CheckAnsweringAgentAsync(employeeId, callCenter.DepartmentId, cancellationToken) == AnsweringAgentIssue.None;
+
     /// <summary>
     /// A Genesys update reported <paramref name="genesysAgentId"/> as connected to the interaction. Applies the answering-agent rule to the
     /// ticket and saves it in one transaction.
