@@ -58,6 +58,12 @@ public sealed record TicketSlaView(string Headline, string HeadlineCss, SlaClock
 
         if (sla.FirstResponseBreached)
         {
+            // Once finished, the overrun is a fixed amount: "Overdue since" would read as if it were still counting.
+            if (finished && Overrun(sla.FirstResponseDueAtUtc, sla.ResolutionStoppedAtUtc) is { } overran)
+            {
+                return new SlaClockView(name, $"Not answered, overdue by {overran}", "breached");
+            }
+
             return new SlaClockView(
                 name,
                 sla.FirstResponseDueAtUtc is { } missed ? $"Overdue since {TicketDisplay.UaeShort(missed)}" : "Overdue — no person has replied", "breached");
@@ -74,6 +80,12 @@ public sealed record TicketSlaView(string Headline, string HeadlineCss, SlaClock
             name, sla.FirstResponseDueAtUtc is { } due ? $"Awaiting a person's reply, due {TicketDisplay.UaeShort(due)}" : "Awaiting a person's reply", "running");
     }
 
+    /// <summary>How far past its deadline a finished clock stopped, or null when that is not known.</summary>
+    private static string? Overrun(DateTime? dueAtUtc, DateTime? stoppedAtUtc) =>
+        dueAtUtc is { } due && stoppedAtUtc is { } stopped && stopped - due >= TimeSpan.FromMinutes(1)
+            ? TicketDisplay.FormatMinutes((int)(stopped - due).TotalMinutes)
+            : null;
+
     private static SlaClockView ResolutionClock(TicketSlaSummaryResponseDto sla, bool started, bool finished)
     {
         const string name = "Resolution";
@@ -85,8 +97,9 @@ public sealed record TicketSlaView(string Headline, string HeadlineCss, SlaClock
         if (finished)
         {
             var took = sla.FinalResolutionElapsedMinutes is { } minutes ? $" after {TicketDisplay.FormatMinutes(minutes)}" : string.Empty;
+            var over = Overrun(sla.ResolutionDueAtUtc, sla.ResolutionStoppedAtUtc) is { } overran ? $", overdue by {overran}" : string.Empty;
             return sla.ResolutionBreached
-                ? new SlaClockView(name, "Missed" + took, "breached")
+                ? new SlaClockView(name, "Missed" + took + over, "breached")
                 : new SlaClockView(name, "Met" + took, "met");
         }
 

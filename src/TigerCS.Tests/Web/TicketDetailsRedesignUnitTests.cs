@@ -48,7 +48,8 @@ public sealed class TicketDetailsRedesignUnitTests
         Assert.Equal(atClosure, aWeekLater);
         Assert.Equal("Breached", aWeekLater.Headline);
         Assert.Equal("breached", aWeekLater.Resolution.CssKey);
-        Assert.StartsWith("Missed after ", aWeekLater.Resolution.State);
+        Assert.Equal("Missed after 1 h 30 min, overdue by 2 h", aWeekLater.Resolution.State);
+        Assert.Equal("Not answered, overdue by 5 h", aWeekLater.FirstResponse.State);
     }
 
     [Fact]
