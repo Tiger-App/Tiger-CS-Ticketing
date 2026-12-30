@@ -122,9 +122,7 @@ public class TicketPermissionRulesTests : LifecycleIntegrationTestBase, IClassFi
     public async Task The_assignee_closes_their_own_ticket_unless_close_is_denied()
     {
         var s = await AssignedTicketAsync();
-        var resolved = await ResolveAsync(s.Worker, s.Ticket.TicketId, s.RowVersion);
-        Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
-        var version = (await resolved.Content.ReadFromJsonAsync<TicketDetailDto>())!.RowVersion;
+        var version = await _factory.MarkResolvedAsync(s.Ticket.TicketId);
 
         await SetOverrideAsync(s.WorkerId, P.TicketsClose, PermissionEffect.Deny);
         Assert.Equal(HttpStatusCode.Forbidden, (await CloseAsync(s.Worker, s.Ticket.TicketId, version)).StatusCode);
@@ -137,8 +135,7 @@ public class TicketPermissionRulesTests : LifecycleIntegrationTestBase, IClassFi
     public async Task A_close_grant_never_widens_visibility_to_a_colleagues_ticket_inside_or_outside_the_department()
     {
         var s = await AssignedTicketAsync();
-        var resolved = await ResolveAsync(s.Worker, s.Ticket.TicketId, s.RowVersion);
-        var version = (await resolved.Content.ReadFromJsonAsync<TicketDetailDto>())!.RowVersion;
+        var version = await _factory.MarkResolvedAsync(s.Ticket.TicketId);
 
         var (colleague, colleagueId) = await CreateClientAsync(Roles.DepartmentEmployee);
         await _factory.AssignPrimaryDepartmentAsync(colleagueId, s.DepartmentId);

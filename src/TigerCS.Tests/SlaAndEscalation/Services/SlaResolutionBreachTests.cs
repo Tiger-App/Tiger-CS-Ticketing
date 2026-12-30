@@ -129,9 +129,9 @@ public class SlaResolutionBreachTests
         Assert.Equal(SlaState.Breached, h.Ticket.SlaState);
     }
 
-    /// <summary>A late resolution raises the automatic Level 2 escalation exactly as a scheduled job would.</summary>
+    /// <summary>A late resolution records the breach, but the ticket closes in the same operation so no escalation is raised.</summary>
     [Fact]
-    public async Task ResolvingAfterTheDeadline_RaisesTheAutomaticLevel2Escalation()
+    public async Task ResolvingAfterTheDeadline_RecordsTheBreach_AndRaisesNoEscalation()
     {
         var h = await CreateAsync(
             nowUtc: CreatedAt.AddHours(8),
@@ -141,13 +141,10 @@ public class SlaResolutionBreachTests
 
         await h.Service.ResolveAsync(h.OwnerId, [Roles.DepartmentEmployee], h.Ticket.TicketId, ResolveRequest());
 
-        var escalation = Assert.Single(h.Sla.Escalations.All);
-        Assert.Equal(EscalationTriggerType.AutoBreach, escalation.TriggerType);
-        Assert.Equal(EscalationLevel.Level2, h.Ticket.EscalationLevel);
-
-        // Escalating did not un-resolve the ticket — the dimensions stay
-        // independent even when the system is what moved one of them.
-        Assert.Equal(TicketStatus.Resolved, h.Ticket.TicketStatus);
+        Assert.True((await h.Sla.SlaInstances.GetCurrentAsync(h.Ticket.TicketId))!.ResolutionBreached);
+        Assert.Empty(h.Sla.Escalations.All);
+        Assert.Equal(EscalationLevel.None, h.Ticket.EscalationLevel);
+        Assert.Equal(TicketStatus.Closed, h.Ticket.TicketStatus);
     }
 
     /// <summary>
@@ -169,9 +166,8 @@ public class SlaResolutionBreachTests
         Assert.True(instance.FirstResponseBreached);
         Assert.True(instance.ResolutionBreached);
 
-        // Still exactly one automatic escalation, even though both clocks
-        // breached in the same transaction.
-        Assert.Single(h.Sla.Escalations.All);
+        // Both breaches are recorded; the closed ticket is not escalated.
+        Assert.Empty(h.Sla.Escalations.All);
     }
 
     /// <summary>A First Response breach already recorded is not softened by an on-time resolution.</summary>
@@ -242,7 +238,7 @@ public class SlaResolutionBreachTests
 
     /// <summary>Closure is not the achievement event (SLA-Architecture.md §2) — the breach recorded at resolution stands unchanged through it.</summary>
     [Fact]
-    public async Task ClosingAfterALateResolution_LeavesTheRecordedBreachIntact()
+    public async Task ALateResolution_ClosesTheTicket_AndKeepsTheRecordedBreach()
     {
         var h = await CreateAsync(
             nowUtc: CreatedAt.AddHours(8),
@@ -251,10 +247,6 @@ public class SlaResolutionBreachTests
         h.Ticket.RecordFirstHumanResponse(CreatedAt.AddMinutes(30));
 
         await h.Service.ResolveAsync(h.OwnerId, [Roles.DepartmentEmployee], h.Ticket.TicketId, ResolveRequest());
-        var closeResult = await h.Service.CloseAsync(
-            Guid.NewGuid(), [Roles.CsManager], h.Ticket.TicketId, new CloseTicketRequestDto(RowVersion: []));
-
-        Assert.Equal(TicketMutationOutcome.Success, closeResult.Outcome);
         Assert.Equal(TicketStatus.Closed, h.Ticket.TicketStatus);
         Assert.True((await h.Sla.SlaInstances.GetCurrentAsync(h.Ticket.TicketId))!.ResolutionBreached);
         Assert.Equal(SlaState.Breached, h.Ticket.SlaState);

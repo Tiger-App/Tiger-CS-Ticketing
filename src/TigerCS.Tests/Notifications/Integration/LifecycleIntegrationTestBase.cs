@@ -85,10 +85,10 @@ public abstract class LifecycleIntegrationTestBase
                 "Resolved", "Replaced the thermostat.", null, null, Convert.FromBase64String(afterStatus!.RowVersion)));
         Assert.Equal(HttpStatusCode.OK, resolveResponse.StatusCode);
         var afterResolve = (await resolveResponse.Content.ReadFromJsonAsync<TicketDetailDto>())!;
-        Assert.Equal("Resolved", afterResolve.TicketStatus);
+        Assert.Equal("Closed", afterResolve.TicketStatus); // Resolve closes in the same operation
 
-        // The third element is the client that closes/reopens afterwards. It is the CS Manager, not the agent who created the ticket:
-        // that agent is the ticket's responsible agent but - having assigned it onwards - a previous owner, who may no longer Close it.
+        // The third element is the client that acts on the closed ticket afterwards. It is the CS Manager, not the agent who created the ticket:
+        // that agent is the ticket's responsible agent but - having assigned it onwards - a previous owner, who may no longer act on it.
         return (ticket, worker, manager, afterResolve);
     }
 

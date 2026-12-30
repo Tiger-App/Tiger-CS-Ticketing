@@ -21,8 +21,9 @@ namespace TigerCS.Application.Modules.Ticketing.Services;
 
 /// <summary>
 /// Core ticket lifecycle: status change (§3.7), resolve (§3.9), close
-/// (§3.10) — three deliberately distinct operations, per ISSUE-022's
-/// approved Resolve/Department-Employee vs. Close/CS-layer split — and, as
+/// (§3.10). An explicit Resolve now also closes the ticket in the same
+/// transaction; the standalone Close keeps ISSUE-022's CS-layer
+/// authorization and serves tickets already sitting in Resolved — and, as
 /// of the Customer Workspace phase, reopen (§3.11, FR-RES-04): the Agent's
 /// exit from Closed back to InProgress, within ISSUE-011's configurable
 /// window (<see cref="ReopenPolicy"/>), re-routing the ticket to a chosen
@@ -347,17 +348,16 @@ public sealed class TicketLifecycleAppService(
             callerEmployeeId, "Resolve", "Ticket", ticketId.ToString(),
             beforeValue: oldStatus.ToString(), afterValue: $"ResolutionOutcome={outcome}", correlationId, cancellationToken);
 
-        await EnqueueLifecycleEventAsync(
-            OutboxEventTypes.TicketResolved, OutboxEventTypes.TicketResolvedVersion,
-            ticket, callerEmployeeId, correlationId, now, cancellationToken);
-
         // Resolution is the Resolution SLA's achievement event
         // (SLA-Architecture.md §2 — closure deliberately is not), so this is
         // where a late resolution is finalized as a breach. Both clocks are
-        // evaluated: a ticket resolved without a First Human Response ever
-        // being recorded has missed that target too, and once the ticket
-        // reaches Closed nothing may touch its SLA state again, so this is
-        // the last honest moment to record it.
+        // evaluated: a ticket resolved after its First Response deadline with
+        // no First Human Response recorded has missed that target too, and
+        // once the ticket reaches Closed nothing may touch its SLA state
+        // again, so this is the last honest moment to record it.
+        //
+        // The ticket closes in this same transaction, so a late deadline is
+        // recorded as a breach but raises no escalation (settlingClosure).
         //
         // Runs through the same processor and the same idempotency key as
         // the scheduled job and the sweep, so a deadline a job already
@@ -368,8 +368,30 @@ public sealed class TicketLifecycleAppService(
         foreach (var deadlineType in new[] { SlaDeadlineType.FirstResponse, SlaDeadlineType.Resolution })
         {
             await breachProcessor.ProcessDeadlineAsync(
-                ticket, deadlineType, now, correlationId, cancellationToken, resolutionAchievedAtUtc: now);
+                ticket, deadlineType, now, correlationId, cancellationToken, resolutionAchievedAtUtc: now, settlingClosure: true);
         }
+
+        await breachProcessor.RecordFinalSlaAsync(ticket, now, callerEmployeeId, correlationId, cancellationToken);
+
+        // Resolved -> Closed, same transaction, same actor: the resolver is the closer. This is a consequence of Resolve, not a
+        // use of the standalone Close operation, so it needs no Close permission.
+        var ownerBeforeClosure = ticket.CurrentOwnerEmployeeId;
+        ticket.Close();
+
+        await statusHistoryRepository.AddAsync(
+            new TicketStatusHistory(
+                ticketId, TicketStatusDimension.TicketStatus, (byte)TicketStatus.Resolved, (byte)TicketStatus.Closed,
+                callerEmployeeId, actorIsSystem: false, note: null, correlationId, now),
+            cancellationToken);
+        await auditWriter.WriteAsync(
+            callerEmployeeId, TicketClosureAuditActions.ClosedByAgent, "Ticket", ticketId.ToString(),
+            beforeValue: TicketStatus.Resolved.ToString(), afterValue: TicketStatus.Closed.ToString(), correlationId, cancellationToken);
+        await ReleaseAssignmentOnClosureAsync(ticket, ownerBeforeClosure, callerEmployeeId, correlationId, cancellationToken);
+
+        // One customer email for the one action: the Closed email carries the outcome, the note (where policy allows) and the review link.
+        await EnqueueLifecycleEventAsync(
+            OutboxEventTypes.TicketClosed, OutboxEventTypes.TicketClosedVersion,
+            ticket, callerEmployeeId, correlationId, now, cancellationToken);
 
         try
         {

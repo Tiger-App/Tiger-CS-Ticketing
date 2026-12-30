@@ -27,12 +27,19 @@ public sealed record TicketSlaView(string Headline, string HeadlineCss, SlaClock
         var started = sla.Explanation is not { HasActivePeriod: false };
 
         // A finished ticket's breach is a fact, not a running count: "Breached 12d" would keep growing after the ticket was resolved.
-        var (headline, css) = finished && sla.SlaState == "Breached" ? ("Breached", "breached") : TicketDisplay.SlaBadgeText(sla, nowUtc);
+        var (headline, css) = finished ? FinishedBadge(sla, started) : TicketDisplay.SlaBadgeText(sla, nowUtc);
 
         return new TicketSlaView(
             headline, css, FirstResponseClock(sla, started, finished), ResolutionClock(sla, started, finished),
             started ? null : sla.Explanation?.NotStartedReason);
     }
+
+    private static (string Label, string CssKey) FinishedBadge(TicketSlaSummaryResponseDto sla, bool started) => sla.SlaState switch
+    {
+        "Breached" => ("Breached", "breached"),
+        "Met" => ("Met", "met"),
+        _ => started ? ("Stopped", "na") : ("Not started", "na")
+    };
 
     private static SlaClockView FirstResponseClock(TicketSlaSummaryResponseDto sla, bool started, bool finished = false)
     {
@@ -77,9 +84,10 @@ public sealed record TicketSlaView(string Headline, string HeadlineCss, SlaClock
 
         if (finished)
         {
+            var took = sla.FinalResolutionElapsedMinutes is { } minutes ? $" after {TicketDisplay.FormatMinutes(minutes)}" : string.Empty;
             return sla.ResolutionBreached
-                ? new SlaClockView(name, "Missed", "breached")
-                : new SlaClockView(name, "Met", "met");
+                ? new SlaClockView(name, "Missed" + took, "breached")
+                : new SlaClockView(name, "Met" + took, "met");
         }
 
         if (sla.ResolutionBreached)

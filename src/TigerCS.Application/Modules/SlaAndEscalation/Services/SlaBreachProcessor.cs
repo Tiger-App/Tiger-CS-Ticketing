@@ -28,6 +28,9 @@ public enum SlaBreachProcessingOutcome
     /// <summary>Closed-ticket immutability: a Closed ticket is settled and accepts no further SLA or escalation change.</summary>
     TicketClosed,
 
+    /// <summary>A scheduled job or sweep reached a Resolved ticket: its clocks have stopped, so nothing is recorded.</summary>
+    TicketResolved,
+
     /// <summary>
     /// A Resolution deadline check fired while the Resolution clock is paused
     /// (ISSUE-018). Nothing is breached and nothing is written: the deadline
@@ -109,7 +112,8 @@ public sealed class SlaBreachProcessor(
     /// <c>Met</c>. Ignored for the First Response clock, whose achievement moment is on the ticket itself.
     /// </param>
     /// <param name="settlingClosure">
-    /// True only for the system closure that Resolves and Closes in one step: the ticket is already Closed in memory, but this is the single
+    /// True only for an operation that Resolves and Closes in one step (a system closure, or an explicit Resolve). A system closure calls with
+    /// the ticket already Closed in memory: this is the single
     /// moment its Resolution SLA outcome can still be settled (nothing may touch a Closed ticket afterwards). On time it records Met; late it
     /// records the Resolution breach (flag, SlaState, history, audit) but, because the ticket is closing, no Level 2 escalation.
     /// </param>
@@ -150,7 +154,9 @@ public sealed class SlaBreachProcessor(
         // then. First Response never pauses, so it is never short-circuited.
         if (deadlineType == SlaDeadlineType.Resolution
             && pauseRepository is not null
-            && await pauseRepository.GetOpenAsync(ticket.TicketId, cancellationToken) is not null)
+            // IsOpen, not merely non-null: a pause ended earlier in this same unit of work is still open in the database, and EF
+            // hands back that tracked, already-resumed row.
+            && await pauseRepository.GetOpenAsync(ticket.TicketId, cancellationToken) is { IsOpen: true })
         {
             return SlaBreachProcessingOutcome.Paused;
         }
@@ -223,6 +229,49 @@ public sealed class SlaBreachProcessor(
 
         return SlaBreachProcessingOutcome.BreachRecorded;
     }
+
+    /// <summary>
+    /// Writes the period's final figures, once, as the ticket stops: when the Resolution clock stopped, how long it ran (wall-clock, and
+    /// how much of that was paused) and both breach flags. Append-only audit entry; nothing is written for a ticket with no SLA period.
+    /// </summary>
+    public async Task RecordFinalSlaAsync(
+        Ticket ticket, DateTime stoppedAtUtc, Guid actorEmployeeId, Guid correlationId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+
+        var instance = await slaInstanceRepository.GetCurrentAsync(ticket.TicketId, cancellationToken);
+        if (instance is null)
+        {
+            return;
+        }
+
+        var paused = TimeSpan.Zero;
+        if (pauseRepository is not null)
+        {
+            foreach (var pause in await pauseRepository.ListByInstanceIdAsync(instance.TicketSlaInstanceId, cancellationToken))
+            {
+                paused += pause.DurationAsOf(stoppedAtUtc);
+            }
+        }
+
+        await auditWriter.WriteAsync(
+            actorEmployeeId,
+            action: FinalSlaAuditAction,
+            entityType: nameof(TicketSlaInstance),
+            entityId: ticket.TicketId.ToString(),
+            beforeValue: null,
+            afterValue:
+                $"{{\"ticketSlaInstanceId\":{instance.TicketSlaInstanceId},\"startedAtUtc\":\"{instance.PeriodStartAtUtc:O}\","
+                + $"\"stoppedAtUtc\":\"{stoppedAtUtc:O}\",\"elapsedMinutes\":{(int)(stoppedAtUtc - instance.PeriodStartAtUtc).TotalMinutes},"
+                + $"\"pausedMinutes\":{(int)paused.TotalMinutes},\"slaState\":\"{ticket.SlaState}\","
+                + $"\"firstResponseBreached\":{(instance.FirstResponseBreached ? "true" : "false")},"
+                + $"\"resolutionBreached\":{(instance.ResolutionBreached ? "true" : "false")}}}",
+            correlationId,
+            cancellationToken);
+    }
+
+    /// <summary>The audit action of <see cref="RecordFinalSlaAsync"/>.</summary>
+    public const string FinalSlaAuditAction = "FinalizeSla";
 
     /// <summary>
     /// FR-ESC-02 / backlog S-11 — "a breach automatically raises a Level 2

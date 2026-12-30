@@ -321,7 +321,7 @@ public static class TicketNextAction
 
             return f.CanResolve
                 ? (AttentionLevel.Attention, "This ticket is yours — work it, then resolve it",
-                    reopened + "Add notes as you go. Resolve it when the customer's request is dealt with.",
+                    reopened + "Add notes as you go. Resolve it when the customer's request is dealt with; resolving closes the ticket.",
                     new GuidanceTarget("resolve", "Resolve"))
                 : (AttentionLevel.Attention, "This ticket is yours",
                     reopened + "Add notes as you go.", new GuidanceTarget("tab-activity", "Add a note"));

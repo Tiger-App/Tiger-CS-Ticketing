@@ -29,7 +29,8 @@ public sealed class SlaQueryAppService(
     IBusinessCalendarRepository businessCalendarRepository,
     ITicketSlaPausePeriodRepository? pauseRepository = null,
     IRequestTypeSlaPolicyRepository? requestTypeSlaPolicyRepository = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    ITicketResolutionRepository? resolutionRepository = null)
 {
     // ---- The implementation facts the explanation states. One place, so the
     // ticket panel and the administration view never disagree. Each sentence
@@ -115,9 +116,25 @@ public sealed class SlaQueryAppService(
 
         var pause = await GetPauseSummaryAsync(instance, cancellationToken);
 
+        // A finished ticket's figures are fixed by its resolution moment: elapsed time (less pauses) never grows after it.
+        DateTime? stoppedAtUtc = null;
+        int? finalMinutes = null;
+        if (ticket.TicketStatus is TicketStatus.Resolved or TicketStatus.Closed && resolutionRepository is not null
+            && await resolutionRepository.GetCurrentAsync(ticketId, cancellationToken) is { } resolution
+            && instance is not null && resolution.ResolvedAtUtc >= instance.PeriodStartAtUtc)
+        {
+            stoppedAtUtc = resolution.ResolvedAtUtc;
+            finalMinutes = Math.Max(0, (int)(resolution.ResolvedAtUtc - instance.PeriodStartAtUtc).TotalMinutes - (pause?.TotalPausedMinutes ?? 0));
+        }
+
         return SlaOperationResult<TicketSlaSummaryResponseDto>.Success(
             ToSummaryDto(ticket, instance, pause)
-            with { Explanation = BuildExplanation(ticket, instance, policy, calendar, liveRequestTypeSla, pause) });
+            with
+            {
+                Explanation = BuildExplanation(ticket, instance, policy, calendar, liveRequestTypeSla, pause),
+                ResolutionStoppedAtUtc = stoppedAtUtc,
+                FinalResolutionElapsedMinutes = finalMinutes
+            });
     }
 
     /// <summary>The pause facts of the current period, for the summary fields and the explanation.</summary>

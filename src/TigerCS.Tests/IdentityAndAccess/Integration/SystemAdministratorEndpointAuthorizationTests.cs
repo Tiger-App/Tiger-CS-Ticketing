@@ -1346,10 +1346,19 @@ public class SystemAdministratorEndpointAuthorizationTests : IClassFixture<Tiger
             new ResolveTicketRequestDto("Resolved", "Fixed the AC unit.", null, null, RowVersionOf(inProgress!)));
         Assert.Equal(HttpStatusCode.OK, resolveResponse.StatusCode);
         var resolved = await resolveResponse.Content.ReadFromJsonAsync<TicketDetailDto>();
-        Assert.Equal("Resolved", resolved!.TicketStatus);
+        Assert.Equal("Closed", resolved!.TicketStatus);
 
+        // Close, through the override, on a ticket left Resolved by the earlier behaviour.
+        var historical = await CreateVerifiedTicketAsync(client, "Facilities");
+        await _factory.AssignPrimaryDepartmentAsync(adminEmployeeId, historical.CurrentDepartmentId);
+        var historicalAssigned = await (await client.PostAsJsonAsync(
+                $"/api/tickets/{historical.TicketId}/assignment", new AssignTicketRequestDto(adminEmployeeId, RowVersionOf(historical))))
+            .Content.ReadFromJsonAsync<TicketDetailDto>();
+        await client.PostAsJsonAsync(
+            $"/api/tickets/{historical.TicketId}/status", new ChangeStatusRequestDto("InProgress", RowVersionOf(historicalAssigned!)));
+        var historicalVersion = await _factory.MarkResolvedAsync(historical.TicketId);
         var closeResponse = await client.PostAsJsonAsync(
-            $"/api/tickets/{ticket.TicketId}/close", new CloseTicketRequestDto(RowVersionOf(resolved)));
+            $"/api/tickets/{historical.TicketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(historicalVersion)));
         Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
         var closed = await closeResponse.Content.ReadFromJsonAsync<TicketDetailDto>();
         Assert.Equal("Closed", closed!.TicketStatus);
@@ -1374,9 +1383,7 @@ public class SystemAdministratorEndpointAuthorizationTests : IClassFixture<Tiger
                 $"/api/tickets/{ticket.TicketId}/resolution",
                 new ResolveTicketRequestDto("Resolved", "Fixed the AC unit.", null, null, RowVersionOf(inProgress!))))
             .Content.ReadFromJsonAsync<TicketDetailDto>();
-        var closed = await (await client.PostAsJsonAsync(
-                $"/api/tickets/{ticket.TicketId}/close", new CloseTicketRequestDto(RowVersionOf(resolved!))))
-            .Content.ReadFromJsonAsync<TicketDetailDto>();
+        var closed = resolved;
 
         var reopenResponse = await client.PostAsJsonAsync(
             $"/api/tickets/{ticket.TicketId}/reopen",
@@ -1624,9 +1631,7 @@ public class SystemAdministratorEndpointAuthorizationTests : IClassFixture<Tiger
                 $"/api/tickets/{ticket.TicketId}/resolution",
                 new ResolveTicketRequestDto("Resolved", "Done.", null, null, RowVersionOf(inProgress!))))
             .Content.ReadFromJsonAsync<TicketDetailDto>();
-        var closed = await (await client.PostAsJsonAsync(
-                $"/api/tickets/{ticket.TicketId}/close", new CloseTicketRequestDto(RowVersionOf(resolved!))))
-            .Content.ReadFromJsonAsync<TicketDetailDto>();
+        var closed = resolved;
 
         var closedRowVersion = RowVersionOf(closed!);
 

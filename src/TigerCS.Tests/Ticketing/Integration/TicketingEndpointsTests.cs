@@ -488,17 +488,12 @@ public class TicketingEndpointsTests : IClassFixture<TigerCsApiFactory>
         Assert.Equal(HttpStatusCode.OK, resolveResponse.StatusCode);
         var afterResolve = await resolveResponse.Content.ReadFromJsonAsync<TicketDetailDto>();
 
-        // A department user who is neither the assignee nor CS may not close (the assignee may — covered in the lifecycle tests).
-        var forbiddenClose = await deptHeadClient.PostAsJsonAsync(
-            $"/api/tickets/{ticketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve!.RowVersion)));
-        Assert.Equal(HttpStatusCode.Forbidden, forbiddenClose.StatusCode);
+        Assert.Equal("Closed", afterResolve!.TicketStatus);
 
-        // CS Agent closes it.
-        var closeResponse = await agentClient.PostAsJsonAsync(
+        // Resolve already closed it: a further Close is refused.
+        var closeAgain = await agentClient.PostAsJsonAsync(
             $"/api/tickets/{ticketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve.RowVersion)));
-        Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
-        var closed = await closeResponse.Content.ReadFromJsonAsync<TicketDetailDto>();
-        Assert.Equal("Closed", closed!.TicketStatus);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, closeAgain.StatusCode);
 
         // Notes are visible cross-department to CS.
         var noteResponse = await agentClient.PostAsJsonAsync($"/api/tickets/{ticketId}/notes", new CreateNoteRequestDto("Customer confirmed resolution."));
@@ -540,21 +535,8 @@ public class TicketingEndpointsTests : IClassFixture<TigerCsApiFactory>
                 new ResolveTicketRequestDto("Resolved", "Fixed the AC unit.", null, null, Convert.FromBase64String(afterStatus!.RowVersion))))
             .Content.ReadFromJsonAsync<TicketDetailDto>();
 
-        // Resolved is NOT reopenable, and the detail read says so — which is what keeps the Reopen control off the page.
-        var whileResolved = await (await agentClient.GetAsync($"/api/tickets/{ticketId}"))
-            .Content.ReadFromJsonAsync<TicketDetailDto>();
-        Assert.False(whileResolved!.IsReopenEligible);
-        Assert.Null(whileResolved.ClosedAtUtc);
-
-        var reopenWhileResolved = await agentClient.PostAsJsonAsync(
-            $"/api/tickets/{ticketId}/reopen",
-            new ReopenTicketRequestDto("Too early.", departmentId, Convert.FromBase64String(afterResolve!.RowVersion)));
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, reopenWhileResolved.StatusCode);
-
-        // Close it. Closed is terminal: the closure moment is recorded, but the detail never offers a reopen.
-        var afterClose = await (await agentClient.PostAsJsonAsync(
-                $"/api/tickets/{ticketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve.RowVersion))))
-            .Content.ReadFromJsonAsync<TicketDetailDto>();
+        // Resolve closed it. Closed is terminal: the closure moment is recorded, but the detail never offers a reopen.
+        var afterClose = afterResolve;
 
         var detail = await (await agentClient.GetAsync($"/api/tickets/{ticketId}"))
             .Content.ReadFromJsonAsync<TicketDetailDto>();
@@ -775,9 +757,7 @@ public class TicketingEndpointsTests : IClassFixture<TigerCsApiFactory>
                 $"/api/tickets/{ticketId}/resolution",
                 new ResolveTicketRequestDto("Resolved", "Fixed the AC unit.", null, null, Convert.FromBase64String(afterStatus!.RowVersion))))
             .Content.ReadFromJsonAsync<TicketDetailDto>();
-        var afterClose = await (await csClient.PostAsJsonAsync(
-                $"/api/tickets/{ticketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve!.RowVersion))))
-            .Content.ReadFromJsonAsync<TicketDetailDto>();
+        var afterClose = afterResolve;
 
         return (ticketId, departmentId, Convert.FromBase64String(afterClose!.RowVersion));
     }
@@ -860,11 +840,7 @@ public class TicketingEndpointsTests : IClassFixture<TigerCsApiFactory>
         var resolveResponse = await deptHeadClient.PostAsJsonAsync(
             $"/api/tickets/{ticketId}/resolution",
             new ResolveTicketRequestDto("Resolved", "Fixed it.", null, null, Convert.FromBase64String(afterStatus!.RowVersion)));
-        var afterResolve = await resolveResponse.Content.ReadFromJsonAsync<TicketDetailDto>();
-
-        var closeResponse = await agentClient.PostAsJsonAsync(
-            $"/api/tickets/{ticketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve!.RowVersion)));
-        var closed = await closeResponse.Content.ReadFromJsonAsync<TicketDetailDto>();
+        var closed = await resolveResponse.Content.ReadFromJsonAsync<TicketDetailDto>();
         Assert.Equal("Closed", closed!.TicketStatus);
         var closedRowVersion = Convert.FromBase64String(closed.RowVersion);
 

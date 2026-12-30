@@ -156,7 +156,7 @@ public sealed class TicketSlaInstanceRepository(TigerCsDbContext dbContext) : IT
             from instance in current
             join ticket in dbContext.Tickets on instance.TicketId equals ticket.TicketId
 
-            // A Closed ticket's SLA outcome is settled and immutable; a
+            // A Resolved or Closed ticket's clocks have stopped; a
             // ticket whose clock is not running (a provisional one awaiting
             // reconciliation) has no deadline to miss.
             //
@@ -168,10 +168,10 @@ public sealed class TicketSlaInstanceRepository(TigerCsDbContext dbContext) : IT
             // Response clock breaches mid-pause, and the Resolution clock is
             // still paused then.
             where ticket.TicketStatus != TicketStatus.Closed
+                  && ticket.TicketStatus != TicketStatus.Resolved
                   && (deadlineType == SlaDeadlineType.FirstResponse
                       ? ticket.FirstHumanResponseAtUtc == null
-                      : ticket.TicketStatus != TicketStatus.Resolved
-                        && !dbContext.TicketSlaPausePeriods.Any(p => p.TicketId == ticket.TicketId && p.ResumedAtUtc == null))
+                      : !dbContext.TicketSlaPausePeriods.Any(p => p.TicketId == ticket.TicketId && p.ResumedAtUtc == null))
             orderby instance.TicketSlaInstanceId
             select instance.TicketId;
 

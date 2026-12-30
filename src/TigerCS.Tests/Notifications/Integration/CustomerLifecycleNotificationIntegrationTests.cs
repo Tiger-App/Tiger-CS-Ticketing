@@ -31,40 +31,32 @@ public class CustomerLifecycleNotificationIntegrationTests : LifecycleIntegratio
     }
 
     [Fact]
-    public async Task ResolvingATicket_CommitsAPendingTicketResolvedEventAndSendsNothingInline()
+    public async Task ResolvingATicket_CommitsAPendingTicketClosedEventAndSendsNothingInline()
     {
         var (ticket, _, _, _) = await CreateAndResolveAsync();
 
-        var message = await OutboxMessageFor(ticket.TicketId, OutboxEventTypes.TicketResolved);
+        var message = await OutboxMessageFor(ticket.TicketId, OutboxEventTypes.TicketClosed);
+        Assert.DoesNotContain(await _factory.GetOutboxMessagesAsync(), m => m.EventType == OutboxEventTypes.TicketResolved
+            && m.Payload.Contains($"\"ticketId\":{ticket.TicketId},", StringComparison.Ordinal));
 
         Assert.Equal(OutboxMessageStatus.Pending, message.Status);
         Assert.Equal(0, message.Attempts);
         Assert.DoesNotContain(
             _factory.EmailSender.Recorded,
-            e => e.Subject.EndsWith("Has Been Resolved", StringComparison.Ordinal)
+            e => e.Subject.EndsWith("Has Been Closed", StringComparison.Ordinal)
                 && e.Subject.Contains(ticket.TicketNumber, StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task ResolveClose_EachDeliversExactlyOneCustomerEmail_AndAReopenIsRefusedWithNoEmailOrEvent_ClosedIsTerminal()
+    public async Task Resolve_DeliversExactlyOneClosureEmail_AndAReopenIsRefusedWithNoEmailOrEvent_ClosedIsTerminal()
     {
         var (ticket, _, agent, afterResolve) = await CreateAndResolveAsync();
-
-        // The Resolved email is delivered before the close: a Resolved event still pending when the ticket is Closed is coalesced into the Closed email,
-        // and the reopen that used to keep the ticket active (so the Resolved email standalone) no longer exists.
-        var afterResolveDispatch = await _factory.RunOutboxDispatchAsync();
-        Assert.Equal(0, afterResolveDispatch.DeadLettered);
-
-        var closeResponse = await agent.PostAsJsonAsync(
-            $"/api/tickets/{ticket.TicketId}/close", new CloseTicketRequestDto(Convert.FromBase64String(afterResolve.RowVersion)));
-        Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
-        var afterClose = (await closeResponse.Content.ReadFromJsonAsync<TicketDetailDto>())!;
 
         // Closed is terminal: the reopen is refused, and nothing about it reaches the customer or the outbox.
         var reopenResponse = await agent.PostAsJsonAsync(
             $"/api/tickets/{ticket.TicketId}/reopen",
             new ReopenTicketRequestDto(
-                "Customer reports the fault is back.", ticket.CurrentDepartmentId, Convert.FromBase64String(afterClose.RowVersion)));
+                "Customer reports the fault is back.", ticket.CurrentDepartmentId, Convert.FromBase64String(afterResolve.RowVersion)));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, reopenResponse.StatusCode);
         Assert.Contains("A closed ticket cannot be reopened", await reopenResponse.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
@@ -83,8 +75,7 @@ public class CustomerLifecycleNotificationIntegrationTests : LifecycleIntegratio
         Assert.Equal(
             [
                 $"Your request has been received – Ticket {ticket.TicketNumber}",
-                $"Your Ticket #{ticket.TicketNumber} Has Been Closed",
-                $"Your Ticket #{ticket.TicketNumber} Has Been Resolved"
+                $"Your Ticket #{ticket.TicketNumber} Has Been Closed"
             ],
             mine);
         Assert.DoesNotContain(mine, subject => subject.Contains("reopened", StringComparison.OrdinalIgnoreCase));
@@ -94,7 +85,7 @@ public class CustomerLifecycleNotificationIntegrationTests : LifecycleIntegratio
 
         var notifications = await _factory.GetNotificationsAsync(ticket.TicketId);
         Assert.Equal(
-            [NotificationType.Acknowledgement, NotificationType.Resolved, NotificationType.Closed],
+            [NotificationType.Acknowledgement, NotificationType.Closed],
             notifications.Where(n => n.DeliveryStatus == NotificationDeliveryStatus.Sent && n.RecipientEmployeeId is null)
                 .OrderBy(n => n.NotificationType).Select(n => n.NotificationType).ToArray());
         Assert.DoesNotContain(notifications, n => n.NotificationType == NotificationType.Reopened);
@@ -107,12 +98,9 @@ public class CustomerLifecycleNotificationIntegrationTests : LifecycleIntegratio
         Assert.Contains(notifications, n => n.NotificationType == NotificationType.InProgress);
         Assert.DoesNotContain(notifications, n => n.DeliveryStatus is NotificationDeliveryStatus.Failed or NotificationDeliveryStatus.DeadLettered);
 
-        foreach (var eventType in new[] { OutboxEventTypes.TicketResolved, OutboxEventTypes.TicketClosed })
-        {
-            var message = await OutboxMessageFor(ticket.TicketId, eventType);
-            Assert.Equal(OutboxMessageStatus.Processed, message.Status);
-            Assert.Equal(1, message.Attempts);
-        }
+        var closedMessage = await OutboxMessageFor(ticket.TicketId, OutboxEventTypes.TicketClosed);
+        Assert.Equal(OutboxMessageStatus.Processed, closedMessage.Status);
+        Assert.Equal(1, closedMessage.Attempts);
 
         Assert.DoesNotContain(
             await _factory.GetOutboxMessagesAsync(),
@@ -130,8 +118,8 @@ public class CustomerLifecycleNotificationIntegrationTests : LifecycleIntegratio
 
         Assert.Equal(0, result.DeadLettered);
         Assert.DoesNotContain(_factory.EmailSender.Recorded, e => e.Subject.Contains(ticket.TicketNumber, StringComparison.Ordinal));
-        var resolved = Assert.Single(await _factory.GetNotificationsAsync(ticket.TicketId), n => n.NotificationType == NotificationType.Resolved);
+        var resolved = Assert.Single(await _factory.GetNotificationsAsync(ticket.TicketId), n => n.NotificationType == NotificationType.Closed);
         Assert.Equal(NotificationDeliveryStatus.Skipped, resolved.DeliveryStatus);
-        Assert.Equal(OutboxMessageStatus.Processed, (await OutboxMessageFor(ticket.TicketId, OutboxEventTypes.TicketResolved)).Status);
+        Assert.Equal(OutboxMessageStatus.Processed, (await OutboxMessageFor(ticket.TicketId, OutboxEventTypes.TicketClosed)).Status);
     }
 }

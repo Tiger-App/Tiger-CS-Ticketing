@@ -77,12 +77,16 @@ public class TicketLifecycleOutboxTests
         return (ticket, owner);
     }
 
-    /// <summary>Resolve then close — Reopen is Closed-only, and closing is what writes the lifecycle row its window is measured from.</summary>
-    private static async Task<TicketMutationResult> ResolveAndCloseAsync(Fixture f, Ticket ticket, Guid owner)
+    /// <summary>The shape left by the earlier behaviour: Resolved with its resolution record, not yet Closed.</summary>
+    private static async Task ResolveAsHistoricalAsync(Fixture f, Ticket ticket)
     {
-        await ResolveAsync(f, ticket, owner);
-        return await f.Service.CloseAsync(owner, [Roles.CsAgent], ticket.TicketId, new CloseTicketRequestDto([]));
+        ticket.Resolve(ResolutionOutcome.Resolved, duplicateOfTicketId: null);
+        await f.Resolutions.AddAsync(new TicketResolution(
+            ticket.TicketId, ResolutionOutcome.Resolved, "Fixed it.", null, null, Guid.NewGuid(), DateTime.UtcNow));
     }
+
+    /// <summary>Resolve closes the ticket in the same operation.</summary>
+    private static Task<TicketMutationResult> ResolveAndCloseAsync(Fixture f, Ticket ticket, Guid owner) => ResolveAsync(f, ticket, owner);
 
     private static Task<TicketMutationResult> ResolveAsync(Fixture f, Ticket ticket, Guid owner) =>
         f.Service.ResolveAsync(
@@ -90,7 +94,7 @@ public class TicketLifecycleOutboxTests
             new ResolveTicketRequestDto("Resolved", "Fixed the AC unit.", null, null, []));
 
     [Fact]
-    public async Task Resolve_CommitsATicketResolvedEventWithTheTicket()
+    public async Task Resolve_CommitsATicketClosedEventWithTheTicket()
     {
         var f = CreateService();
         var (ticket, owner) = await SeedInProgressTicketAsync(f);
@@ -99,33 +103,31 @@ public class TicketLifecycleOutboxTests
 
         Assert.Equal(TicketMutationOutcome.Success, result.Outcome);
         var message = Assert.Single(f.Outbox.Committed);
-        Assert.Equal(OutboxEventTypes.TicketResolved, message.EventType);
+        Assert.Equal(OutboxEventTypes.TicketClosed, message.EventType);
         Assert.Equal(OutboxMessageStatus.Pending, message.Status);
         var payload = TicketLifecycleEventPayload.FromJson(message.Payload)!;
         Assert.Equal(ticket.TicketId, payload.TicketId);
         Assert.Equal(0, payload.ReopenCount);
         Assert.Contains(
-            OutboxEventTypes.LifecycleIdempotencyKeyFor(OutboxEventTypes.TicketResolved, ticket.TicketId, 1, 0),
+            OutboxEventTypes.LifecycleIdempotencyKeyFor(OutboxEventTypes.TicketClosed, ticket.TicketId, 1, 0),
             f.Outbox.ReservedKeys);
         Assert.Contains(f.Audit.Entries, e =>
             e.Action == NotificationAuditActions.NotificationQueued
-            && e.AfterValue!.Contains("EventType=TicketResolved", StringComparison.Ordinal));
+            && e.AfterValue!.Contains("EventType=TicketClosed", StringComparison.Ordinal));
         Assert.Equal(1, f.UnitOfWork.TransactionsCommitted);
     }
 
     [Fact]
-    public async Task Close_CommitsATicketClosedEvent()
+    public async Task Close_OfAHistoricalResolvedTicket_CommitsATicketClosedEvent()
     {
         var f = CreateService();
         var (ticket, owner) = await SeedInProgressTicketAsync(f);
-        await ResolveAsync(f, ticket, owner);
+        await ResolveAsHistoricalAsync(f, ticket);
 
         var result = await f.Service.CloseAsync(owner, [Roles.CsAgent], ticket.TicketId, new CloseTicketRequestDto([]));
 
         Assert.Equal(TicketMutationOutcome.Success, result.Outcome);
-        Assert.Equal(
-            [OutboxEventTypes.TicketResolved, OutboxEventTypes.TicketClosed],
-            f.Outbox.Committed.Select(m => m.EventType).ToArray());
+        Assert.Equal([OutboxEventTypes.TicketClosed], f.Outbox.Committed.Select(m => m.EventType).ToArray());
     }
 
     [Fact]
@@ -158,7 +160,7 @@ public class TicketLifecycleOutboxTests
     }
 
     [Fact]
-    public async Task ResolveCloseThenRefusedReopen_ProducesNoSecondCycle_NoSecondResolvedEvent()
+    public async Task ResolveCloseThenRefusedReopen_ProducesNoSecondCycle_NoSecondClosedEvent()
     {
         var f = CreateService();
         var (ticket, owner) = await SeedInProgressTicketAsync(f);
@@ -172,10 +174,7 @@ public class TicketLifecycleOutboxTests
 
         Assert.NotEqual(TicketMutationOutcome.Success, second.Outcome);
         Assert.Equal(TicketStatus.Closed, ticket.TicketStatus);
-        Assert.Equal(1, f.Outbox.Committed.Count(m => m.EventType == OutboxEventTypes.TicketResolved));
-        Assert.Equal(
-            [OutboxEventTypes.TicketResolved, OutboxEventTypes.TicketClosed],
-            f.Outbox.Committed.Select(m => m.EventType).ToArray());
+        Assert.Equal([OutboxEventTypes.TicketClosed], f.Outbox.Committed.Select(m => m.EventType).ToArray());
     }
 
     [Fact]
@@ -199,8 +198,8 @@ public class TicketLifecycleOutboxTests
     {
         var f = CreateService();
         var (ticket, owner) = await SeedInProgressTicketAsync(f);
-        await ResolveAsync(f, ticket, owner);
-        f.UnitOfWork.ThrowTicketConcurrencyConflictOnCall = 2;
+        await ResolveAsHistoricalAsync(f, ticket);
+        f.UnitOfWork.ThrowTicketConcurrencyConflictOnCall = 1;
 
         var result = await f.Service.CloseAsync(owner, [Roles.CsAgent], ticket.TicketId, new CloseTicketRequestDto([]));
 

@@ -2,6 +2,7 @@ using TigerCS.Application.Modules.CustomerVerification.Abstractions;
 using TigerCS.Application.Modules.SlaAndEscalation.Abstractions;
 using TigerCS.Application.Modules.Ticketing.Abstractions;
 using TigerCS.Domain.Modules.SlaAndEscalation;
+using TigerCS.Domain.Modules.Ticketing;
 
 namespace TigerCS.Application.Modules.SlaAndEscalation.Services;
 
@@ -60,6 +61,13 @@ public sealed class SlaBreachDetectionAppService(
         if (ticket is null)
         {
             return SlaBreachProcessingOutcome.NoSlaPeriod;
+        }
+
+        // A resolved ticket's clocks have stopped and were judged at resolution: a job or sweep records nothing more on it, including
+        // on tickets resolved before Resolve also closed them.
+        if (ticket.TicketStatus == TicketStatus.Resolved)
+        {
+            return SlaBreachProcessingOutcome.TicketResolved;
         }
 
         var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
