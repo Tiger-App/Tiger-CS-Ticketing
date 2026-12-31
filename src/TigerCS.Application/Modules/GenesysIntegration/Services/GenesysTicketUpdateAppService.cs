@@ -394,7 +394,23 @@ public sealed class GenesysTicketUpdateAppService(
             }
         }
 
-        if (!ticketIsClosed && options.AssignOnAnswer && answeringAgentAssignment is not null && routingAgentValue is { } answeringAgentId && !routingDeferredToTranscript)
+        // NON-PHONE channels (approved business rule): a top-level agentId that resolves to an eligible human agent is itself an assignment signal -
+        // no routing.agentId, second update or transcript line is needed. The connected agent (routing.agentId) and the person who actually wrote
+        // (transcript) keep precedence; an unmapped or ineligible top-level id changes nothing, as before. Phone is unchanged.
+        string? reportedAssigneeId = null;
+        if (!ticketIsClosed && !isVoice && options.AssignOnAnswer && answeringAgentAssignment is not null
+            && transcriptEvidenceAgentId is null
+            && NullIfBlank(request.AgentId) is { } topLevelAgentId
+            && (routingAgentValue is null
+                || (await agentResolution.ResolveForChannelAsync(routingAgentValue, interaction.ChannelId, cancellationToken)).Outcome
+                    is GenesysAgentResolutionOutcome.NotMapped or GenesysAgentResolutionOutcome.Invalid)
+            && await answeringAgentAssignment.IsEligibleAsync(topLevelAgentId, interaction.ChannelId, cancellationToken))
+        {
+            reportedAssigneeId = topLevelAgentId;
+        }
+
+        if (!ticketIsClosed && options.AssignOnAnswer && answeringAgentAssignment is not null && routingAgentValue is { } answeringAgentId && !routingDeferredToTranscript
+            && reportedAssigneeId is null)
         {
             var answered = await answeringAgentAssignment.ApplyConnectedAgentAsync(
                 callerEmployeeId, ticket, interaction, answeringAgentId, source: "Routing", cancellationToken,
@@ -429,6 +445,20 @@ public sealed class GenesysTicketUpdateAppService(
             }
         }
 
+        if (reportedAssigneeId is not null)
+        {
+            // Never a transfer (allowOwnerTransfer: false): a top-level agentId can be a late or repeated mention of an earlier agent, so it gives an
+            // unowned (or only automatically pre-assigned) ticket to that person and never takes it from a human owner. Moving an owned ticket still
+            // takes routing.agentId or transcript evidence. First Response is not recorded by this: nobody has replied yet.
+            var answered = await answeringAgentAssignment!.ApplyConnectedAgentAsync(
+                callerEmployeeId, ticket, interaction, reportedAssigneeId, source: "AgentId", cancellationToken,
+                firstResponseIsFromTheAnsweringAgent: firstResponseWasOpenBeforeThisUpdate && await FirstResponseBelongsToAsync(request, reportedAssigneeId, interaction.ChannelId, cancellationToken));
+            if (answered.Outcome == AnswerAssignmentOutcome.ConcurrencyConflict)
+            {
+                return GenesysTicketUpdateResult.Failure(GenesysTicketUpdateOutcome.ConcurrencyConflict, answered.Detail);
+            }
+        }
+
         // An agent connecting to a conversation whose human work is still
         // waiting IS the human taking it: recorded on that same work item,
         // through the same assignment path as handoff.assignedAgentId. Only
@@ -436,14 +466,14 @@ public sealed class GenesysTicketUpdateAppService(
         // handling is never reassigned by a Genesys routing event — and never
         // when this same update states the handoff explicitly.
         if (!ticketIsClosed
-            && NullIfBlank(request.Routing?.AgentId) is { } connectedAgentId
+            && (reportedAssigneeId ?? NullIfBlank(request.Routing?.AgentId)) is { } connectedAgentId
             && request.Handoff is not { Required: true } && NullIfBlank(request.Handoff?.AssignedAgentId) is null
             && await handoffRepository.GetOpenByInteractionIdAsync(interaction.TicketInteractionId, cancellationToken)
                 is { Status: AgentHandoffStatus.WaitingForAgent })
         {
             var taken = await agentHandoffAppService.UpdateAssignmentAsync(
                 callerEmployeeId,
-                new GenesysHandoffAssignmentDto(conversationId, connectedAgentId, request.Routing!.AgentName, TicketId: ticketId),
+                new GenesysHandoffAssignmentDto(conversationId, connectedAgentId, reportedAssigneeId is not null ? request.AgentName : request.Routing!.AgentName, TicketId: ticketId),
                 cancellationToken);
 
             if (taken.Outcome == GenesysHandoffOutcome.AssignmentRecorded)
@@ -562,7 +592,7 @@ public sealed class GenesysTicketUpdateAppService(
         var routingAgentId = NullIfBlank(request.Routing?.AgentId);
         var routingAgentIsHuman = routingAgentId is not null
             && (await agentResolution.ResolveForChannelAsync(routingAgentId, interaction.ChannelId, cancellationToken)).IsResolved;
-        var humanSignal = GenesysHumanHandlingEvidence.ForUpdate(request, routingAgentIsHuman);
+        var humanSignal = GenesysHumanHandlingEvidence.ForUpdate(request, routingAgentIsHuman || reportedAssigneeId is not null);
 
         // <b>An AI conversation ending is NOT evidence of a human handoff.</b> It used to be: an end event with no human signal, no owner and no
         // handler was promoted to "AiEndedUnresolved", which marked the ticket as human work, moved it to the Call Center and dealt it to an agent

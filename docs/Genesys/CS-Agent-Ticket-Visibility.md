@@ -20,7 +20,7 @@ Before this change, `TicketInteractions.HandledByUserId` held **one** user per i
 |---|---|---|
 | `POST /api/genesys/tickets` naming `agentId` | Yes (`Inquiry`) | The ticket is created when the call is answered / chat accepted; the contract states that ringing never reaches TigerCS |
 | `PATCH …` `routing.agentId` | **Yes** (`Routing`), with optional `routing.connectedAtUtc` | Documented as "the agent now **connected**"; this is the event a transfer arrives as |
-| `PATCH …` top-level `agentId` | Yes (`Update`, or `ConversationEnd` when it carries `ended`) | Names the handling agent |
+| `PATCH …` top-level `agentId` | Yes (`Update`, or `ConversationEnd` when it carries `ended`) | Names the handling agent. On non-phone channels it also assigns the ticket (see Genesys-Agent-Ownership-Contract) |
 | `handoff.assignedAgentId` | **No** | Records that work was *assigned/offered*; an assignment is not proof of answering |
 | `POST /api/genesys/agent-context` (screen pop) | **No** | A screen pop can fire while the interaction is still alerting. It still sets the legacy `HandledByUserId`, as before |
 | Queue / department membership, queue change with no agent | **No** | Never proof of handling |

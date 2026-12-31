@@ -187,7 +187,7 @@ public class GenesysEmailAgentIdentityRoutingTests
     }
 
     [Fact]
-    public async Task EmailOnTheTopLevelAgentId_RecordsTheInteractionHandler_ButIsNoAcceptance()
+    public async Task EmailOnTheTopLevelAgentId_OnAMessagingChannel_RecordsTheHandlerAndAssigns()
     {
         var w = NewWorld();
         var ticketId = await IngestAsync(w, GenesysChannel.WebsiteChat, "conv-top-email");
@@ -195,7 +195,7 @@ public class GenesysEmailAgentIdentityRoutingTests
         await w.F.TicketUpdate.UpdateAsync(ServiceAccount, ticketId, new GenesysTicketUpdateDto("conv-top-email", AgentId: EsraaEmail));
 
         Assert.Equal(w.Esraa, w.F.InteractionFor("conv-top-email")!.HandledByUserId);
-        AssertOwner(w, ticketId, null);
+        AssertOwner(w, ticketId, w.Esraa);
     }
 
     [Fact]

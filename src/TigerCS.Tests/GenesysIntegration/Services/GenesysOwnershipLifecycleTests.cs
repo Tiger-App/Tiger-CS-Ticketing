@@ -143,7 +143,7 @@ public class GenesysOwnershipLifecycleTests
     // ---- never infer acceptance from anything but a connected agent ------------------------------------------------------------------
 
     [Fact]
-    public async Task OfferedRingingScreenPopOrAssignedAgent_IsNeverAnAcceptance()
+    public async Task OfferedRingingScreenPopOrHandoffAssignedAgent_IsNeverAnAcceptance()
     {
         var w = NewWorld();
         var chat = await ChatAsync(w, "c-offer", humanFollowUp: true);
@@ -151,9 +151,8 @@ public class GenesysOwnershipLifecycleTests
 
         // Genesys names an agent as ASSIGNED / available (ringing, offered) - on the handoff and as the work item's assignee - but never "connected".
         await UpdateAsync(w, chat, cid => new GenesysTicketUpdateDto(cid, Handoff: new GenesysHandoffUpdateDto(Required: true, AgentAvailable: true, AssignedAgentId: offered.GenesysId)));
-        // A queue change without an agent, and a top-level agent context (display data), are not an acceptance either.
+        // A queue change without an agent is not an acceptance either.
         await UpdateAsync(w, chat, cid => new GenesysTicketUpdateDto(cid, Routing: new GenesysRoutingUpdateDto(QueueId: "q-1", QueueName: "Support")));
-        await UpdateAsync(w, chat, cid => new GenesysTicketUpdateDto(cid, AgentId: offered.GenesysId, AgentName: "Offered Agent"));
 
         AssertOwner(w, chat.TicketId, null);                                                            // still waiting: nobody is dealt, nobody accepted
         Assert.DoesNotContain(w.F.Audit.Entries, e => e.Action == "AssignOnAnswer" && e.EntityId == chat.TicketId.ToString());

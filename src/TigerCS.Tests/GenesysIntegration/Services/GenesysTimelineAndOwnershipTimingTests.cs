@@ -220,7 +220,7 @@ public class GenesysTimelineAndOwnershipTimingTests
 
         // An offer is a handoff naming an assigned agent; it is not an acceptance. Any owner is the Round Robin provisional one, never "answered".
         await w.F.TicketUpdate.UpdateAsync(ServiceAccount, w.Ticket.TicketId, new GenesysTicketUpdateDto(
-            "conv-wa", AgentId: "g-offered", Handoff: new GenesysHandoffUpdateDto(Required: true, AgentAvailable: true, Trigger: "CustomerRequestedHuman", Reason: "asked")));
+            "conv-wa", Handoff: new GenesysHandoffUpdateDto(Required: true, AgentAvailable: true, AssignedAgentId: "g-offered", Trigger: "CustomerRequestedHuman", Reason: "asked")));
 
         Assert.DoesNotContain(w.F.Audit.Entries, e => e.Action == "AssignOnAnswer");
         Assert.DoesNotContain(w.F.AssignmentHistory.Entries, h => h.Source is TicketAssignmentSource.GenesysDirectCall or TicketAssignmentSource.GenesysCallTransfer);

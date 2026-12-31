@@ -75,13 +75,13 @@ public class WhatsAppConversationLifecycleTests
     }
 
     [Fact]
-    public async Task QueueChangesTranscriptsAndARingingAgent_KeepItAiOwned_NoRoundRobinNoAssignment()
+    public async Task QueueChangesAndAnAssignedOnlyAgent_KeepItAiOwned_NoRoundRobinNoAssignment()
     {
         var w = NewWorld();
         var chat = await WhatsAppAsync(w, "wa-noise");
 
         await UpdateAsync(w, chat, new GenesysTicketUpdateDto(chat.ConversationId, Routing: new GenesysRoutingUpdateDto(QueueId: "q-1", QueueName: "WhatsApp")));
-        await UpdateAsync(w, chat, new GenesysTicketUpdateDto(chat.ConversationId, AgentId: w.Agents[1].GenesysId, AgentName: "Ringing"));   // assigned / ringing, not connected
+        await UpdateAsync(w, chat, new GenesysTicketUpdateDto(chat.ConversationId, Handoff: new GenesysHandoffUpdateDto(AssignedAgentId: w.Agents[1].GenesysId)));   // assigned / ringing, not connected
 
         var t = w.Ticket(chat.TicketId);
         Assert.Null(t.CurrentOwnerEmployeeId);
